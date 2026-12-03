@@ -30,7 +30,9 @@ from src import bankdata, config, contentpack, deploy, mdbload, rule_patch, vers
 
 # ★ 灰度：新生成的内容包默认只开 win/net；Office 对拍通过后再打开。
 #   教师端 SettingsPage 的开关会覆盖 manifest，不需要学生端更新。
-ALL_TYPES = ["word", "excel", "ppt", "win", "net", "single", "judge"]
+# ★ 全量迁移口径：题库里选择题的 type 就是 choice（qtype 再分 single/judge），
+#   白名单必须跟题库一致，否则 282 道选择题会被 teacher_grade.type_enabled 拒判。
+ALL_TYPES = ["word", "excel", "ppt", "win", "net", "choice"]
 DEFAULT_TYPES = ["win", "net"]
 
 

@@ -3163,9 +3163,25 @@ SELECT a.nk, a.ns, COALESCE(sp.host,''), COALESCE(sp.ip,''), a.last_seen,
             "attempt_id": r[0], "state": r[1], "got": r[2], "total": r[3],
             "error": r[4], "grader_version": r[5],
             "report": json.loads(r[6]) if r[6] else None,
-            "failed_ops": r[7], "failed_items": r[8],
+            # 存的是 JSON 文本（与 reports 表口径一致），取回要还原为 list
+            "failed_ops": json.loads(r[7]) if r[7] else [],
+            "failed_items": json.loads(r[8]) if r[8] else [],
             "created_at": r[9], "updated_at": r[10],
         }
+
+    def attempt_recent(self, limit=20):
+        """最近的集中判分队列（待判 / 判分中 / 已回 / 失败），教师端概览页用。"""
+        rows = self.q.execute(
+            "SELECT attempt_id, qid, klass, student, state, got, total, error,"
+            " created_at, updated_at FROM attempts"
+            " ORDER BY created_at DESC LIMIT ?",
+            (max(1, min(100, int(limit))),)).fetchall()
+        return [{
+            "attempt_id": r[0], "qid": r[1], "klass": r[2] or "",
+            "student": r[3] or "", "state": r[4] or "",
+            "got": r[5], "total": r[6], "error": r[7] or "",
+            "created_at": r[8], "updated_at": r[9],
+        } for r in rows]
 
     def report_detail(self, attempt_id):
         """返回完整判分报告（attempt_done 后才有）。"""
@@ -3178,7 +3194,9 @@ SELECT a.nk, a.ns, COALESCE(sp.host,''), COALESCE(sp.ip,''), a.last_seen,
         self.con.execute(
             "UPDATE attempts SET report_json=?, failed_ops=?, failed_items=?,"
             " grader_version=? WHERE attempt_id=?",
-            (json.dumps(report, ensure_ascii=False), failed_ops, failed_items,
+            (json.dumps(report, ensure_ascii=False),
+             json.dumps(failed_ops or [], ensure_ascii=False),
+             json.dumps(failed_items or [], ensure_ascii=False),
              grader_version, attempt_id))
         self.con.commit()
 

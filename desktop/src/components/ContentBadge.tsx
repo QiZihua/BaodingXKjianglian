@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge, Button } from "@/components/ui/kit";
 import { CheckIcon } from "@/components/icons";
+import { cn } from "@/lib/cn";
 import { ApiError } from "@/lib/api";
 import type { ContentStatus } from "@/lib/apiTeacher";
 import { teacherApi } from "@/lib/teacherApi";
@@ -108,8 +109,7 @@ export default function ContentBadge() {
   );
 }
 
-/** 构建中 / 失败时的展开详情条，插在顶栏下方、课堂主线上方。
- *  就绪时返回 null，不占高度。 */
+/** 顶栏下方的状态条：就绪时是常驻题型覆盖条，构建中/失败时是进度或错误条。 */
 export function ContentDetailBar({ onGoSettings }: { onGoSettings?: () => void }) {
   const [st, setSt] = useState<ContentStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -153,7 +153,37 @@ export function ContentDetailBar({ onGoSettings }: { onGoSettings?: () => void }
   const build = st.build;
   const ready = !!st.version && !st.error;
   const building = !!build?.active;
-  if (ready) return null;
+
+  if (ready) {
+    // ★ 全量迁移：就绪时不再完全消失，改为常驻一行题型覆盖条。
+    //   老师要一眼看出「355 题」里哪些题型真的能判，而不是只在悬停里看。
+    const all = ["word", "excel", "ppt", "win", "net", "choice"];
+    const labels: Record<string, string> = {
+      word: "Word", excel: "Excel", ppt: "PPT",
+      win: "Windows", net: "网络", choice: "选择/判断",
+    };
+    const on = new Set(st.enabled_types || []);
+    const count = all.filter((t) => on.has(t)).length;
+    return (
+      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-line bg-card-alt px-4 text-[11px]">
+        <span className="shrink-0 text-ink-sub">题型覆盖</span>
+        {all.map((t) => (
+          <span
+            key={t}
+            className={cn(
+              "shrink-0 rounded-full border px-2 py-0.5",
+              on.has(t)
+                ? "border-ok/30 bg-ok-soft text-ok"
+                : "border-line-strong text-ink-faint",
+            )}
+          >
+            {labels[t]}
+          </span>
+        ))}
+        <span className="ml-auto shrink-0 tnum text-ink-sub">{count} / {all.length} 可判</span>
+      </div>
+    );
+  }
 
   if (building) {
     const stage = build?.stage || "正在准备题库内容";

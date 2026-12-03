@@ -26,6 +26,7 @@ import {
   type SubjectGroup,
   type RacePanel,
   type Records,
+  type RemoteStatus,
 } from "@/lib/api";
 import { invoke, isShell, isTeachWindow, type FloatQuestion } from "@/lib/tauri";
 import { awaitTask, teachApi } from "@/lib/api";
@@ -107,6 +108,9 @@ export default function StudentMain({ mode = "student", offline = false, progres
   const [detail, setDetail] = useState<QuestionDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailErr, setDetailErr] = useState<string | null>(null);
+
+  // ★ 5.2.0 全量迁移：教师端内容服务连接状态（瘦壳学生端靠它判断能不能交卷）
+  const [remote, setRemote] = useState<RemoteStatus | null>(null);
 
   // Phase 3：打开 / 评分 / 重置 / 最近记录
   const [step, setStep] = useState(1);          // 1 选题 2 已打开 3 已评分
@@ -193,6 +197,27 @@ export default function StudentMain({ mode = "student", offline = false, progres
       window.clearInterval(t);
     };
   }, [loadRace]);
+
+  /* ★ 5.2.0 全量迁移：5 秒读一次教师端连接状态。
+     讲题窗口与离线版不读——它们本来就走本地内核。 */
+  useEffect(() => {
+    if (isTeach || isOffline) return;
+    let alive = true;
+    const load = async () => {
+      try {
+        const r = await A.remoteStatus();
+        if (alive) setRemote(r);
+      } catch {
+        if (alive) setRemote(null);
+      }
+    };
+    void load();
+    const t = window.setInterval(() => void load(), 5000);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+    };
+  }, [A, isTeach, isOffline]);
 
   /* ---------------- 求指教（教室呼叫）---------------- */
   const [help, setHelp] = useState<HelpState | null>(null);
@@ -1103,6 +1128,50 @@ export default function StudentMain({ mode = "student", offline = false, progres
           </Button>
         </div>
       </header>
+
+      {/* ★ 5.2.0 全量迁移：教师端连接状态 + 四步链路（常驻一行，不弹窗、不挡操作） */}
+      {!isTeach && !isOffline && remote ? (
+        <div
+          className={cn(
+            "flex h-8 shrink-0 items-center gap-3 border-b px-4 text-[12px]",
+            remote.remote
+              ? "border-ok/20 bg-ok-soft text-ok"
+              : "border-danger/20 bg-danger-soft text-danger",
+          )}
+        >
+          {remote.remote ? (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="h-3.5 w-3.5 shrink-0">
+              <path d="M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0M12 20h.01" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="h-3.5 w-3.5 shrink-0">
+              <path d="M2 8.8a15 15 0 0111-4.8c2.2 0 4.3.5 6.1 1.5M5 12.5a10 10 0 0111.5-1.7M8.5 16a5 5 0 014.8-.6M12 20h.01M2 2l20 20" />
+            </svg>
+          )}
+          <span className="min-w-0 truncate">
+            {remote.remote
+              ? `已连接教师端 · ${remote.host || "本机"} · ${remote.count} 题`
+              : `教师端暂时连不上${remote.error ? `：${remote.error}` : ""} · 答案会保存在本机，恢复后补交`}
+          </span>
+          <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px] opacity-90">
+            {["看题面", "拉素材", "做题", "交卷判分"].map((label, i) => {
+              const current = step >= 3 ? 3 : step >= 2 ? 2 : 0;
+              return (
+                <span
+                  key={label}
+                  className={cn(
+                    "rounded-full px-2 py-0.5",
+                    i === current && "bg-card font-semibold",
+                    i < current && "opacity-70",
+                  )}
+                >
+                  {i + 1} {label}
+                </span>
+              );
+            })}
+          </span>
+        </div>
+      ) : null}
 
       {/* 离线提示：不弹窗、不挡操作，只说明"现在看到的是演示数据" */}
       {!loading && !live && (

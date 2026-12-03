@@ -11,8 +11,14 @@ from pydantic import BaseModel
 from .. import tasks as task_mod
 from ..schemas import ApiOk
 from ..services import exam as svc
+from ..services import remote_exam as remote_svc
 
 router = APIRouter(prefix="/api", tags=["exam"])
+
+
+def _svc():
+    """5.2.0 全量迁移：教师端在线时学生端走远程瘦壳链路，否则本地（开发/讲题）。"""
+    return remote_svc if remote_svc.enabled() else svc
 
 
 class QidBody(BaseModel):
@@ -30,31 +36,39 @@ def open_question(body: QidBody) -> dict:
       同步 HTTP 会让界面一直转圈，还会挡住用户连点。
       和判分一样：立刻返回 taskId，前端轮询 /api/tasks/{id}（或收 WS 进度事件）。
     """
+    active = _svc()
     try:
-        svc._q(body.qid)                 # 先校验题号，避免任务里才报 404
+        if active is remote_svc:
+            remote_svc.question(body.qid)
+        else:
+            svc._q(body.qid)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     t = task_mod.TASKS.submit(
-        "open", lambda task: svc.open_question(body.qid, task))
+        "open", lambda task: active.open_question(body.qid, task))
     return {"ok": True, "data": t.dump()}
 
 
 @router.post("/exam/reset", response_model=ApiOk)
 def reset_question(body: QidBody) -> dict:
     try:
-        return {"ok": True, "data": svc.reset_question(body.qid)}
+        return {"ok": True, "data": _svc().reset_question(body.qid)}
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
 
 @router.post("/exam/grade", response_model=ApiOk)
 def grade(body: QidBody) -> dict:
+    active = _svc()
     try:
-        svc._q(body.qid)                       # 先校验题号，避免任务里才报 404
+        if active is remote_svc:
+            remote_svc.question(body.qid)
+        else:
+            svc._q(body.qid)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     t = task_mod.TASKS.submit(
-        "grade", lambda task: svc.run_grade(body.qid, task, body.answer or ""))
+        "grade", lambda task: active.run_grade(body.qid, task, body.answer or ""))
     return {"ok": True, "data": t.dump()}
 
 

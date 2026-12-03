@@ -13,6 +13,7 @@ import type {
   TeacherDays,
   TeacherNet,
   TeacherOverview,
+  TeacherGradeAttempt,
   TeacherQuestion,
   TeacherRankItem,
   TeacherSettings,
@@ -82,6 +83,10 @@ export const teacherApi = {
   /** 概览：KPI / 分布 / 各科 / 难题榜 */
   overview: (f: TeacherFilter = {}) =>
     request<TeacherOverview>("/api/teacher/overview" + qs(f)),
+
+  /** ★ 5.2.0 全量迁移：集中判分队列（异步判分进度） */
+  gradeQueue: (limit = 12) =>
+    request<{ items: TeacherGradeAttempt[] }>("/api/teacher/grade/queue?limit=" + limit),
 
   /** 学生名单（网格 / 表格共用一份数据；顺带返回本轮下发与积分） */
   students: (f: TeacherFilter = {}) =>

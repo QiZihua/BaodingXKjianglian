@@ -536,14 +536,15 @@ function ContentPanel() {
     }
   };
 
+  // ★ 全量迁移：题库选择题 type=choice（qtype 再分单选/判断），
+  //   白名单口径必须与题库一致，否则 282 道选择题会被集中判分门禁拒绝。
   const allTypes = [
     { key: "word", label: "Word" },
     { key: "excel", label: "Excel" },
     { key: "ppt", label: "PPT" },
     { key: "win", label: "Windows" },
     { key: "net", label: "网络" },
-    { key: "single", label: "单选" },
-    { key: "judge", label: "判断" },
+    { key: "choice", label: "选择 / 判断" },
   ];
 
   return (
@@ -666,7 +667,7 @@ function ContentPanel() {
       <Card className="px-4 py-3">
         <div className="mb-3 text-[13px] font-semibold">远程判分题型开关</div>
         <div className="text-[12px] text-ink-sub">
-          勾选的题型会走教师端集中判分；未勾选的仍用学生端本地判分。
+          勾选的题型由教师端集中判分；未勾选的题型学生端无法交卷判分（5.2.0 学生端为瘦壳，不带本地判分）。
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           {allTypes.map((t) => {

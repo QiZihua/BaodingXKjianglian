@@ -285,10 +285,20 @@ export type QuestionDetail = QuestionBrief & {
   target: string | null;
 };
 
+/** 5.2.0 全量迁移：学生端瘦壳与教师端内容服务的连接状态。 */
+export type RemoteStatus = {
+  remote: boolean;
+  version: string;
+  count: number;
+  host: string;
+  error: string;
+};
+
 /* ----------------------------- 端点 ----------------------------- */
 
 export const api = {
   health: () => request<Health>("/health"),
+  remoteStatus: () => request<RemoteStatus>("/api/remote/status"),
   bankTree: () => request<BankTree>("/api/bank/tree"),
   question: (id: number) => request<QuestionDetail>(`/api/bank/question/${id}`),
 
@@ -375,6 +385,7 @@ const teachPost = <T>(path: string, body: unknown) =>
 
 export const teachApi: typeof api = {
   health: () => teachReq<Health>("/health"),
+  remoteStatus: () => teachReq<RemoteStatus>("/api/remote/status"),
   bankTree: () => teachReq<BankTree>("/api/bank/tree"),
   question: (id: number) => teachReq<QuestionDetail>(`/api/bank/question/${id}`),
 

@@ -66,16 +66,24 @@ $bundleDir = if ($env:CARGO_TARGET_DIR) { Join-Path $env:CARGO_TARGET_DIR "relea
 if (-not (Test-Path $buildShell)) { Write-Error "build-shell.ps1 not found at $buildShell"; exit 2 }
 
 function Freeze-Sidecar {
-  Write-Host "[freeze] sidecar (PyInstaller, Python 3.14)..." -ForegroundColor Cyan
+  param(
+    [string]$SpecName = "core.spec",
+    [string]$ExeName = "xk-core.exe",
+    [string]$WorkName = "core",
+    [string]$Archive = ""
+  )
+  Write-Host "[freeze] sidecar ($SpecName, PyInstaller, Python 3.14)..." -ForegroundColor Cyan
   Push-Location $core
   try {
-    & $Python -m PyInstaller (Join-Path $core "core.spec") --noconfirm --distpath dist --workpath (Join-Path $core "build/core") 2>&1
+    & $Python -m PyInstaller (Join-Path $core $SpecName) --noconfirm --distpath dist --workpath (Join-Path $core ("build/" + $WorkName)) 2>&1
     if ($LASTEXITCODE -ne 0) { Write-Error "sidecar freeze failed"; exit 1 }
   } finally { Pop-Location }
-  $src = Join-Path $core "dist\xk-core.exe"
+  $src = Join-Path $core ("dist\" + $ExeName)
   if (-not (Test-Path $src)) { Write-Error "冻结产物不存在：$src"; exit 1 }
+  # Tauri externalBin 只认固定名；按入口先把对应冻结产物放到 canonical
   Copy-Item $src $canonical -Force
-  Write-Host "      sidecar -> $canonical"
+  if ($Archive) { Copy-Item $src $Archive -Force }
+  Write-Host "      sidecar -> $canonical ($ExeName)"
 }
 
 function Use-FrozenSidecar {
@@ -85,7 +93,7 @@ function Use-FrozenSidecar {
 
 # 1) teacher（按入口分别冻结，避免两端共用同一个 sidecar）
 if ($Entry -ne "student") {
-  if ($SkipFreeze) { Use-FrozenSidecar } else { Freeze-Sidecar }
+  if ($SkipFreeze) { Use-FrozenSidecar } else { Freeze-Sidecar -SpecName "core.spec" -ExeName "xk-core.exe" -WorkName "core" -Archive $teacherFrozen }
   Write-Host "[1/3] Build teacher installer (MSVC + tauri + NSIS)..." -ForegroundColor Cyan
   & $psExe -ExecutionPolicy Bypass -File $buildShell -Entry teacher -Bundle 2>&1
   if ($LASTEXITCODE -ne 0) { Write-Error "teacher build failed"; exit 1 }
@@ -95,7 +103,8 @@ if ($Entry -ne "student") {
 
 # 2) student
 if ($Entry -ne "teacher") {
-  if (-not $SkipFreeze) { Freeze-Sidecar }
+  # ★ 5.2.0 学生端是瘦壳：必须用 core.student.spec，绝不能复用教师端内核
+  if (-not $SkipFreeze) { Freeze-Sidecar -SpecName "core.student.spec" -ExeName "xk-core-student.exe" -WorkName "core-student" -Archive $studentFrozen }
   Write-Host "[2/3] Build student installer (MSVC + tauri + NSIS)..." -ForegroundColor Cyan
   & $psExe -ExecutionPolicy Bypass -File $buildShell -Entry student -Bundle 2>&1
   if ($LASTEXITCODE -ne 0) { Write-Error "student build failed"; exit 1 }

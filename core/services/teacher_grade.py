@@ -91,8 +91,15 @@ def grade_now(snap: dict) -> dict:
     """同步执行一次判分（测试/对拍也用它）。"""
     from .. import content_service as cs
     from .report import report_dict
+    from src import bank as bank_mod
     from src import report_view
     from src.checker import grade_question
+
+    # ★ 集中判分必须先把本机题库解析进内存：checker.grade_question 依赖
+    #   bank.bankdata_obj()，本地判分是 get_question() 顺带载入的，远程路径
+    #   没有这一步，Office 题会一律报「题库未载入，无法判分」。
+    if bank_mod.bankdata_obj() is None:
+        bank_mod.load_all()
 
     attempt_id = str(snap.get("attempt_id") or "")
     if not re.match(r"^[0-9a-f]{32}$", attempt_id):
@@ -189,6 +196,11 @@ def type_enabled(snap: dict) -> bool:
     pub = cs.STATE.public.get(str(qid))
     if pub:
         qtype = str(pub.get("type") or qtype)
+    # ★ 兼容旧配置：题库/题面写 choice，旧白名单可能还是 single/judge。
+    #   两者任一开放都视为选择题可判，避免 282 道题被误杀。
+    if qtype in ("single", "judge"):
+        return ("choice" in cs.STATE.enabled_types
+                or qtype in cs.STATE.enabled_types)
     return bool(qtype) and qtype in cs.STATE.enabled_types
 
 

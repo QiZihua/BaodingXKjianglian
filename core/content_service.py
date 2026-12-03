@@ -227,8 +227,12 @@ def rollback() -> dict:
 
 
 def set_enabled_types(types) -> dict:
-    ok = {"word", "excel", "ppt", "win", "net", "single", "judge"}
+    # ★ 全量迁移：题库选择题 type=choice，白名单口径必须与题库一致。
+    #   single/judge 只作为旧配置读入时归一到 choice，不再写回。
+    ok = {"word", "excel", "ppt", "win", "net", "choice", "single", "judge"}
     vals = {str(x) for x in (types or [])}
+    if "single" in vals or "judge" in vals:
+        vals = (vals - {"single", "judge"}) | {"choice"}
     unknown = vals - ok
     if unknown:
         raise ValueError("未知题型：" + ", ".join(sorted(unknown)))
