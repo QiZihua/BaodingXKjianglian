@@ -1,0 +1,441 @@
+/* ------------------------------------------------------------------
+   两端统一反馈 / 浮层组件层（2026-11-12 交互规范）
+
+   六类选型：
+     Tooltip    临时说明（悬停，不可交互）
+     Toast      操作成功 / 可撤销反馈（可点，4~6 秒，同屏一条）
+     Alert      常驻重要提醒
+     Modal      仅不可逆重大操作（见 components/Modal.tsx，点蒙层不关）
+     Popconfirm 就近轻量确认
+     Drawer     列表边看边编辑 / 详情回看
+     长表单多步骤 → 独立页面（本文件不提供）
+
+   规则：禁止点蒙层关闭弹窗；表单草稿自动保存；可撤销操作给撤销按钮；
+        确认按钮写具体动作；操作结果不用 Modal。
+   ------------------------------------------------------------------ */
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { cn } from "@/lib/cn";
+
+/* ============================================================ Toast */
+
+type Tone = "ok" | "info" | "warn" | "danger";
+
+export type ToastAction = {
+  label: string;
+  onClick: () => void;
+  /** 显眼版：给「查看明细」这类主动作更大的点击区（2026-11-13） */
+  big?: boolean;
+};
+
+export type ToastOptions = {
+  message: string;
+  tone?: Tone;
+  /** 补充细节（悬停/副行）；长文案走 Toast 的 title 也能看到 */
+  detail?: string;
+  action?: ToastAction;
+  duration?: number;
+};
+
+type ToastItem = ToastOptions & { id: number };
+
+type ToastApi = {
+  /** 推一条提示；同屏只保留最新一条 */
+  push: (opts: ToastOptions | string) => void;
+  /** 便捷：带「撤销」按钮的成功提示 */
+  undo: (message: string, onUndo: () => void, duration?: number) => void;
+  dismiss: () => void;
+};
+
+const ToastCtx = createContext<ToastApi | null>(null);
+
+const toneStyle: Record<Tone, string> = {
+  ok: "border-ok/40 text-ok",
+  info: "border-white/20 text-white",
+  warn: "border-warn/50 text-warn",
+  danger: "border-danger/50 text-danger",
+};
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [item, setItem] = useState<ToastItem | null>(null);
+  const seq = useRef(0);
+  const timer = useRef<number | null>(null);
+
+  const dismiss = useCallback(() => {
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = null;
+    setItem(null);
+  }, []);
+
+  const push = useCallback(
+    (opts: ToastOptions | string) => {
+      const o: ToastOptions =
+        typeof opts === "string" ? { message: opts } : opts;
+      if (timer.current) window.clearTimeout(timer.current);
+      seq.current += 1;
+      setItem({ ...o, id: seq.current });
+      timer.current = window.setTimeout(
+        () => setItem(null),
+        o.duration ?? 5000,
+      );
+    },
+    [],
+  );
+
+  const undo = useCallback(
+    (message: string, onUndo: () => void, duration = 6000) => {
+      push({ message, tone: "ok", action: { label: "撤销", onClick: onUndo }, duration });
+    },
+    [push],
+  );
+
+  const api = useMemo<ToastApi>(
+    () => ({ push, undo, dismiss }),
+    [push, undo, dismiss],
+  );
+
+  useEffect(() => () => {
+    if (timer.current) window.clearTimeout(timer.current);
+  }, []);
+
+  return (
+    <ToastCtx.Provider value={api}>
+      {children}
+      {item ? (
+        <div
+          key={item.id}
+          role="status"
+          aria-live="polite"
+          className="anim-fade-in fixed bottom-4 left-1/2 z-[70] flex max-w-[min(92vw,560px)] -translate-x-1/2 items-center gap-3 rounded-[8px] bg-ink/95 px-3.5 py-2.5 text-[13px] text-white shadow-[0_10px_28px_rgba(27,34,51,.28)]"
+        >
+          <span
+            className={cn(
+              "h-1.5 w-1.5 shrink-0 rounded-full border",
+              toneStyle[item.tone ?? "info"],
+            )}
+          />
+          <span className="min-w-0 truncate" title={item.detail || item.message}>
+            {item.message}
+          </span>
+          {item.detail ? (
+            <span className="hidden shrink-0 text-[11px] text-white/60 sm:inline">
+              {item.detail}
+            </span>
+          ) : null}
+          {item.action ? (
+            <button
+              type="button"
+              className={cn(
+                "shrink-0 rounded-[8px] border font-medium text-white transition-colors dur-fast",
+                item.action.big
+                  ? "border-white/70 bg-white/20 px-3.5 py-1.5 text-[13px] hover:bg-white/30"
+                  : "border-white/35 px-2 py-0.5 text-[12px] hover:bg-white/15",
+              )}
+              onClick={() => {
+                item.action?.onClick();
+                dismiss();
+              }}
+            >
+              {item.action.label}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-label="关闭提示"
+            className="shrink-0 px-1 text-white/60 hover:text-white"
+            onClick={dismiss}
+          >
+            ✕
+          </button>
+        </div>
+      ) : null}
+    </ToastCtx.Provider>
+  );
+}
+
+export function useToast(): ToastApi {
+  const ctx = useContext(ToastCtx);
+  // Provider 未挂载时（设计稿画廊 / 独立浮窗）静默降级，不抛错
+  return ctx ?? { push: () => {}, undo: () => {}, dismiss: () => {} };
+}
+
+/* ============================================================ Tooltip */
+
+/** 临时说明：悬停出现，不可交互。替换原生 title 的统一样式。 */
+export function Tooltip({
+  text,
+  children,
+  className,
+}: {
+  /** 5.1.0：允许 ReactNode —— 学生页图例收进 tooltip 时要用多行小圆点 */
+  text: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  if (!text) return <>{children}</>;
+  return (
+    <span className={cn("group relative inline-flex", className)}>
+      {children}
+      <span className="pointer-events-none absolute bottom-[calc(100%+6px)] left-1/2 z-[80] hidden -translate-x-1/2 whitespace-nowrap rounded-[8px] bg-ink px-2 py-1 text-[12px] text-white shadow-lg group-hover:block">
+        {text}
+      </span>
+    </span>
+  );
+}
+
+/* ============================================================ Alert */
+
+/** 常驻重要提醒：连接异常、课堂锁定、未保存、下发进度等。 */
+export function Alert({
+  tone = "warn",
+  title,
+  children,
+  action,
+  className,
+}: {
+  tone?: Tone;
+  title?: string;
+  children: ReactNode;
+  action?: ToastAction;
+  className?: string;
+}) {
+  const style: Record<Tone, string> = {
+    ok: "border-ok/30 bg-ok-soft text-ink",
+    info: "border-brand/25 bg-brand-soft text-ink",
+    warn: "border-warn/35 bg-warn-soft text-ink",
+    danger: "border-danger/25 bg-danger-soft text-ink",
+  };
+  return (
+    <div
+      role="alert"
+      className={cn(
+        "flex items-start gap-2 rounded-[8px] border px-3 py-2 text-[12px] leading-5",
+        style[tone],
+        className,
+      )}
+    >
+      <span aria-hidden className="shrink-0 font-semibold">
+        {tone === "danger" ? "!" : tone === "ok" ? "✓" : "i"}
+      </span>
+      <div className="min-w-0 flex-1">
+        {title ? <div className="font-medium">{title}</div> : null}
+        <div className="text-ink-sub">{children}</div>
+      </div>
+      {action ? (
+        <button
+          type="button"
+          className="shrink-0 rounded-[8px] border border-line bg-card px-2 py-0.5 text-[12px] hover:text-brand-dark"
+          onClick={action.onClick}
+        >
+          {action.label}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/* ============================================================ Popconfirm */
+
+/** 就近轻量确认：可逆操作的二次确认。点外部=取消（不是「关闭弹窗」）。
+    不可逆删除请用 Modal。 */
+export function Popconfirm({
+  title,
+  description,
+  okText,
+  cancelText = "取消",
+  danger = false,
+  onConfirm,
+  children,
+}: {
+  title: string;
+  description?: string;
+  /** 必须写具体动作，例如「结束下发」而不是「确定」 */
+  okText: string;
+  cancelText?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="relative inline-flex">
+      <span onClick={() => setOpen((v) => !v)}>{children}</span>
+      {open ? (
+        <>
+          <span
+            className="fixed inset-0 z-[40]"
+            onClick={() => setOpen(false)}
+          />
+          <span className="anim-fade-in absolute left-0 top-[calc(100%+6px)] z-[50] block w-[232px] rounded-[8px] border border-line bg-card p-3 text-left text-[12px] shadow-[0_10px_28px_rgba(27,34,51,.18)]">
+            <span className="block font-medium text-ink">{title}</span>
+            {description ? (
+              <span className="mt-1 block leading-5 text-ink-sub">
+                {description}
+              </span>
+            ) : null}
+            <span className="mt-2.5 flex justify-end gap-1.5">
+              <button
+                type="button"
+                className="rounded-[8px] border border-line bg-card px-2 py-1 text-[12px] hover:bg-card-alt"
+                onClick={() => setOpen(false)}
+              >
+                {cancelText}
+              </button>
+              <button
+                type="button"
+                className={cn(
+                  "rounded-[8px] px-2 py-1 text-[12px] text-white",
+                  danger ? "bg-danger hover:opacity-90" : "bg-brand hover:opacity-90",
+                )}
+                onClick={() => {
+                  setOpen(false);
+                  onConfirm();
+                }}
+              >
+                {okText}
+              </button>
+            </span>
+          </span>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+/* ============================================================ Drawer */
+
+/** 通用抽屉：列表边看边编辑 / 详情回看。点蒙层不关（草稿已自动保存）。 */
+export function Drawer({
+  open,
+  onClose,
+  title,
+  subtitle,
+  children,
+  footer,
+  width = 560,
+  footerClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  children: ReactNode;
+  footer?: ReactNode;
+  width?: number;
+  /** 2026-11-13：学生反馈「评分明细的 ✕ 和系统窗口关闭按钮挨太近，容易误点」。
+      传了文案就把关闭按钮从右上角移到**底部左侧**（带文字、语义明确），
+      彻底拉开与系统标题栏 X 的距离；ESC 仍然可关。 */
+  footerClose?: string;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+  return (
+    <>
+      <div className="anim-mask-in fixed inset-0 z-[40] bg-ink/35" />
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="anim-drawer-in fixed right-0 top-0 z-[50] flex h-full flex-col border-l border-line bg-card shadow-[-12px_0_36px_rgba(27,34,51,.18)]"
+        style={{ width: `min(100vw, ${width}px)` }}
+      >
+        <div className="flex shrink-0 items-start gap-3 border-b border-line px-4 py-3">
+          <div className="min-w-0">
+            <div className="text-[13px] font-semibold">{title}</div>
+            {subtitle ? (
+              <div className="mt-0.5 text-[12px] text-ink-faint">{subtitle}</div>
+            ) : null}
+          </div>
+          {/* footerClose 模式下右上角不再放 ✕：它与系统标题栏 X 水平几乎重合，
+              误点代价是整个学生端进程退出 */}
+          {footerClose ? (
+            <span className="ml-auto text-[11px] text-ink-faint">按 ESC 也可关闭</span>
+          ) : (
+            <button
+              type="button"
+              className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[13px] text-ink-faint hover:bg-card-alt"
+              onClick={onClose}
+              aria-label="关闭"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+        <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
+          {children}
+        </div>
+        {footer || footerClose ? (
+          <div className="flex shrink-0 items-center gap-2 border-t border-line bg-card-alt px-4 py-2.5">
+            {footerClose ? (
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-[8px] border border-line bg-card px-3 py-1.5 text-[12px] font-medium text-ink transition-colors dur-fast hover:bg-card-alt"
+              >
+                {footerClose}
+              </button>
+            ) : null}
+            {footer ? <div className="ml-auto">{footer}</div> : null}
+          </div>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/* ============================================================ 草稿 */
+
+/** 表单草稿自动保存：输入即写 sessionStorage，提交成功后 clear()。
+    关闭弹窗不清草稿，下次打开自动回填。 */
+export function useDraft<T>(key: string, initial: T) {
+  const storageKey = `xk.draft.${key}`;
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const raw = window.sessionStorage.getItem(storageKey);
+      return raw ? (JSON.parse(raw) as T) : initial;
+    } catch {
+      return initial;
+    }
+  });
+
+  const set = useCallback(
+    (v: T | ((prev: T) => T)) => {
+      setValue((prev) => {
+        const next =
+          typeof v === "function" ? (v as (p: T) => T)(prev) : v;
+        try {
+          window.sessionStorage.setItem(storageKey, JSON.stringify(next));
+        } catch {
+          /* 存储不可用不影响操作 */
+        }
+        return next;
+      });
+    },
+    [storageKey],
+  );
+
+  const clear = useCallback(() => {
+    try {
+      window.sessionStorage.removeItem(storageKey);
+    } catch {
+      /* ignore */
+    }
+  }, [storageKey]);
+
+  return [value, set, clear] as const;
+}

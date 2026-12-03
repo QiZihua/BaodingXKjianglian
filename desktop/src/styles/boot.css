@@ -1,0 +1,291 @@
+/* 启动过场动画（BootIntro）
+ *
+ * 定稿方向（2026-11-04，用户第五轮反馈）：
+ *   · 动画形式 = 最初那套，但**元素变化必须看得见**：
+ *       圆环描出 → 对勾画出来 → 产品名浮起 → 牌匾上下两条细线从无到有 →
+ *       邮箱字距展开 → 下划线扫过 → 停留 → 淡出
+ *   · **不要任何闪烁 / 呼吸**（打字机光标、呼吸光、背景脉动全部不做，柔光静态）；
+ *   · 突出邮箱：28px（比产品名大一号）、进场 1.90s、**静止可读 1.85 秒**。
+ *
+ * 上一版的问题：把描边时长压到 1.10s / 0.50s 且对勾与圆环重叠播放，
+ * 眼睛只看到"一帧就位"。这一版重新排了顺序（对勾等圆环画完再落笔），
+ * 并给牌匾补了"上下两条线从中间向两侧长出"的动效。
+ *
+ * 时间轴（总长 ~5.6 秒）：
+ *   0.10–1.25  圆环描出（1.15s）
+ *   1.25–1.80  对勾画出（0.55s，**等圆环走完才落笔**）
+ *   1.05–1.65  产品名浮起（副标题 1.20–1.80）
+ *   1.55–2.15  牌匾淡入 + 上下两条线**同时从中间向两端**长开（进度完全一致）
+ *   1.80–2.20  「问题反馈 · 教学建议」淡入
+ *   1.90–2.95  邮箱字距展开（0.30em→0.04em）
+ *   2.80–3.30  下划线从左扫过
+ *   3.30–5.15  **静止停留 1.85 秒**
+ *   5.15–5.60  整体淡出，交接主界面
+ *
+ * 约束：
+ *   · 不依赖 Tailwind（首帧 CSS 还没 hydrate 完也要画得出来）；
+ *   · 顶部无白闪：窗口 backgroundColor（#141a26）与这里底色对齐；
+ *   · 预览由 tools/make_boot_preview.py 从本文件生成，改样式只改这里。
+ */
+
+.xk-boot {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(120% 80% at 50% 0%, #1b2130 0%, #141a26 45%, #0e121b 100%);
+  color: #e9eefb;
+  font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  z-index: 9999;
+  overflow: hidden;
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+
+/* 淡出：整体轻微放大 + 透明，像镜头推进后消散 */
+.xk-boot--exiting {
+  opacity: 0;
+  transform: scale(1.015);
+  pointer-events: none;
+}
+
+/* 背景两团柔光：**静态**，不呼吸（用户要求不要闪烁） */
+.xk-boot__glow {
+  position: absolute;
+  width: 520px;
+  height: 520px;
+  border-radius: 50%;
+  filter: blur(90px);
+  opacity: 0.26;
+}
+.xk-boot__glow--a {
+  top: -180px;
+  left: 50%;
+  margin-left: -420px;
+  background: #3b82f6;
+}
+.xk-boot__glow--b {
+  bottom: -220px;
+  left: 50%;
+  margin-left: -60px;
+  background: #10b981;
+  opacity: 0.15;
+}
+
+.xk-boot__inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 0 24px;
+}
+
+/* ---------- 圆环 + 对勾：一笔一笔画出来（呼应 3.x Logo 的构图） ---------- */
+.xk-boot__mark {
+  width: 92px;
+  height: 92px;
+  margin-bottom: 18px;
+}
+
+.xk-boot__ring {
+  fill: none;
+  stroke: #3b82f6;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 289;         /* 2πr，r=46 */
+  stroke-dashoffset: 289;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+  animation: xk-boot-draw 1.15s cubic-bezier(0.55, 0.06, 0.32, 0.98) 0.10s forwards;
+}
+
+.xk-boot__tick {
+  fill: none;
+  stroke: #10b981;
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 50;
+  stroke-dashoffset: 50;
+  /* 等圆环走完（1.25s）再落笔 —— 两段动作必须能分开看见 */
+  animation: xk-boot-draw 0.55s cubic-bezier(0.55, 0.06, 0.32, 0.98) 1.25s forwards;
+}
+
+/* ---------- 产品名与副标题 ---------- */
+.xk-boot__title {
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-indent: 0.16em;           /* 抵消末字多出的字距，视觉居中 */
+  opacity: 0;
+  transform: translateY(10px);
+  animation: xk-boot-rise 0.60s cubic-bezier(0.22, 1, 0.36, 1) 1.05s forwards;
+}
+
+.xk-boot__sub {
+  margin-top: 8px;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: #8a93a5;
+  opacity: 0;
+  transform: translateY(8px);
+  animation: xk-boot-rise 0.60s cubic-bezier(0.22, 1, 0.36, 1) 1.20s forwards;
+}
+
+/* ---------- 邮箱牌匾：不用静态描边，改用"两条线从无到有" ---------- */
+.xk-boot__mail {
+  position: relative;
+  margin-top: 30px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 15px 36px 17px;
+  border-radius: 16px;
+  border: 0;                     /* 描边由 ::before/::after 两条线画出来 */
+  background: linear-gradient(180deg, rgba(59, 130, 246, 0.15), rgba(59, 130, 246, 0.04));
+  box-shadow:
+    0 16px 50px -14px rgba(59, 130, 246, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  opacity: 0;
+  animation: xk-boot-fade 0.45s ease 1.55s forwards;
+}
+
+/* 上边线：左 → 右；下边线：右 → 左。两条合起来"框"出牌匾 */
+.xk-boot__mail::before,
+.xk-boot__mail::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  height: 1px;
+  background: linear-gradient(90deg,
+    rgba(96, 165, 250, 0) 0%, #7cb0fb 18%, #a7c9ff 50%, #7cb0fb 82%, rgba(96, 165, 250, 0) 100%);
+  transform: scaleX(0);
+}
+.xk-boot__mail::before {
+  top: -0.5px;
+  transform-origin: center center;   /* ★ 两条线**同时同速、从中间向两端**长开 */
+  animation: xk-boot-sweep 0.60s cubic-bezier(0.22, 1, 0.36, 1) 1.55s forwards;
+}
+.xk-boot__mail::after {
+  bottom: -0.5px;
+  transform-origin: center center;
+  animation: xk-boot-sweep 0.60s cubic-bezier(0.22, 1, 0.36, 1) 1.55s forwards;
+}
+
+.xk-boot__mail-label {
+  font-size: 11.5px;
+  letter-spacing: 0.26em;
+  text-indent: 0.26em;
+  color: #94a6c4;
+  opacity: 0;
+  animation: xk-boot-fade 0.40s ease 1.80s forwards;
+}
+
+.xk-boot__mail-addr {
+  position: relative;
+  font-size: 28px;               /* 比产品名(26px)大一号，视线先落这里 */
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #eaf2ff;
+  opacity: 0;
+  /* 只有"字距展开"一条动画 —— 不做呼吸光（用户要求不要闪烁） */
+  animation: xk-boot-mail-in 1.05s cubic-bezier(0.22, 1, 0.36, 1) 1.90s forwards;
+  text-shadow: 0 0 26px rgba(59, 130, 246, 0.45);
+  white-space: nowrap;
+}
+
+/* 邮箱下划线：从左向右扫开，停在地址下方 */
+.xk-boot__mail-addr::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0) 0%, #60a5fa 30%, #34d399 100%);
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation: xk-boot-sweep 0.50s cubic-bezier(0.22, 1, 0.36, 1) 2.80s forwards;
+}
+
+/* ---------- 底部进度细线：从无到有铺满整段 ---------- */
+.xk-boot__progress {
+  position: absolute;
+  left: 50%;
+  bottom: 44px;
+  width: 200px;
+  margin-left: -100px;
+  height: 3px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.xk-boot__progress::after {
+  content: "";
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #3b82f6, #10b981);
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation: xk-boot-bar 5.0s cubic-bezier(0.35, 0, 0.2, 1) 0.15s forwards;
+}
+
+@keyframes xk-boot-draw { to { stroke-dashoffset: 0; } }
+@keyframes xk-boot-rise { to { opacity: 1; transform: translateY(0); } }
+@keyframes xk-boot-fade { to { opacity: 1; } }
+@keyframes xk-boot-mail-in {
+  from { opacity: 0; letter-spacing: 0.30em; filter: blur(4px); }
+  to   { opacity: 1; letter-spacing: 0.04em; filter: blur(0); }
+}
+@keyframes xk-boot-sweep { to { transform: scaleX(1); } }
+@keyframes xk-boot-bar { to { transform: scaleX(1); } }
+
+/* ---------- 起播闸门：动画必须等"窗口已可见 + 首帧已绘制"才开始 ----------
+ *
+ * 为什么需要：CSS animation 在**元素创建**时就开始计时，而 Tauri 窗口从创建到
+ * WebView 真正把第一帧画到屏幕上还有一段预热（冷启动几百毫秒到 1 秒多）。
+ * 以前动画在预热期就偷偷跑掉了开头，用户只看到后半段甚至只剩终帧 ——
+ * 「软件启动太快，动画来不及看完」的实际成因就是它。
+ *
+ * 做法：默认 animation-play-state: paused（暂停会冻结 delay 阶段，不只是播放阶段），
+ * BootIntro 用两次 requestAnimationFrame 确认首帧已经上屏后，才给根节点加
+ * .xk-boot--run 恢复播放；窗口隐藏/最小化时再退回 paused，时间不空转。
+ * 伪元素不在 * 的匹配范围里，单独列出来。
+ */
+.xk-boot,
+.xk-boot * {
+  animation-play-state: paused;
+}
+.xk-boot__mail::before,
+.xk-boot__mail::after,
+.xk-boot__mail-addr::after,
+.xk-boot__progress::after {
+  animation-play-state: paused;
+}
+
+.xk-boot--run,
+.xk-boot--run * {
+  animation-play-state: running;
+}
+.xk-boot--run .xk-boot__mail::before,
+.xk-boot--run .xk-boot__mail::after,
+.xk-boot--run .xk-boot__mail-addr::after,
+.xk-boot--run .xk-boot__progress::after {
+  animation-play-state: running;
+}
+
+/* 用户把系统动画关掉时：只留静态一帧，不晃 */
+@media (prefers-reduced-motion: reduce) {
+  .xk-boot__ring, .xk-boot__tick, .xk-boot__title, .xk-boot__sub, .xk-boot__mail,
+  .xk-boot__mail-label, .xk-boot__mail-addr, .xk-boot__mail-addr::after,
+  .xk-boot__mail::before, .xk-boot__mail::after, .xk-boot__progress::after {
+    animation-duration: 0.01s !important;
+    animation-delay: 0s !important;
+  }
+}

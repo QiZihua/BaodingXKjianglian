@@ -1,0 +1,399 @@
+# -*- coding: utf-8 -*-
+"""教师端内容服务（5.2.0）。
+
+**独立 app / 独立端口 / 独立 token**，与只绑 127.0.0.1 的内核 HTTP 严格分开：
+    · 内核 HTTP/WS：教师端本机 WebView 用，绝不暴露到局域网；
+    · 内容服务：学生端拉题库索引、公开题面、素材包，以及后续上传答案快照。
+
+只提供最小只读路由；question_private.json 只留在磁盘，永远不注册任何读取接口。
+"""
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import threading
+import time
+import uuid
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+
+from src import contentpack
+from src.teacher import db as tdb
+from src.teacher import paths as tpaths
+
+DEFAULT_PORT = 19101
+HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+ALLOWED_ORIGINS = [
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "http://tauri.localhost",
+    "tauri://localhost",
+]
+
+
+@dataclass
+class _State:
+    root: Path = field(default_factory=lambda: tpaths.user_dir() / "content")
+    version: str = ""
+    previous: str = ""
+    manifest: dict = field(default_factory=dict)
+    index: list = field(default_factory=list)
+    public: dict = field(default_factory=dict)
+    enabled_types: set = field(default_factory=set)
+    token: str = ""
+    port: int = DEFAULT_PORT
+    server = None
+    thread = None
+    error: str = ""
+    _lock: threading.RLock = field(default_factory=threading.RLock)
+
+
+STATE = _State()
+
+
+def _db():
+    return tdb.TeacherDB(str(tpaths.db_path()))
+
+
+def _flag(name: str, value: str = "") -> str:
+    d = _db()
+    if value:
+        d.set_flag(name, value)
+        return value
+    return d.get_flag(name)
+
+
+def token() -> str:
+    if not STATE.token:
+        STATE.token = (os.environ.get("XK_CONTENT_TOKEN") or "").strip() \
+            or secrets.token_urlsafe(24)
+    return STATE.token
+
+
+def port() -> int:
+    try:
+        return int(os.environ.get("XK_CONTENT_PORT") or DEFAULT_PORT)
+    except ValueError:
+        return DEFAULT_PORT
+
+
+def status() -> dict:
+    with STATE._lock:
+        return {
+            "ok": True,
+            "version": STATE.version,
+            "previous_version": STATE.previous,
+            "port": STATE.port,
+            "token": token(),
+            "question_count": len(STATE.index),
+            "enabled_types": sorted(STATE.enabled_types),
+            "manifest": {
+                k: STATE.manifest.get(k)
+                for k in ("bank_version", "source_hash", "rule_patch_version",
+                          "grader_engine_version", "required_student_protocol",
+                          "created_at", "counts")
+            },
+            "versions": versions(),
+            "error": STATE.error,
+        }
+
+
+def versions() -> list:
+    out = []
+    if not STATE.root.exists():
+        return out
+    for p in STATE.root.iterdir():
+        if not p.is_dir() or p.name.startswith((".staging-", ".bak-")):
+            continue
+        mf = p / "manifest.json"
+        if not mf.is_file():
+            continue
+        try:
+            m = contentpack.load_json(mf)
+            if m.get("format") == contentpack.CONTENT_FORMAT:
+                out.append(m.get("bank_version") or p.name)
+        except Exception:
+            continue
+    return sorted(out)
+
+
+def reload() -> dict:
+    """从 flags.content_version 重新装载当前内容版本。"""
+    with STATE._lock:
+        STATE.root.mkdir(parents=True, exist_ok=True)
+        version = _flag("content_version")
+        STATE.previous = _flag("content_prev_version")
+        if not version or version not in versions():
+            all_v = versions()
+            version = all_v[-1] if all_v else ""
+            if version:
+                _flag("content_version", version)
+        STATE.version = version
+        STATE.manifest = {}
+        STATE.index = []
+        STATE.public = {}
+        STATE.enabled_types = set()
+        STATE.error = ""
+        if not version:
+            return status()
+        root = STATE.root / version
+        try:
+            manifest = contentpack.load_json(root / "manifest.json")
+            check = contentpack.validate_manifest(manifest, root, strict=True)
+            if not check["ok"]:
+                raise RuntimeError("；".join(check["problems"][:3]))
+            STATE.manifest = manifest
+            STATE.index = contentpack.load_json(root / "question_index.json")
+            pub = contentpack.load_json(root / "question_public.json")
+            STATE.public = {str(q["qid"]): q for q in pub}
+            configured = _flag("content_enabled_types")
+            types = json.loads(configured) if configured else (
+                manifest.get("enabled_remote_types") or [])
+            STATE.enabled_types = {str(x) for x in types}
+        except Exception as e:  # noqa: BLE001
+            STATE.error = "%s: %s" % (type(e).__name__, e)
+        return status()
+
+
+def activate(version: str) -> dict:
+    if version not in versions():
+        raise ValueError("内容版本不存在：%s" % version)
+    old = _flag("content_version")
+    if old and old != version:
+        _flag("content_prev_version", old)
+    _flag("content_version", version)
+    return reload()
+
+
+def rollback() -> dict:
+    cur = _flag("content_version")
+    prev = _flag("content_prev_version")
+    if not prev or prev not in versions():
+        raise ValueError("没有可回滚的上一版本")
+    _flag("content_prev_version", cur)
+    _flag("content_version", prev)
+    return reload()
+
+
+def set_enabled_types(types) -> dict:
+    ok = {"word", "excel", "ppt", "win", "net", "single", "judge"}
+    vals = {str(x) for x in (types or [])}
+    unknown = vals - ok
+    if unknown:
+        raise ValueError("未知题型：" + ", ".join(sorted(unknown)))
+    _flag("content_enabled_types", json.dumps(sorted(vals), ensure_ascii=False))
+    return reload()
+
+
+def import_xkpack(path: str) -> dict:
+    """校验并导入 xkpack；只在全部通过后才切换版本。"""
+    src = Path(str(path or ""))
+    if not src.is_file():
+        raise FileNotFoundError("找不到 xkpack：%s" % src)
+    STATE.root.mkdir(parents=True, exist_ok=True)
+    staging = STATE.root / (".staging-" + uuid.uuid4().hex)
+    try:
+        with zipfile.ZipFile(src) as z:
+            names = z.namelist()
+            if "manifest.json" not in names:
+                raise ValueError("xkpack 缺 manifest.json")
+            manifest = json.loads(z.read("manifest.json").decode("utf-8"))
+            expected = set(contentpack.CONTENT_FILES)
+            expected |= {str(r) for r in (manifest.get("files") or {}).keys()}
+            for rel in expected:
+                r = contentpack.safe_rel(rel)
+                if r not in names:
+                    raise ValueError("xkpack 缺文件：%s" % r)
+            for rel in names:
+                contentpack.safe_rel(rel)          # 拒绝 zip slip
+                target = staging / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(z.read(rel))
+        check = contentpack.validate_manifest(manifest, staging, strict=True)
+        if not check["ok"]:
+            raise RuntimeError("xkpack 校验失败：" + "；".join(check["problems"][:5]))
+        version = str(manifest.get("bank_version") or "").strip()
+        if not version:
+            raise ValueError("manifest 缺 bank_version")
+        target = STATE.root / version
+        backup = None
+        if target.exists():
+            backup = STATE.root / (".bak-" + version + "-" + time.strftime("%Y%m%d%H%M%S"))
+            target.rename(backup)
+        staging.rename(target)
+        return activate(version)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+
+def _make_app() -> FastAPI:
+    app = FastAPI(title="信考讲练内容服务", version="5.2.0")
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=ALLOWED_ORIGINS,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", "X-KX-Content-Token"],
+        allow_credentials=False,
+    )
+
+    @app.middleware("http")
+    async def _auth(request: Request, call_next):
+        if request.url.path == "/content/health":
+            return await call_next(request)
+        got = request.headers.get("X-KX-Content-Token", "") \
+            or request.query_params.get("token", "")
+        if not hmac.compare_digest(got, token()):
+            return JSONResponse(status_code=401, content={"error": "内容服务 token 无效"})
+        return await call_next(request)
+
+    @app.get("/content/health")
+    async def health():
+        st = status()
+        return {
+            "ok": True,
+            "api": "content/1",
+            "bank_version": st["version"],
+            "question_count": st["question_count"],
+        }
+
+    @app.get("/content/bank/manifest")
+    async def manifest():
+        if not STATE.manifest:
+            raise HTTPException(503, "教师端内容尚未就绪")
+        return STATE.manifest
+
+    @app.get("/content/bank/index")
+    async def index():
+        return STATE.index
+
+    @app.get("/content/question/public")
+    async def question(qid: int = 0):
+        q = STATE.public.get(str(qid))
+        if not q:
+            raise HTTPException(404, "题目不存在：%s" % qid)
+        return q
+
+    @app.get("/content/asset/manifest/{pkg_hash}")
+    async def asset_manifest(pkg_hash: str):
+        if not HASH_RE.match(pkg_hash):
+            raise HTTPException(400, "非法素材包哈希")
+        p = STATE.root / STATE.version / "asset_file.json"
+        if not p.is_file():
+            raise HTTPException(503, "内容尚未就绪")
+        recs = contentpack.load_json(p)
+        rec = recs.get(pkg_hash)
+        if not rec:
+            raise HTTPException(404, "素材清单不存在")
+        return rec
+
+    @app.get("/content/asset/{pkg_hash}")
+    async def asset(pkg_hash: str):
+        if not HASH_RE.match(pkg_hash):
+            raise HTTPException(400, "非法素材包哈希")
+        p = STATE.root / STATE.version / "assets" / (pkg_hash + ".zip")
+        if not p.is_file():
+            raise HTTPException(404, "素材包不存在")
+        return FileResponse(str(p), media_type="application/zip",
+                            filename=pkg_hash + ".zip")
+
+    @app.post("/content/snapshot")
+    async def snapshot(body: dict):
+        """学生端上传答案快照 → 教师端排队判分（规则绝不下发）。"""
+        import re
+        aid = str(body.get("attempt_id") or "")
+        if not re.match(r"^[0-9a-f]{32}$", aid):
+            raise HTTPException(400, "非法 attempt_id")
+        inbox = STATE.root / "inbox"
+        inbox.mkdir(parents=True, exist_ok=True)
+        p = inbox / (aid + ".json")
+        p.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+        from .services import teacher_grade
+        if not teacher_grade.type_enabled(body):
+            raise HTTPException(403, "该题型尚未开放远程判分，请联系老师开启")
+        queued = teacher_grade.enqueue(body)
+        return {"ok": True, "attempt_id": aid, "queued": queued}
+
+    @app.get("/content/grade/status")
+    async def grade_status(attempt_id: str = ""):
+        d = _db()
+        st = d.attempt_state(attempt_id)
+        if not st:
+            raise HTTPException(404, "评分任务不存在")
+        return st
+
+    @app.get("/content/grade/report")
+    async def grade_report(attempt_id: str = ""):
+        d = _db()
+        st = d.attempt_state(attempt_id)
+        if not st:
+            raise HTTPException(404, "评分任务不存在")
+        if st.get("state") == "done":
+            rep = d.report_detail(attempt_id)
+            if rep:
+                return rep
+        if st.get("state") == "failed":
+            raise HTTPException(500, st.get("error") or "判分失败")
+        raise HTTPException(202, "判分进行中")
+
+    return app
+
+
+def start() -> dict:
+    """在教师端进程内启动独立内容服务（失败不拖垮教师端）。"""
+    if STATE.thread and STATE.thread.is_alive():
+        return status()
+    reload()
+    STATE.port = port()
+    app = _make_app()
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind(("0.0.0.0", STATE.port))
+        sock.listen(128)
+        sock.setblocking(False)
+    except Exception as e:  # noqa: BLE001
+        STATE.error = "%s: %s" % (type(e).__name__, e)
+        sock.close()
+        return status()
+
+    import uvicorn
+
+    def run():
+        try:
+            loop = __import__("asyncio").new_event_loop()
+            __import__("asyncio").set_event_loop(loop)
+            cfg = uvicorn.Config(app, log_config=None, access_log=False,
+                                 lifespan="off", loop="asyncio")
+            server = uvicorn.Server(cfg)
+            STATE.server = server
+            loop.run_until_complete(server.serve(sockets=[sock]))
+        except Exception as e:  # noqa: BLE001
+            STATE.error = "%s: %s" % (type(e).__name__, e)
+        finally:
+            try:
+                sock.close()
+            except Exception:
+                pass
+
+    STATE.thread = threading.Thread(target=run, name="xk-content-service", daemon=True)
+    STATE.thread.start()
+    return status()
+
+
+def stop() -> None:
+    s = STATE.server
+    if s is not None:
+        try:
+            s.should_exit = True
+        except Exception:
+            pass

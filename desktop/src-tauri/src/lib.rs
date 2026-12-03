@@ -1,0 +1,954 @@
+//! 信考讲练 4.0 · Tauri 壳
+//!
+//! 职责只有三件，其余一律不碰（判分、题库、网络全在 Python 内核里）：
+//!   1. 开窗口，加载前端（dev 走 vite，prod 用打包产物）；
+//!   2. 拉起 sidecar `xk-core`，读它 stdout 的 `XKREADY {port,token}`；
+//!   3. 把 `baseUrl/token/entry` 注入 `window.__XK__`，前端据此连内核；
+//!      退出时确保子进程被回收（不留孤儿进程占端口和 Z: 盘）。
+//!
+//! 时序（和前端约定好的）：
+//!   窗口先创建 → 立刻注入 entry（前端最多等 2.5s）→ 起 sidecar →
+//!   拿到端口再注入 baseUrl/token（前端 api 层会等最多 16s）。
+//!
+//! ★ 为什么注入要"重复 6 秒"而不是注入一次：
+//!   `win.eval` 在页面还没 load 完时执行，脚本可能落在被丢弃的旧文档上，
+//!   看起来"注入了但前端收不到"。第一次接壳时就是这个症状：entry 丢了，
+//!   教师端被当成学生端启动。这里改成一个短循环，把最新状态反复 Object.assign
+//!   上去（幂等），代价是 40 次 eval，可以忽略。
+
+use std::io::Write;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+
+use tauri_plugin_shell::process::{CommandChild, CommandEvent};
+use tauri_plugin_shell::ShellExt;
+
+/// 日志：release 版是 GUI 子系统，没有控制台，eprintln 无人接收。
+/// 同时写一份到 %TEMP%\xk-shell.log —— 内核起不来时这是唯一线索。
+fn log(msg: &str) {
+    eprintln!("{msg}");
+    let path = std::env::temp_dir().join("xk-shell.log");
+    // ★ 日志文件**限量**：内核每 2.5 秒一条轮询日志，一节课下来能写好几 MB，
+    //   每次启动都追加 → 文件无限涨。超过上限就轮换一份（保留 .1）。
+    //   （这是排查问题时的主要线索，不能删；但也不能让它把磁盘吃满。）
+    const MAX_BYTES: u64 = 2 * 1024 * 1024;
+    if let Ok(meta) = std::fs::metadata(&path) {
+        if meta.len() > MAX_BYTES {
+            let _ = std::fs::rename(&path, path.with_extension("log.1"));
+        }
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(f, "{msg}");
+    }
+}
+
+/// 注入给前端的配置（entry 固定，baseUrl/token 由 sidecar 启动行补上）
+#[derive(Default)]
+struct Boot {
+    entry: String,
+    base_url: Option<String>,
+    token: Option<String>,
+}
+
+/// 壳持有的运行时状态
+struct ShellState {
+    boot: Mutex<Boot>,
+    child: Mutex<Option<CommandChild>>,
+    /// 题面浮窗当前显示的题面（主窗口 → 壳 → 浮窗）
+    float: Mutex<Option<serde_json::Value>>,
+    /// 托盘是否真的建起来了（没建起来就**不能**把窗口藏起来，否则软件人间蒸发）
+    tray_ok: Mutex<bool>,
+    /// 是否正在弹「关闭时怎么办」的确认框（连点 X 别叠出一堆对话框）
+    asking_close: Mutex<bool>,
+}
+
+impl ShellState {
+    fn new() -> Self {
+        ShellState {
+            boot: Mutex::new(Boot::default()),
+            child: Mutex::new(None),
+            float: Mutex::new(None),
+            tray_ok: Mutex::new(false),
+            asking_close: Mutex::new(false),
+        }
+    }
+
+    /// 把当前状态拼成一段幂等的注入脚本
+    fn js(&self) -> String {
+        let b = self.boot.lock().unwrap();
+        let mut parts = vec![format!("entry: \"{}\"", b.entry)];
+        if let Some(base) = &b.base_url {
+            parts.push(format!("baseUrl: \"{}\"", base));
+        }
+        if let Some(t) = &b.token {
+            parts.push(format!("token: \"{}\"", t));
+        }
+        format!(
+            "window.__XK__ = Object.assign({{}}, window.__XK__, {{{}}});",
+            parts.join(", ")
+        )
+    }
+}
+
+/// 入口：编译期写死（两端各一个安装包），运行时环境变量可以覆盖（开发调试用）。
+///
+/// 优先级：运行时 XK_ENTRY > 编译期 XK_ENTRY_BUILD > student。
+fn entry_kind() -> &'static str {
+    match std::env::var("XK_ENTRY").as_deref() {
+        Ok("teacher") => "teacher",
+        Ok("teach") => "teach",
+        Ok("offline") => "offline",
+        _ => match env!("XK_ENTRY_BUILD") {
+            "teacher" => "teacher",
+            "teach" => "teach",
+            "offline" => "offline",
+            _ => "student",
+        },
+    }
+}
+
+/* ==========================================================================
+   题面浮窗（3.x practice/floatwin 的 4.0 版）
+
+   打开素材做题时 Office 会盖住主界面，学生看不到题面。3.x 用一个置顶的
+   Qt 顶层窗口把题面单独浮出来；4.0 的界面是 WebView，所以这里由壳开
+   **第二个原生窗口**（置顶、不占任务栏、可拖动），内容还是同一段题面。
+
+   数据流：主窗口 → 壳（ShellState.float）→ eval 推进浮窗。
+   用 eval 而不是事件总线，是为了让壳这边不依赖 @tauri-apps/api；
+   浮窗页面轮询 window.__XK_FLOAT_Q__ 读内容。
+   ========================================================================== */
+
+/// 浮窗宽度（与 3.x 一致：470）
+const FLOAT_W: f64 = 470.0;
+const FLOAT_H: f64 = 320.0;
+
+/// 题面内容 → 一段注入脚本
+///
+/// ★ initialization_script 必须在页面脚本之前跑：浮窗靠它打上
+///   `window.__XK_FLOAT__` 标记来决定"渲染浮窗页面还是主界面"，
+///   页面加载后再 eval 就晚了（那时已经在渲染主界面了）。
+fn float_script(payload: Option<&serde_json::Value>) -> String {
+    let q = payload.cloned().unwrap_or(serde_json::Value::Null);
+    format!(
+        "window.__XK_FLOAT__ = true; window.__XK_FLOAT_Q__ = {};",
+        q
+    )
+}
+
+/// 浮窗默认位置：主屏**工作区**右下角（3.x 也是右下角）。
+///
+/// ★ 用 work_area 而不是整块屏幕：任务栏占掉的那一条别压住，
+///   浮窗整个躲在任务栏后面就等于看不见了。
+/// ★ work_area() 给的是物理像素，除以 scale_factor 才是 Tauri 定位用的逻辑像素。
+fn float_default_pos(app: &tauri::AppHandle) -> (f64, f64) {
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let scale = m.scale_factor();
+        let wa = *m.work_area();
+        // PhysicalRect 的字段是 position/size，没有 width()/height() 方法
+        let sw = wa.size.width as f64 / scale;
+        let sh = wa.size.height as f64 / scale;
+        let sx = wa.position.x as f64 / scale;
+        let sy = wa.position.y as f64 / scale;
+        return (sx + sw - FLOAT_W - 16.0, sy + sh - FLOAT_H - 16.0);
+    }
+    (120.0, 120.0)
+}
+
+/// 开一个题面浮窗
+fn build_float_window(app: &tauri::AppHandle, script: &str) -> Result<(), String> {
+    let (x, y) = float_default_pos(app);
+    let win = WebviewWindowBuilder::new(app, "float", WebviewUrl::App("index.html".into()))
+        .title("题面")
+        .inner_size(FLOAT_W, FLOAT_H)
+        .min_inner_size(320.0, 160.0)
+        .position(x, y)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(true)
+        .decorations(false)
+        // 浮窗不抢焦点：学生正开着 Office 打字，被抢走很烦（3.x 同款处理）
+        .focused(false)
+        .initialization_script(script)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let _ = win.set_always_on_top(true);
+    Ok(())
+}
+
+/// 记下题面并推进浮窗。
+///
+/// ★ 只更新内容，**不负责显示**：浮窗上的 ✕ 关掉之后，主窗口下一次换题
+///   不该把它又弹出来。返回值 = 浮窗当前是否可见，主窗口据此同步按钮状态。
+#[tauri::command]
+fn float_set(app: tauri::AppHandle, payload: Option<serde_json::Value>) -> bool {
+    let script = float_script(payload.as_ref());
+    if let Some(st) = app.try_state::<ShellState>() {
+        *st.float.lock().unwrap() = payload;
+    }
+    if let Some(win) = app.get_webview_window("float") {
+        let _ = win.eval(script.clone());
+        return win.is_visible().unwrap_or(false);
+    }
+    false
+}
+
+/// 收起题面浮窗（浮窗上的 ✕ 按钮走这里）
+#[tauri::command]
+fn float_hide(app: tauri::AppHandle) -> bool {
+    if let Some(win) = app.get_webview_window("float") {
+        let _ = win.hide();
+        return true;
+    }
+    false
+}
+
+/// 开/关题面浮窗。返回 true = 现在是"开着"。
+///
+/// ★ 必须是 **async command**（理由同 call_show）：``build()`` 要等 event loop
+///   处理"创建窗口"，在同步 command 里等就是死锁 —— 浮窗会建出来但永远
+///   白屏（这正是 3.x 用户反馈过的现象）。
+#[tauri::command]
+async fn float_toggle(app: tauri::AppHandle, payload: Option<serde_json::Value>) -> bool {
+    let script = float_script(payload.as_ref());
+    if let Some(st) = app.try_state::<ShellState>() {
+        *st.float.lock().unwrap() = payload.clone();
+    }
+    if let Some(win) = app.get_webview_window("float") {
+        // 已经开着 → 关掉（3.x 的「题面浮窗」也是开关）
+        if win.is_visible().unwrap_or(false) {
+            let _ = win.hide();
+            return false;
+        }
+        let _ = win.eval(script.clone());
+        let _ = win.show();
+        return true;
+    }
+    match build_float_window(&app, &script) {
+        Ok(()) => true,
+        Err(e) => {
+            log(&format!("[shell] 题面浮窗创建失败：{e}"));
+            false
+        }
+    }
+}
+
+/// 显示题面浮窗（不切换）。打开本题成功后由主窗口调用 ——
+/// Office 会盖住主界面，得把题面浮出来才能边看边做（3.x `_on_opened` 同款）。
+#[tauri::command]
+async fn float_show(app: tauri::AppHandle, payload: Option<serde_json::Value>) -> bool {
+    let script = float_script(payload.as_ref());
+    if let Some(st) = app.try_state::<ShellState>() {
+        *st.float.lock().unwrap() = payload.clone();
+    }
+    if let Some(win) = app.get_webview_window("float") {
+        let _ = win.eval(script.clone());
+        let _ = win.show();
+        return true;
+    }
+    match build_float_window(&app, &script) {
+        Ok(()) => true,
+        Err(e) => {
+            log(&format!("[shell] 题面浮窗创建失败：{e}"));
+            false
+        }
+    }
+}
+
+/* ==========================================================================
+   讲题窗口（B01）
+
+   3.x 的讲题是**独立进程**（teacher_main.py --teach），保护是：
+   「讲题时 Office 崩了不会拖垮正在收数据的教师端监控」。
+   4.0 同款：教师端点按钮 → 拉起同目录下的 xk-teach.exe（内核 --mode teach）。
+
+   为什么必须独立进程（而不是教师端再开一个窗口）：
+     · 内核的 mode 是**进程级**的 —— 讲题要挂练习盘、要独立数据目录，
+       教师监控不要练习盘，两者不能共用一个内核；
+     · 讲题时 Office 崩了不能带走教师端正在收成绩的内核。
+   ========================================================================== */
+
+/// 拉起讲题窗口（xk-teach.exe）。
+///
+/// 返回 Ok(()) = 已经起来了；Err(msg) = 没找到 exe，给界面一句能看懂的提示。
+#[tauri::command]
+async fn teach_open(app: tauri::AppHandle) -> Result<(), String> {
+    // ★ 4.0：讲题是**教师端里的第二个原生窗口**（同一进程、同一内核）。
+    //   为什么不再拉独立 exe：
+    //     · 老师在一个程序里既看全班成绩、又打开素材讲题 —— 符合直觉；
+    //     · 讲题与收成绩共用同一个内核 → 下发的题直接进教师端的 assign 表，
+    //       不用再绕回环 TCP；
+    //     · 少一个 exe = 少一份安装、少一个单实例 identifier、少一处
+    //       "找不到 exe" 的故障点。
+    //   代价：教师机上也会出现练习盘 Z:（讲题要开素材，这是必须的）。
+    //   （3.x 也是「教师端 → 点讲题 → 另一个窗口」，只是那边是独立进程。）
+    // ★ 讲题窗口是**启动之后**才开的：壳的注入循环只跑开头 6 秒
+    //   （inject_loop 40×150ms），那时这个窗口还不存在。所以必须像
+    //   「老师的消息」窗一样，建窗时就把 baseUrl / token 塞进
+    //   initialization_script —— 否则前端 window.__XK__ 里没有 baseUrl，
+    //   fetch 走相对路径 → 命中 Tauri 的 index.html（HTTP 200 但不是 JSON）→
+    //   界面报「内核返回了无法解析的内容（HTTP 200）」，题库退回演示数据。
+    //   （2026-11 机房实测：讲题窗口一打开就"内核未连接"，正是这个原因。）
+    let boot = app
+        .try_state::<ShellState>()
+        .map(|st| st.js())
+        .unwrap_or_default();
+    let script = format!("window.__XK_TEACH__ = true; {}", boot);
+
+    // 已经开过就唤起，别报"窗口已存在"
+    if let Some(win) = app.get_webview_window("teach") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+
+    let win = WebviewWindowBuilder::new(&app, "teach", WebviewUrl::App("index.html".into()))
+        .title("信考讲练教师端 · 讲题")
+        .inner_size(1180.0, 820.0)
+        .min_inner_size(900.0, 640.0)
+        .center()
+        .resizable(true)
+        .initialization_script(&script)
+        .build()
+        .map_err(|e| format!("开讲题窗口失败：{e}"))?;
+    log("[shell] 已开讲题窗口（教师端内的第二个窗口，同一内核）");
+    let _ = win;
+    Ok(())
+}
+
+/// 挑一个文件（成绩包导入用）。
+///
+/// 返回 Some(路径) = 老师选好了；None = 取消了。
+/// 只给 .json —— 3.x 导入的也是成绩包，不是随便什么文件。
+#[tauri::command]
+async fn pick_file(app: tauri::AppHandle, title: Option<String>) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_title(title.as_deref().unwrap_or("选择成绩包"))
+        .add_filter("成绩包", &["json"])
+        .pick_file(move |p| {
+            let _ = tx.send(p.map(|f| f.to_string()));
+        });
+    rx.recv().ok().flatten()
+}
+
+/* ==========================================================================
+   老师的消息窗（3.x ui_qt/callwin.py 的 4.0 版）
+
+   老师点名 / 发指导 / 回你求助时，要**立刻**让学生看到 —— 但学生这时候
+   正在 Office 里做题，主窗口被盖得严严实实。所以这个窗必须是**独立的原生
+   窗口**且置顶，跟 3.x 的 Qt.Tool + WindowStaysOnTopHint 一个意思。
+
+   与题面浮窗的差别：
+     · 题面浮窗：内容由主窗口推过来（eval 推进全局变量）；
+     · 消息窗：内容由**内核**决定（/api/calls），窗自己轮询拿 —— 主窗口
+       被 Office 盖住时它照样能显示、回执。
+   ========================================================================== */
+
+/// 消息窗尺寸（3.x 的 callwin 宽 520）
+const CALL_W: f64 = 520.0;
+const CALL_H: f64 = 340.0;
+
+/// 消息窗默认位置：主屏右下角，浮在浮窗上方一点（3.x 也是右下角）
+fn call_default_pos(app: &tauri::AppHandle) -> (f64, f64) {
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let scale = m.scale_factor();
+        let size = m.size();
+        let pos = m.position();
+        let sw = size.width as f64 / scale;
+        let sh = size.height as f64 / scale;
+        let sx = pos.x as f64 / scale;
+        let sy = pos.y as f64 / scale;
+        return (sx + sw - CALL_W - 16.0, sy + sh - CALL_H - 16.0);
+    }
+    (120.0, 120.0)
+}
+
+/// 消息窗的页面标记 + 当时的内核配置（必须在页面脚本之前跑）
+///
+/// ★ 为什么要连 baseUrl/token 一起注入：这个窗要**自己**连内核拉内容
+///   （GET /api/calls）与发回执（POST /api/calls/ack），
+///   它跟主窗口一样需要内核地址与 token。壳的注入循环只跑开头 6 秒，
+///   而消息窗往往是**之后**才被叫出来的 —— 所以建窗时就得把配置带上。
+fn call_script(app: &tauri::AppHandle) -> String {
+    let boot = app
+        .try_state::<ShellState>()
+        .map(|st| st.js())
+        .unwrap_or_default();
+    format!("window.__XK_CALL__ = true; {}", boot)
+}
+
+/// 开一个「老师的消息」窗口
+fn build_call_window(app: &tauri::AppHandle) -> Result<(), String> {
+    let (x, y) = call_default_pos(app);
+    let win = WebviewWindowBuilder::new(app, "call", WebviewUrl::App("index.html".into()))
+        .title("老师的消息")
+        .inner_size(CALL_W, CALL_H)
+        .min_inner_size(360.0, 200.0)
+        .position(x, y)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(true)
+        .decorations(false)
+        // 不抢焦点：学生正在 Word 里打字，被抢走很烦（3.x 同款处理）
+        .focused(false)
+        .initialization_script(call_script(app))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let _ = win.set_always_on_top(true);
+    Ok(())
+}
+
+/// 显示「老师的消息」窗（没有就建一个）。
+///
+/// ★★ 必须是 **async command**：``WebviewWindowBuilder::build()`` 要等
+///    event loop 处理"创建窗口"的消息才能返回。同步 command 跑在 IPC 回调
+///    线程上，在那里同步等待 event loop 就是**死锁** —— build() 永不返回，
+///    窗口条目建好了但 webview 永远不 ready，页面一片空白。
+///    （浮窗当初也是白屏，就是同一个原因。）
+///    改成 async 后，命令体跑在 async runtime 的工作线程上，阻塞的是那条
+///    工作线程，event loop 照常处理消息，死锁解除。
+#[tauri::command]
+async fn call_show(app: tauri::AppHandle) -> bool {
+    if let Some(win) = app.get_webview_window("call") {
+        let _ = win.show();
+        let _ = win.set_always_on_top(true);
+        return true;
+    }
+    match build_call_window(&app) {
+        Ok(()) => true,
+        Err(e) => {
+            log(&format!("[shell] 老师的消息窗创建失败：{e}"));
+            false
+        }
+    }
+}
+
+/// 隐藏「老师的消息」窗（学生自己关掉、或老师结束呼叫）。
+#[tauri::command]
+fn call_hide(app: tauri::AppHandle) -> bool {
+    if let Some(win) = app.get_webview_window("call") {
+        let _ = win.hide();
+        return true;
+    }
+    false
+}
+
+/// 题库总目录：优先环境变量，其次开发态的 `项目根/题库`。
+/// 生产环境返回 None，让内核按"exe 同级/题库"自己找。
+fn bank_root() -> Option<String> {
+    if let Ok(v) = std::env::var("XK_BANK_ROOT") {
+        if !v.trim().is_empty() {
+            return Some(v);
+        }
+    }
+    // ★ 安装态：题库随安装包装在 exe 同级（题库\）或 resources 下
+    //   （resources\题库\）—— 打包脚本把它塞进 bundle.resources。
+    //   ⚠ 这里**必须运行时探测**：原来用的是 env!("CARGO_MANIFEST_DIR")
+    //     （编译期常量 = 编译机的绝对路径），开发机上凑巧能读到题库，
+    //     装到别的机器上那个路径根本不存在 → 装完做不了题。
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for cand in [dir.join("题库"), dir.join("resources").join("题库")] {
+                if cand.is_dir() {
+                    return Some(cand.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    // 开发态：项目根的「题库」
+    let dev = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("题库");
+    if dev.is_dir() {
+        return Some(dev.to_string_lossy().into_owned());
+    }
+    None
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let entry = entry_kind();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_shell::init())
+        // ★ 文件对话框（矩阵 C16：导入成绩包）—— 老师不该手贴路径
+        .plugin(tauri_plugin_dialog::init())
+        // ★ C20 单实例：二次启动不新开进程，改为唤起已有窗口并把它显示出来。
+        //   （教师机上一个班只有一个教师端；两个内核抢同一个端口，
+        //     学生端会连不上、成绩记到另一个库里。）
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            log(&format!(
+                "[shell] 已有实例在运行，唤起它的窗口（额外参数 {:?}）",
+                argv
+            ));
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+        }))
+        .manage(ShellState::new())
+        .invoke_handler(tauri::generate_handler![
+            float_toggle, float_set, float_hide, float_show,
+            call_show, call_hide,
+            teach_open, pick_file
+        ])
+        .setup(move |app| {
+            if let Some(st) = app.try_state::<ShellState>() {
+                st.boot.lock().unwrap().entry = entry.to_string();
+            }
+            // ★ C19 托盘保活（**教师端才有**）：
+            //   3.x 的教师端关窗口 = 缩到托盘继续收成绩 —— 一节课中间老师误关
+            //   窗口，学生成绩就断了。学生端不做托盘（误关就该关）。
+            if entry == "teacher" {
+                setup_tray(app.handle());
+            }
+            if let Some(win) = app.get_webview_window("main") {
+                // 标题跟着入口走：任务栏里能一眼分清学生端/教师端
+                let title = match entry {
+                    "teacher" => "信考讲练教师端",
+                    "teach" => "信考讲练 · 讲题",
+                    "offline" => "信考练习离线版",
+                    _ => "信考讲练学生端",
+                };
+                let _ = win.set_title(title);
+            }
+
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                // 先起 sidecar，注入循环同时覆盖「sidecar 就绪」前后的两个阶段
+                let h2 = handle.clone();
+                tauri::async_runtime::spawn(async move { boot_core(h2).await });
+                inject_loop(handle).await;
+            });
+            Ok(())
+        })
+        // ★ C19：教师端点关闭按钮 → 隐藏到托盘，**继续收学生成绩**。
+        //   （3.x 同款：老师一节课中间误关窗口，成绩就断了。）
+        //   学生端不做这个：学生点了关闭就是要关掉。
+        //
+        //   ★ on_window_event 是 **Builder** 上的方法，不是 App 上的 ——
+        //   挂在 App 上编译不过（E0599）。
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                // ★ 只管**主窗口**：讲题窗口（label=teach）点关闭就该关掉，
+                //   否则它会变成一个"隐藏但还在"的窗口，再点一次又冒出来。
+                if window.label() != "main" {
+                    return;
+                }
+                let is_teacher = window
+                    .app_handle()
+                    .try_state::<ShellState>()
+                    .map(|st| st.boot.lock().unwrap().entry == "teacher")
+                    .unwrap_or(false);
+                if is_teacher {
+                    // ★ 只有**托盘真的建起来了**才允许"缩到托盘"。
+                    //   托盘没建起来还隐藏窗口 = 软件人间蒸发（任务栏、通知区都没有），
+                    //   老师只能去任务管理器杀进程 —— 4.0 机房反馈过的现象。
+                    //   这种时候退化成"正常关闭"，至少行为可预期。
+                    let has_tray = window
+                        .app_handle()
+                        .try_state::<ShellState>()
+                        .map(|st| *st.tray_ok.lock().unwrap())
+                        .unwrap_or(false);
+                    if !has_tray {
+                        log("[shell] 托盘不存在 → 关闭窗口即退出（不会再躲起来）");
+                        return;
+                    }
+
+                    // ★ 关窗口时**让老师自己选**（2026-11 用户要求）：
+                    //   默认（回车/主按钮）仍是「缩到托盘继续收成绩」——这是一节课
+                    //   中间误关窗口时的安全兜底；想彻底停下就点「退出程序」；
+                    //   点「取消」或直接关掉对话框 = 什么都不做，窗口留着。
+                    //   ★ 用 show_with_result 而不是 show：show 只回 true/false，
+                    //     用户把对话框叉掉会被当成 false（= 退出），太危险。
+                    let busy_now = window
+                        .app_handle()
+                        .try_state::<ShellState>()
+                        .map(|st| {
+                            let mut b = st.asking_close.lock().unwrap();
+                            if *b {
+                                true
+                            } else {
+                                *b = true;
+                                false
+                            }
+                        })
+                        .unwrap_or(false);
+                    if busy_now {
+                        // 已经有一个确认框在等着，别再叠一个
+                        api.prevent_close();
+                        return;
+                    }
+
+                    api.prevent_close();
+                    let app = window.app_handle().clone();
+                    let app2 = app.clone();
+                    let win = window.clone();
+                    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons,
+                                              MessageDialogResult};
+                    app.dialog()
+                        .message(
+                            "关闭窗口后，教师端会缩到系统托盘，继续接收学生成绩。\n\
+                             \n要彻底退出（停止接收成绩）请选「退出程序」。",
+                        )
+                        .title("信考讲练教师端")
+                        .buttons(MessageDialogButtons::YesNoCancelCustom(
+                            "缩到托盘".into(),
+                            "退出程序".into(),
+                            "取消".into(),
+                        ))
+                        .parent(&win)
+                        .show_with_result(move |r| {
+                            if let Some(st) = app2.try_state::<ShellState>() {
+                                *st.asking_close.lock().unwrap() = false;
+                            }
+                            // ★★ 自定义按钮在 Windows 上回的是 **Custom("缩到托盘")**，
+                            //   不是 Yes/No！(2026-11 机房实测：三个按钮点了全都没反应，
+                            //   日志里连刷四条"关闭确认已取消"。)
+                            //   所以除了标准枚举，还要按**按钮文案**兜底判断。
+                            let label = match r {
+                                MessageDialogResult::Yes | MessageDialogResult::Ok => {
+                                    "缩到托盘".to_string()
+                                }
+                                MessageDialogResult::No => "退出程序".to_string(),
+                                MessageDialogResult::Cancel => "取消".to_string(),
+                                MessageDialogResult::Custom(s) => s,
+                                _ => "取消".to_string(),
+                            };
+                            if label.contains("退出") {
+                                log("[shell] 老师选择「退出程序」→ 停止接收并退出");
+                                app2.exit(0);
+                            } else if label.contains("托盘") {
+                                let _ = win.hide();
+                                log("[shell] 老师选择「缩到托盘」→ 继续接收成绩");
+                            } else {
+                                log(&format!(
+                                    "[shell] 关闭确认已取消（{label}），窗口保持打开"
+                                ));
+                            }
+                        });
+                } else {
+                    // ★ 2026-11-13 学生反馈「容易误关闭」：以前这里直接 exit(0)，
+                    //   误点系统标题栏 X 就丢掉未保存作答、卸载练习盘，且没有任何
+                    //   挽回机会。现在先 prevent_close，弹原生确认（复用教师端
+                    //   同款 show_with_result + asking_close 互斥锁）。
+                    //   ★ 默认/回车 = 「继续做题」，叉掉对话框 = Cancel = 不退出，
+                    //     只有**明确点「退出程序」**才真的退出。
+                    //   注意：退出仍需走 exit(0)，不能只关窗口 —— 学生开过题面
+                    //   浮窗/消息窗时还有别的窗口活着，主窗口关了进程不退、Z: 盘
+                    //   也不卸（机房实测的「关了软件 Z 盘还在」）。
+                    let busy_now = window
+                        .app_handle()
+                        .try_state::<ShellState>()
+                        .map(|st| {
+                            let mut b = st.asking_close.lock().unwrap();
+                            if *b {
+                                true
+                            } else {
+                                *b = true;
+                                false
+                            }
+                        })
+                        .unwrap_or(false);
+                    if busy_now {
+                        // 已经有一个确认框在等着，别再叠一个
+                        api.prevent_close();
+                        return;
+                    }
+
+                    api.prevent_close();
+                    let app = window.app_handle().clone();
+                    let app2 = app.clone();
+                    let win = window.clone();
+                    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons,
+                                              MessageDialogResult};
+                    app.dialog()
+                        .message(
+                            "退出后软件会关闭，正在编辑的文档与未保存的作答不会保留，练习盘也会卸载。\n\
+                             \n请确认已经保存并关闭文档；只是误点关闭按钮请选「继续做题」。",
+                        )
+                        .title("信考讲练学生端")
+                        .buttons(MessageDialogButtons::YesNoCancelCustom(
+                            "继续做题".into(),
+                            "退出程序".into(),
+                            "取消".into(),
+                        ))
+                        .parent(&win)
+                        .show_with_result(move |r| {
+                            if let Some(st) = app2.try_state::<ShellState>() {
+                                *st.asking_close.lock().unwrap() = false;
+                            }
+                            // Windows 上自定义按钮回的是 Custom("...")，不是 Yes/No；
+                            // 标准枚举也要兜住（教师端同款坑，见上方注释）。
+                            let label = match r {
+                                MessageDialogResult::Yes | MessageDialogResult::Ok => {
+                                    "继续做题".to_string()
+                                }
+                                MessageDialogResult::No => "退出程序".to_string(),
+                                MessageDialogResult::Cancel => "取消".to_string(),
+                                MessageDialogResult::Custom(s) => s,
+                                _ => "取消".to_string(),
+                            };
+                            if label.contains("退出") {
+                                log("[shell] 学生选择「退出程序」→ 退出（含 sidecar 与练习盘）");
+                                app2.exit(0);
+                            } else {
+                                log(&format!(
+                                    "[shell] 学生选择「{label}」，窗口保持打开"
+                                ));
+                            }
+                        });
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("Tauri 初始化失败")
+        .run(|app, event| {
+            if matches!(event, RunEvent::Exit) {
+                /* ★ 这里**不再 kill 子进程**。
+                 *
+                 * 之前在这里 kill，结果是 sidecar 没机会收尾：练习盘（Z:）没卸载，
+                 * 学生机上会留下一个空盘符（资源管理器里一直有）。
+                 *
+                 * 现在交给 EOF 机制：壳一退出（不管是点关闭按钮还是被任务管理器
+                 * 强杀），它持有的 stdin 管道写端关闭 → sidecar 的 parent-watch
+                 * 线程读到 EOF → 先卸载练习盘、再自我了断。
+                 * 壳被强杀时管道同样关闭，这条路一样成立。
+                 */
+                log("[shell] 壳已退出，sidecar 将收到 stdin EOF 后自行收尾");
+            }
+        });
+}
+
+/// 建托盘图标（教师端保活）。
+///
+/// 菜单：
+///   · 「显示主窗口」—— 老师点了托盘图标要能找回窗口；
+///   · 「退出」—— 只有这里才真正退出（收尾：停 sidecar、卸练习盘）。
+fn setup_tray(app: &tauri::AppHandle) {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::TrayIconBuilder;
+
+    let show_i = match MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>) {
+        Ok(v) => v,
+        Err(e) => {
+            log(&format!("[shell] 托盘菜单项创建失败：{e}"));
+            return;
+        }
+    };
+    let quit_i = match MenuItem::with_id(app, "quit", "退出", true, None::<&str>) {
+        Ok(v) => v,
+        Err(e) => {
+            log(&format!("[shell] 托盘菜单项创建失败：{e}"));
+            return;
+        }
+    };
+    let menu = match Menu::with_items(app, &[&show_i, &quit_i]) {
+        Ok(m) => m,
+        Err(e) => {
+            log(&format!("[shell] 托盘菜单创建失败：{e}"));
+            return;
+        }
+    };
+
+    // ★ 托盘图标必须**显式给**（2026-11 机房反馈：教师端缩到托盘后通知区看不到图标）。
+    //   TrayIconBuilder 不给 icon 时，只要应用的 default_window_icon 为空，
+    //   Windows 上就只生成一个没有位图的占位项 —— 看不见、也找不到「退出」。
+    //   这里直接用**编译期内嵌的 32×32 RGBA**（icons/tray-32.rgba，
+    //   由 icon-32.png 离线解出来的原始像素）：
+    //     · 不依赖 default_window_icon 是否为空；
+    //     · 不做运行时 PNG 解码，不需要额外的 image 特性。
+    let icon = tauri::image::Image::new_owned(
+        include_bytes!("../icons/tray-32.rgba").to_vec(),
+        32,
+        32,
+    );
+
+    let tb = TrayIconBuilder::with_id("xk-tray")
+        .icon(icon)
+        .tooltip("信考讲练教师端\n正在接收学生端成绩 —— 关闭窗口不会停止接收")
+        .menu(&menu)
+        .on_menu_event(move |app, event| match event.id.as_ref() {
+            "show" => {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.unminimize();
+                    let _ = win.show();
+                    let _ = win.set_focus();
+                }
+            }
+            "quit" => {
+                log("[shell] 托盘退出");
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            // 左键单击 → 显示/唤起主窗口
+            if let tauri::tray::TrayIconEvent::Click {
+                button: tauri::tray::MouseButton::Left,
+                button_state: tauri::tray::MouseButtonState::Up,
+                ..
+            } = event
+            {
+                if let Some(win) = tray.app_handle().get_webview_window("main") {
+                    let _ = win.unminimize();
+                    let _ = win.show();
+                    let _ = win.set_focus();
+                }
+            }
+        });
+
+    match tb.build(app) {
+        Ok(_) => {
+            if let Some(st) = app.try_state::<ShellState>() {
+                *st.tray_ok.lock().unwrap() = true;
+            }
+            log("[shell] 托盘已建立（通知区可右键「退出」）");
+        }
+        Err(e) => log(&format!(
+            "[shell] 托盘创建失败：{e}（关闭窗口将直接退出，不会缩到托盘）"
+        )),
+    }
+}
+
+/// 6 秒内反复注入（每 150ms 一次）：cover 掉"页面未 load 完 eval 丢失"的竞态。
+async fn inject_loop(app: tauri::AppHandle) {
+    for _ in 0..40 {
+        if let Some(st) = app.try_state::<ShellState>() {
+            let js = st.js();
+            // ★ 注入给**所有**窗口，不只是主窗口：
+            //   「老师的消息」窗要自己连内核拉内容（/api/calls）与发回执，
+            //   它跟主窗口一样需要 baseUrl + token。漏了它就永远是空白页。
+            for (_, win) in app.webview_windows() {
+                let _ = win.eval(js.clone());
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+}
+
+async fn boot_core(app: tauri::AppHandle) {
+    // 1) 拉起内核
+    let mut cmd = match app.shell().sidecar("xk-core") {
+        Ok(c) => c,
+        Err(e) => {
+            log(&format!("[shell] 找不到 sidecar xk-core：{e}"));
+            return;
+        }
+    };
+    // --parent-watch：壳一死（哪怕是被任务管理器强杀），sidecar 那边的 stdin
+    // 读到 EOF 就自我了断。RunEvent::Exit 的 kill 只在正常退出时有效，
+    // 强杀留下孤儿会锁住 target\release\xk-core.exe，下一次编译直接 PermissionDenied。
+    let mut args: Vec<String> = vec!["--parent-watch".into()];
+    if let Some(root) = bank_root() {
+        args.push("--bank-root".into());
+        args.push(root);
+    }
+    // ★ 教师端用**教师模式**起内核：不挂练习盘、不去找"教师机"，
+    //   只起 TCP 服务端接学生端上报（core/app.py 的 lifespan 按 mode 分流）。
+    //   讲题端用 **--mode teach**：挂练习盘（要打开素材），
+    //   但**不挂 reporter** —— 3.x 明确「讲题不上报成绩，绝不混进班级统计」。
+    match entry_kind() {
+        "teacher" => {
+            args.push("--mode".into());
+            args.push("teacher".into());
+        }
+        "teach" => {
+            args.push("--mode".into());
+            args.push("teach".into());
+        }
+        // ★ 2026-11-13 离线版：不加 --mode（仍是 student 数据/判分语义），
+        //   只加 --offline 让内核关掉教师机发现、教室呼叫轮询与成绩上报，
+        //   并把成绩库落到独立的 XKPracticeOffline 目录。
+        "offline" => args.push("--offline".into()),
+        _ => {}
+    }
+    // ★ 把版本号传给内核（package.json → build.rs → env!("XK_APP_VERSION")）。
+    //   XK_APP_VERSION = 产品版本（离线版 1.0.0 / 双端 4.3.6，只管显示）；
+    //   XK_API_VERSION = 内核 API 契约版本（恒 4.3.6，不随产品版本线变化）。
+    cmd = cmd
+        .args(args)
+        .env("XK_APP_VERSION", env!("XK_APP_VERSION"))
+        .env("XK_API_VERSION", env!("XK_API_VERSION"));
+    let (mut rx, child) = match cmd.spawn() {
+        Ok(v) => v,
+        Err(e) => {
+            log(&format!("[shell] 启动内核失败：{e}"));
+            return;
+        }
+    };
+    if let Some(st) = app.try_state::<ShellState>() {
+        *st.child.lock().unwrap() = Some(child);
+    }
+
+    // 2) 等 XKREADY，拿到端口与 token 后写进状态（注入循环会自动带上）
+    let started = Instant::now();
+    let mut got_ready = false;
+    loop {
+        if !got_ready && started.elapsed() > Duration::from_secs(25) {
+            log("[shell] 25 秒内没等到 XKREADY，放弃注入（前端会显示演示数据）");
+            break;
+        }
+        let next = tokio::time::timeout(Duration::from_millis(500), rx.recv()).await;
+        let ev = match next {
+            Err(_) => continue, // 这 500ms 没输出，继续等
+            Ok(None) => break,  // 管道关闭
+            Ok(Some(ev)) => ev,
+        };
+        match ev {
+            CommandEvent::Stdout(bytes) => {
+                let line = String::from_utf8_lossy(&bytes).trim().to_string();
+                // 启动行只可能来一次；之后 stdout 也照旧当日志转出来
+                if let Some(rest) = line.strip_prefix("XKREADY ") {
+                    match serde_json::from_str::<serde_json::Value>(rest) {
+                        Ok(v) => {
+                            let port = v.get("port").and_then(|x| x.as_u64()).unwrap_or(0);
+                            let token = v
+                                .get("token")
+                                .and_then(|x| x.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            if port == 0 {
+                                log("[shell] XKREADY 里没有有效端口");
+                                continue;
+                            }
+                            if let Some(st) = app.try_state::<ShellState>() {
+                                let mut b = st.boot.lock().unwrap();
+                                b.base_url = Some(format!("http://127.0.0.1:{port}"));
+                                b.token = Some(token);
+                            }
+                            got_ready = true;
+                            log(&format!("[shell] 内核就绪：127.0.0.1:{port}"));
+                        }
+                        Err(e) => log(&format!("[shell] XKREADY 解析失败：{e}")),
+                    }
+                } else if !line.is_empty() {
+                    log(&format!("[core] {line}"));
+                }
+            }
+            CommandEvent::Stderr(bytes) => {
+                let line = String::from_utf8_lossy(&bytes).trim().to_string();
+                if !line.is_empty() {
+                    log(&format!("[core] {line}"));
+                }
+            }
+            CommandEvent::Terminated(payload) => {
+                log(&format!("[shell] 内核退出：code={:?}", payload.code));
+                break;
+            }
+            _ => {}
+        }
+    }
+}

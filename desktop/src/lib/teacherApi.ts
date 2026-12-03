@@ -1,0 +1,416 @@
+/* 教师端的接口封装。
+ *
+ * ★ 所有"统计口径"都在内核（3.x 的 src/teacher/db.py），
+ *   前端只负责取数与呈现，不自己算平均分/错误率 —— 否则两边迟早对不上。
+ */
+
+import { request, post } from "./api";
+import type {
+  TeacherArchive,
+  TeacherAssign,
+  TeacherCall,
+  TeacherClasses,
+  TeacherDays,
+  TeacherNet,
+  TeacherOverview,
+  TeacherQuestion,
+  TeacherRankItem,
+  TeacherSettings,
+  TeacherStudent,
+  TeacherStudentDetail,
+  TeacherGroupPush,
+  TeacherReview,
+  TeacherDeduction,
+  TeacherSession,
+  TeacherStudentsLayout,
+  TeacherWrongItem,
+  TeacherWrongPerson,
+  TeacherWrongScope,
+  TeacherWrongExport,
+  DiagnosisOverview,
+  DiagnosisStudent,
+  DiagnosisLaggards,
+  DiagnosisKpoints,
+  IdentityPending,
+  TeachProgress,
+  SessionView,
+  LessonLast,
+  RosterData,
+  RosterImportResult,
+  RosterOrphan,
+  RosterHistory,
+  SeatPlan,
+  ContentStatus,
+} from "./apiTeacher";
+
+/** 顶栏筛选：班级 / 日期 / 是否含演示记录 */
+export type TeacherFilter = {
+  klass?: string;
+  day?: string;
+  /** 含教师机自己的演示记录（3.x 的 inc 开关，默认关） */
+  demo?: boolean;
+};
+
+/**
+ * 拼查询串。
+ *
+ * 空值一律不传（后端把空串当"不过滤"）；`extra` 里的是**必填**参数
+ * （比如 qid / name），要放在前面还是后面都行，后端都是按名字取。
+ */
+function qs(f: TeacherFilter = {}, extra?: Record<string, string>): string {
+  const p = new URLSearchParams();
+  if (extra) for (const [k, v] of Object.entries(extra)) p.set(k, v);
+  if (f.klass) p.set("klass", f.klass);
+  if (f.day) p.set("day", f.day);
+  if (f.demo) p.set("demo", "1");
+  const s = p.toString();
+  return s ? "?" + s : "";
+}
+
+export const teacherApi = {
+  /** 班级清单（顶栏下拉）：含老师用过的班级簿，下课清空成绩也不会丢 */
+  classes: () => request<TeacherClasses>("/api/teacher/classes"),
+
+  /** 记住 / 移除一个常用班级（跨下课保留，存在内核 flags 里） */
+  klassBook: (action: "add" | "forget", klass: string) =>
+    post<{ items: string[] }>("/api/teacher/klass_book", { action, klass }),
+
+  /** 有成绩的日期（新的在前） */
+  days: (klass?: string) =>
+    request<TeacherDays>("/api/teacher/days" + qs({ klass })),
+
+  /** 概览：KPI / 分布 / 各科 / 难题榜 */
+  overview: (f: TeacherFilter = {}) =>
+    request<TeacherOverview>("/api/teacher/overview" + qs(f)),
+
+  /** 学生名单（网格 / 表格共用一份数据；顺带返回本轮下发与积分） */
+  students: (f: TeacherFilter = {}) =>
+    request<{
+      items: TeacherStudent[];
+      count: number;
+      /** 当前下发轮次时间戳（0 = 没有下发） */
+      assignTs?: number;
+      /** 本轮已完成人数（顶栏「本轮已收尾」提示用） */
+      roundDoneCount?: number;
+      /* ★ 4.3.3 本堂达标线 / 未签到机位（课中才有） */
+      goal?: number;
+      autoGoal?: boolean;
+      assignCount?: number;
+      unsignedSeats?: number[];
+    }>("/api/teacher/students" + qs(f)),
+
+  /** 呼叫状态（铃铛 / 红条） */
+  calls: (klass?: string) =>
+    request<{ items: TeacherCall[] }>("/api/teacher/calls" + qs({ klass })),
+
+  /** 库里出现过的题目（排名页 / 讲题下发用） */
+  questions: (f: TeacherFilter = {}) =>
+    request<{ items: TeacherQuestion[] }>("/api/teacher/questions" + qs(f)),
+
+  /** 某题的得分排名 */
+  rank: (qid: number, f: TeacherFilter = {}) =>
+    request<{ qid: number; items: TeacherRankItem[] }>(
+      "/api/teacher/rank" + qs(f, { qid: String(qid) }),
+    ),
+
+  /** 错题（按题目聚合） */
+  wrong: (f: TeacherFilter = {}) =>
+    request<{ items: TeacherWrongItem[] }>("/api/teacher/wrong" + qs(f)),
+
+  /** 错题「按人」Tab：在座名单 + 每人错题 + 本堂作答 / 达标线 / 未签到机位。
+   *  零作答的人也在里面（分母来自 seen，不依赖他有没有评分）。 */
+  wrongByStudent: (f: TeacherFilter = {}) =>
+    request<{ items: TeacherWrongItem[]; people: TeacherWrongPerson[];
+              scope: TeacherWrongScope }>(
+      "/api/teacher/wrong/by_student" + qs(f),
+    ),
+
+  /** 导出本堂错题清单（纯 TXT、不带姓名）。mode: class 全班讲义 /
+   *  each 每人一份（按机号）/ both 两份都要。下课时还会自动生成一份全班讲义。 */
+  exportWrong: (mode: "class" | "each" | "both") =>
+    post<TeacherWrongExport>("/api/teacher/wrong/export", { mode }),
+
+  /** 改本堂达标线；"auto" = 回到自动跟随下发题数 */
+  setGoal: (goal: number | "auto") =>
+    post<{ goal: number; manual: number; auto: boolean; assignCount: number }>(
+      "/api/teacher/goal", { goal },
+    ),
+
+  /** 某个学生的详情 */
+  student: (name: string, f: TeacherFilter = {}) =>
+    request<TeacherStudentDetail>(
+      "/api/teacher/student" + qs(f, { name }),
+    ),
+
+  /** 网络状态（端口 / 本机 IP / 收发计数） */
+  net: () => request<TeacherNet>("/api/teacher/net"),
+
+  /** 设置页内容（教师端文案 + 键鼠浮窗 + 网络） */
+  settings: () => request<TeacherSettings>("/api/teacher/settings"),
+
+  /** 保存键鼠浮窗样式（C14）。落盘在内核的 teacher.json 里。 */
+
+  /** 归档区概览 */
+  archives: () => request<{ items: TeacherArchive[] }>("/api/teacher/archives"),
+
+  /** 当前下发给学生的题目 */
+  assign: () =>
+    request<{ assign: TeacherAssign | null; server_now: number }>(
+      "/api/teacher/assign"),
+  /** 「+1 分钟」：把本轮截止时间往后推（服务端算，前端只显示） */
+  assignExtend: (sec = 60) =>
+    post<{ message: string; duration_sec: number; deadline_ts: number; server_now: number }>(
+      "/api/teacher/assign/extend", { sec }),
+  /** 单题时长预设（秒）：前端算"本轮自动多少分钟"要用同一份口径 */
+  timerPresets: () =>
+    request<{ op_sec: number; choice_sec: number; choice_keys: string[] }>(
+      "/api/teacher/timer"),
+
+  /** 禁止请教开关状态 */
+  banHelp: () => request<{ on: boolean }>("/api/teacher/ban_help"),
+
+  /** 老师的呼叫动作：ask 点名 / note 指导 / reply 回复 / done 已处理 /
+   *  ignore 忽略 / close 结束呼叫 */
+  call: (
+    kind: "ask" | "note" | "reply" | "done" | "ignore" | "close",
+    body: { klass: string; student: string; text?: string; host?: string },
+  ) => post<{ message: string }>("/api/teacher/call", { kind, ...body }),
+
+  /** 开启/关闭「禁止请教」 */
+  setBanHelp: (on: boolean) =>
+    post<{ on: boolean }>("/api/teacher/ban_help", { on }),
+
+  /** 一键归档（归档后不再进统计） */
+  archive: (label: string) =>
+    post<{ path: string; message: string }>("/api/teacher/archive", { label }),
+
+  /** 导入学生成绩包 */
+  importRecords: (path: string, mode: "merge" | "replace") =>
+    post<{ message: string }>("/api/teacher/import", { path, mode }),
+
+  /** 清空当前库 */
+  clear: () => post<{ message: string }>("/api/teacher/clear", {}),
+
+  /** 下发题目给某个班。
+   *  ``duration`` 缺省/undefined = 按题型自动；显式 0 = 不计时 */
+  setAssign: (ids: number[], klass = "", duration?: number | null) =>
+    post<{
+      ids: number[]; message: string; duration_sec: number;
+      deadline_ts: number; auto_sec: number; server_now: number;
+    }>("/api/teacher/assign", {
+      ids, klass,
+      ...(duration === undefined ? {} : { duration }),
+    }),
+
+  /** 结束下发。
+   *  ★ 内核的路由是 POST /api/teacher/assign，**ids 传空 = 清除**
+   *    （没有 /assign/clear 这个路由 —— 原来调它会 404）。 */
+  clearAssign: () => post<{ ok: boolean }>("/api/teacher/assign", { ids: [] }),
+
+  /** 记一条课堂扣分（一人扣分，全组连坐） */
+  deduct: (body: {
+    klass: string;
+    student: string;
+    seat?: string;
+    reason: string;
+    delta: number;
+    group?: string;
+  }) => post<{ rec: TeacherDeduction }>("/api/teacher/deduct", body),
+
+  /** 当堂扣分记录 + 课堂状态 */
+  deductions: (klass?: string) =>
+    request<{ items: TeacherDeduction[]; count: number; session: TeacherSession }>(
+      "/api/teacher/deductions" + qs({ klass }),
+    ),
+
+  /** 上课 / 下课（上课选班级锁定本堂范围；下课导出扣分 JSON、归档成绩、重置全部课堂态） */
+  session: (action: "start" | "end", opts?: {
+    klass?: string;
+    label?: string;
+    /** 本堂机号范围（如 "1-56"），用来标出没签到的机位；留空 = 不检查 */
+    seats?: string;
+  }) =>
+    post<{
+      on: boolean;
+      count?: number;
+      files?: string[];
+      message: string;
+    }>("/api/teacher/session", {
+      action,
+      klass: opts?.klass || "",
+      label: opts?.label || "",
+      seats: opts?.seats || "",
+    }),
+
+  /** 小组竞赛开关（L2 开始/结束竞赛，默认关；关着时学生端界面不变） */
+  groupRace: () => request<{ on: boolean }>("/api/teacher/group_race"),
+  setGroupRace: (on: boolean) =>
+    post<{ on: boolean; message: string }>("/api/teacher/group_race", { on }),
+
+  /** 分组模式总开关（L0/L1，默认关） */
+  groupMode: () => request<{ on: boolean }>("/api/teacher/group_mode"),
+  setGroupMode: (on: boolean) =>
+    post<{ on: boolean; message: string }>("/api/teacher/group_mode", { on }),
+
+  /** 把「本组信息」发到组内每个学生的学生端（老师消息窗） */
+  pushGroup: (body: {
+    name: string;
+    count: number;
+    rate: number | null;
+    worst?: { student: string; seat: string; wrong: number } | null;
+    members: { klass: string; student: string }[];
+  }) => post<TeacherGroupPush>("/api/teacher/group/push", body),
+
+  /** 写一条评价（默认同时下发到该学生端） */
+  review: (body: {
+    klass: string;
+    student: string;
+    level?: string;
+    text?: string;
+    push?: boolean;
+  }) => post<{ review: TeacherReview; sent: number }>("/api/teacher/review", body),
+
+  /** 读评价（分组页回显） */
+  reviews: (klass?: string) =>
+    request<{ items: TeacherReview[]; count: number }>(
+      "/api/teacher/reviews" + qs({ klass }),
+    ),
+
+  /** 改某个学生的姓名/班级 */
+  rename: (old: string, name: string, klass: string) =>
+    post<{ message: string }>("/api/teacher/rename", { old, name, klass }),
+
+  /** 学生页布局（卡片顺序 / 分组）—— 存在内核 flags 表里，重启、换窗口都还在 */
+  layout: () =>
+    request<{ layout: TeacherStudentsLayout | null }>("/api/teacher/layout"),
+
+  /** 保存学生页布局。传 null = 清除（回到全自动排序/分组） */
+  saveLayout: (layout: TeacherStudentsLayout | null) =>
+    post<{ layout: TeacherStudentsLayout | null }>("/api/teacher/layout", { layout }),
+
+  /* ---------------------------------------------------------- 4.3.4 学情追踪诊断
+     ★ 故意绕过课中 classroom_scope 的本堂锁定：学情追踪要的是跨课堂全历史。 */
+
+  /** 班级 × 模块 掌握度矩阵（热力图数据源）。
+   *  注意：这里用 klass 当作必填（学情按班聚合）；不传则后端按"全库"算，意义不大。 */
+  diagnosisOverview: (klass: string) =>
+    request<DiagnosisOverview>(
+      "/api/teacher/diagnosis/overview" + qs({ klass }),
+    ),
+
+  /** 学生个人纵向报告（timeline + 模块掌握度 + 顽固点 + 成长 + 建议）。
+   *  student 可接受 canonical 或 raw 名；内部经 identity_map 归并。 */
+  diagnosisStudent: (klass: string, student: string) =>
+    request<DiagnosisStudent>(
+      "/api/teacher/diagnosis/student" + qs({ klass }, { student }),
+    ),
+
+  /** 后进生分层（红 / 黄 / 绿 三档，多信号融合）。 */
+  diagnosisLaggards: (klass: string) =>
+    request<DiagnosisLaggards>(
+      "/api/teacher/diagnosis/laggards" + qs({ klass }),
+    ),
+
+  /** 考点 → 能力模块映射维护数据（出现的考点 + 已存在的模块）。 */
+  diagnosisKpoints: (klass: string) =>
+    request<DiagnosisKpoints>(
+      "/api/teacher/diagnosis/kpoints" + qs({ klass }),
+    ),
+
+  /** 待确认/合并的姓名（按班分组）。 */
+  diagnosisIdentity: () =>
+    request<IdentityPending>("/api/teacher/diagnosis/identity"),
+
+  /** 设置一条考点的映射（label → module；standard 课标语义；enabled 是否启用）。 */
+  diagnosisKpointSet: (label: string, module: string, standard?: string, enabled = 1) =>
+    post<{ ok: boolean }>("/api/teacher/diagnosis/kpoint", {
+      label, module, standard: standard ?? "", enabled,
+    }),
+
+  /** 把 (klass, raw_name) 归并到 canonical_name（确认/合并姓名）。 */
+  diagnosisIdentityMerge: (klass: string, rawName: string, canonicalName: string) =>
+    post<{ ok: boolean }>("/api/teacher/diagnosis/identity_merge", {
+      klass, raw_name: rawName, canonical_name: canonicalName,
+    }),
+
+  // ---- 5.0.2 概览页「堂课驾驶舱」 ----
+  /** 本堂（本轮下发之后）的逐题进度与计数。没下发时按上课时刻切分。 */
+  sessionView: (klass?: string) =>
+    request<SessionView>("/api/teacher/overview/session" + qs({ klass })),
+  /** 最近一堂已归档课的成绩摘要（没有归档过返回 null）。 */
+  lessonLast: (klass?: string) =>
+    request<LessonLast>("/api/teacher/overview/lesson_last" + qs({ klass })),
+
+  // ---- 5.0.1 授课进度 ----
+  teachProgress: (klass: string) =>
+    request<TeachProgress | null>("/api/teacher/teach_progress" + qs({ klass })),
+  teachProgressAll: () =>
+    request<TeachProgress[]>("/api/teacher/teach_progress/all"),
+  teachProgressHistory: (klass: string, limit = 30) =>
+    request<TeachProgress[]>("/api/teacher/teach_progress/history" + qs({ klass }, { limit: String(limit) })),
+  /** 全部班级概览：每班已讲题号（分母由前端按题库算） */
+  teachProgressOverview: () =>
+    request<{ items: { klass: string; qids: number[]; lastAt: number }[] }>(
+      "/api/teacher/teach_progress/overview"),
+  /** 取消某题「已讲」——记错了的兜底 */
+  teachProgressCancel: (klass: string, qid: number) =>
+    post<{ cancelled: boolean; klass: string; qid: number }>(
+      "/api/teacher/teach_progress/cancel", { klass, qid }),
+  teachProgressSet: (body: {
+    klass: string; qid: number; qids?: number[];
+    qtitle?: string; subject?: string; note?: string;
+  }) => post<TeachProgress>("/api/teacher/teach_progress", body),
+
+  // ---- 5.0.5 学生名单（花名册） ----
+  roster: (klass?: string) =>
+    request<RosterData>("/api/teacher/roster" + qs({ klass })),
+  rosterStrict: (on: boolean) =>
+    post<{ strict: boolean }>("/api/teacher/roster/strict", { on }),
+  rosterAdd: (body: { klass: string; student: string; seat?: string }) =>
+    post<{ result: string; klass: string; student: string }>("/api/teacher/roster/add", body),
+  rosterUpdate: (body: { id: number; klass: string; student: string; seat?: string }) =>
+    post<{ klass: string; student: string }>("/api/teacher/roster/update", body),
+  rosterDelete: (id: number) =>
+    post<{ removed: boolean }>("/api/teacher/roster/delete", { id }),
+  rosterImport: (body: { rows: (string | number)[][]; source?: string; batch?: string }) =>
+    post<RosterImportResult>("/api/teacher/roster/import", body),
+  rosterUndo: (batch: string) =>
+    post<{ removed: number }>("/api/teacher/roster/undo", { batch }),
+  rosterOrphans: (klass?: string) =>
+    request<{ rows: RosterOrphan[] }>("/api/teacher/roster/orphans" + qs({ klass })),
+  rosterHistory: (klass?: string) =>
+    request<{ rows: RosterHistory[] }>("/api/teacher/roster/history" + qs({ klass })),
+  // ---- 5.0.7 座位表（教师指定，落库沿用） ----
+  seatPlan: (klass: string) =>
+    request<SeatPlan>("/api/teacher/roster/seat_plan" + qs({ klass })),
+  seatAction: (body: {
+    action: "place" | "set" | "swap" | "clear" | "auto" | "from_online" | "clear_all";
+    klass: string; student?: string; seat?: string | number;
+    a?: string; b?: string; start?: number;
+  }) => post<SeatPlan>("/api/teacher/roster/seat", body),
+  rosterParseFile: (name: string, b64: string) =>
+    post<{
+      rows: string[][];
+      skipped: number;
+      total: number;
+      /** 每张工作表读到多少行（多表花名册一眼看出有没有漏表） */
+      sheets: { name: string; rows: number }[];
+      /** 被归一的班级单元格数（「八年级(1)班」→ 1） */
+      normalized: number;
+    }>("/api/teacher/roster/parse-xlsx", { name, b64 }),
+
+  // ---- 5.2.0 内容管理 ----
+  /** 内容服务状态（版本、题数、题型开关、已安装版本列表） */
+  contentStatus: () => request<ContentStatus>("/api/teacher/content/status"),
+  /** 导入 xkpack 补丁包 */
+  contentImport: (path: string) =>
+    post<ContentStatus>("/api/teacher/content/import", { path }),
+  /** 切换到指定版本 */
+  contentActivate: (version: string) =>
+    post<ContentStatus>("/api/teacher/content/activate", { version }),
+  /** 回滚到上一版本 */
+  contentRollback: () => post<ContentStatus>("/api/teacher/content/rollback", {}),
+  /** 设置开放远程判分的题型 */
+  contentEnabledTypes: (types: string[]) =>
+    post<ContentStatus>("/api/teacher/content/enabled-types", { types }),
+};

@@ -1,0 +1,502 @@
+/* 学生卡片（定稿 T02 / T07 / T08）
+ *
+ * 卡片字段与线上 `StudentsPage.tsx` 的机位卡**逐项对齐**：
+ *   左色带（状态）· 班级 · 姓名 · 机号 · 最近题号 · 得分 · 得分率色条 · 在线 · 交卷次数
+ * 为什么这么排：老师扫一眼要回答三个问题 —— 这是谁（班级/姓名/机号）、
+ * 做到哪了（题号）、做得怎样（得分 + 色条），第三行才是"在不在、交了几次"。
+ * 得分色条只是让"做完了没有"不用读数字就能看出来；数字照旧保留。
+ */
+
+import { BellIcon, ClockIcon } from "@/components/icons";
+import { PointsBadge } from "@/components/ui/kit";
+import { cn } from "@/lib/cn";
+import type { TeacherCall, TeacherStudent } from "@/lib/apiTeacher";
+
+/** 机号 = IP **最后一段的后两位**（172.16.15.101 → "01"）。
+ *  机房按座位分配静态 IP，机器名（pc-114）跟座位对不上，老师按座位找人还得换算。
+ *  取不到 IP（老数据 / 异常来源）时 no=999，排最后。 */
+export function seatOf(ip: string): { no: number; text: string } {
+  const last = (ip || "").trim().split(".").pop() || "";
+  const digits = last.replace(/\D/g, "");
+  if (!digits) return { no: 999, text: "" };
+  const tail = digits.slice(-2).padStart(2, "0");
+  return { no: Number(tail), text: tail };
+}
+
+/** 秒 → 分:秒 */
+export function fmtDur(sec: number): string {
+  if (!sec) return "—";
+  const m = Math.floor(sec / 60);
+  const s = Math.round(sec % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+export function keyOf(s: TeacherStudent): string {
+  return `${s.klass}\u0000${s.student}`;
+}
+
+/* ------------------------------------------------------- 空座位（占位卡） */
+
+/* 机房座位常常不连续（某台机器坏了 / 那排只坐了一半）。
+ * 分组后老师要照着屏幕去机房找人，如果第 3 组是 29、30、32、33 紧挨着排，
+ * 会让人误以为"32 就在 30 旁边"。所以缺号的位置插一张空卡占住，让卡片的
+ * 排列与物理座位一一对应。
+ *
+ * 表示方式：给空座位造一个**伪键**，跟真学生一起存在 members 里。
+ * 真键是 `班级\u0000姓名`（班级名不可能含 \u0001），所以用 \u0001 前缀做哨兵，
+ * 既不会撞键，也能原样经 layout 存取（后端只校验"是不是字符串"）。
+ */
+const HOLE_PREFIX = "\u0001seat:";
+
+export function holeKey(seat: number): string {
+  return `${HOLE_PREFIX}${seat}`;
+}
+
+/** 是空座位键 → 返回座位号；否则 null */
+export function holeSeatOf(k: string): number | null {
+  if (!k.startsWith(HOLE_PREFIX)) return null;
+  const n = Number(k.slice(HOLE_PREFIX.length));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+export function isHole(k: string): boolean {
+  return k.startsWith(HOLE_PREFIX);
+}
+
+/** 座位号文本：31 → "31"；个位数补零，跟真卡片的机号写法一致 */
+export function seatText(seat: number): string {
+  return seat < 100 ? String(seat).padStart(2, "0") : String(seat);
+}
+
+export type CallState = "help" | "calling" | null;
+
+/** 从呼叫列表里解出"这个学生现在是什么状态" */
+export function callStateOf(call?: TeacherCall): CallState {
+  if (!call) return null;
+  if (call.src === "student" && call.kind === "help" && call.state === "open") return "help";
+  if (call.src === "teacher" && (call.state === "pending" || call.state === "seen"))
+    return "calling";
+  return null;
+}
+
+/* ------------------------------------------------------------------ 大卡 */
+
+/**
+ * 网格里的大卡（槽位 168×120 起，随窗口自适应；与 4.1.3 的机位卡同尺寸）。
+ *
+ * ★ 尺寸不能放大：机房教师机要一屏看全班 56 人，卡片一大就得多滚动一屏。
+ *
+ * 三态（定稿 T07）：
+ *   · 悬停：边框加深 + 阴影抬升 1px（120ms，即时反馈）
+ *   · 拖动中：浮起 1.02、阴影加深、原槽位画虚线框（由外层 GridBoard 画）
+ *   · 松手：transform 归零，180ms 过渡 → 吸附进整格
+ */
+export function StuCard({
+  s,
+  call,
+  onCloseCall,
+  /** 刚刚提交过（1.6s 内浅蓝底 → 白） */
+  fresh = false,
+  dragging = false,
+  /** 拖动中：这张卡是"让位后的落点"，画虚线框 */
+  slotHint = false,
+  /** 只有"全部班级"时才显示班级：一屏 56 张卡里，同一个班名重复 56 遍是纯噪音 */
+  showKlass = false,
+}: {
+  s: TeacherStudent;
+  call?: TeacherCall;
+  /** ★ 5.1.3：黄铃处一键结束呼叫（不必点开抽屉） */
+  onCloseCall?: (s: TeacherStudent) => void;
+  fresh?: boolean;
+  dragging?: boolean;
+  slotHint?: boolean;
+  showKlass?: boolean;
+}) {
+  const seat = seatOf(s.ip);
+  const state = callStateOf(call);
+  const helping = state === "help";
+  const calling = state === "calling";
+  const hasScore = s.lastQid !== null && s.lastQid !== undefined;
+  const full = s.lastTotal > 0 && s.lastScore >= s.lastTotal;
+  const pct =
+    s.lastTotal > 0 ? Math.max(0, Math.min(100, (s.lastScore / s.lastTotal) * 100)) : 0;
+
+  /* ★ 4.3.1 三状态：常规 / 下发中（蓝色 N/M）/ 本轮已完成（绿边 ✓）。
+     下发中只换"成绩那一行 + 色条"，姓名、机号、在线、角标位置都不动；
+     完成态回到常规数字（本堂口径），只换外观。积分三种状态都常驻。 */
+  const points = s.points || 0;
+  const total = s.assignTotal || 0;
+  const done = s.assignDone || 0;
+  const inAssign = total > 0 && !s.roundDone;
+  const roundDone = !!s.roundDone;
+  const assignPct = total > 0 ? Math.max(0, Math.min(100, (done / total) * 100)) : 0;
+
+  return (
+    <div
+      className={cn(
+        "group relative flex h-full w-full flex-col overflow-hidden rounded-[12px] border bg-card",
+        "pl-3.5 pr-2.5 pt-2.5 text-left select-none",
+        "shadow-[0_1px_2px_rgba(27,34,51,.04)]",
+        "transition-[box-shadow,border-color,transform,background-color] dur-fast",
+        /* 悬停：抬 1px + 边框提亮 + 同色淡光晕（.lift-hover，见 tokens.css）。
+           抬多了在密集网格里会互相蹭到，1px 刚好"动了一下"。 */
+        !dragging && "lift-hover",
+        s.online ? "border-line" : "border-line/60",
+        /* 离线整卡压暗（与 4.1.3 一致）：56 张卡一屏时，靠"灰一片"扫出离线机 */
+        !s.online && "opacity-60",
+        helping && "border-danger/45 bg-danger-soft/50",
+        calling && !helping && "border-warn/45 bg-warn-soft/50",
+        /* ②-b：白底不变，只加一圈绿边 —— 56 张卡一屏时仍安静，
+           没做完的白卡自然跳出来；求助 / 点名态优先，别抢颜色。 */
+        roundDone && !helping && !calling && "glow-ok border-ok/55",
+        dragging && "scale-[1.02] shadow-[0_16px_36px_rgba(27,34,51,.22)]",
+        fresh && !helping && !calling && "anim-new-submit",
+      )}
+    >
+      {/* 左色带：求助红 > 点名黄 > 在线绿 > 离线灰（与线上一致） */}
+      <span
+        aria-hidden
+        className="absolute inset-y-0 left-0 w-[3px]"
+        style={{
+          background: helping
+            ? "var(--color-danger)"
+            : calling
+              ? "var(--color-warn)"
+              : s.online
+                ? "var(--color-ok)"
+                : "#BDC1C6",
+        }}
+      />
+
+      {/* 第一行：班级 · 姓名 · 机号（IP 后两位）
+          ★ 状态只用图标，不写"求指教/已点名"这几个字：
+            168 宽的卡里写上去会把姓名挤成省略号，而红/黄边框已经说明状态了。 */}
+      <div className="flex items-center gap-1.5">
+        {showKlass ? (
+          <span className="tnum shrink-0 text-[11px] text-ink-faint">{s.klass}</span>
+        ) : null}
+        {/* 姓名是这张卡唯一的主语：15px 半粗，卡片里最大的字 */}
+        <span className="min-w-0 truncate text-[15px] font-semibold leading-tight">
+          {s.student}
+        </span>
+        <span
+          title={seat.text ? `${seat.text} 号机 · ${s.ip || "未知 IP"}` : `未知 IP（${s.ip || "—"}）`}
+          className={cn(
+            "tnum ml-auto shrink-0 rounded-full bg-card-alt px-1.5 py-0.5 text-[11px] font-medium",
+            seat.text ? "text-brand-dark" : "text-ink-faint",
+          )}
+        >
+          {seat.text ? `${seat.text} 号` : "—"}
+        </span>
+        {helping ? (
+          <span title="正在求指教" className="shrink-0 text-danger">
+            <BellIcon />
+          </span>
+        ) : calling ? (
+          /* ★ 5.1.3：**点铃铛就结束这次呼叫**（不用点开抽屉）。
+             原来只在抽屉里有「结束呼叫」，56 张卡的网格里会以为状态消不掉。
+             不用"hover 出一个小 ×"：那张卡整体是 button，再嵌按钮属于非法嵌套
+             （浏览器会擅自闭合外层，React 事件错位，实测点了没反应），
+             所以铃铛本身用 span[role=button]，并 stopPropagation 挡住"打开抽屉"。 */
+          <span
+            role={onCloseCall ? "button" : undefined}
+            tabIndex={onCloseCall ? 0 : undefined}
+            aria-label={onCloseCall ? "结束这次呼叫" : undefined}
+            title={
+              onCloseCall
+                ? "已点名/已发指导，等他回应 · 点这里结束这次呼叫"
+                : "已点名，等他回应"
+            }
+            onClick={
+              onCloseCall
+                ? (e) => {
+                    e.stopPropagation();
+                    onCloseCall(s);
+                  }
+                : undefined
+            }
+            onKeyDown={
+              onCloseCall
+                ? (e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      onCloseCall(s);
+                    }
+                  }
+                : undefined
+            }
+            className={cn(
+              "grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full text-warn",
+              onCloseCall &&
+                "cursor-pointer hover:bg-warn-soft hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-warn/40",
+            )}
+          >
+            <ClockIcon />
+          </span>
+        ) : null}
+      </div>
+
+      {/* 第二行：下发中换成蓝色「全对 N/M」；完成态加 ✓ 角标后回到常规数字 */}
+      <div className="mt-auto flex items-baseline gap-1">
+        {inAssign ? (
+          <>
+            <span className="shrink-0 rounded-[4px] bg-brand-soft px-1 text-[11px] font-semibold text-brand-dark">
+              下发
+            </span>
+            <span className="shrink-0 text-[11px] text-ink-faint">全对</span>
+            <span className="tnum ml-auto text-[20px] font-semibold leading-none text-brand-dark">
+              {done}
+              <span className="text-[12px] font-normal text-ink-faint">/{total}</span>
+            </span>
+          </>
+        ) : !hasScore ? (
+          <span className="text-[15px] text-ink-faint">还没做题</span>
+        ) : (
+          <>
+            {roundDone ? (
+              <span
+                title="本轮下发题已全部满分"
+                className="shrink-0 rounded-[4px] bg-ok-soft px-1 text-[11px] font-semibold text-ok"
+              >
+                ✓
+              </span>
+            ) : null}
+            <span className="tnum min-w-0 truncate text-[15px] font-medium text-ink">
+              {s.lastQid}
+            </span>
+            <span
+              className={cn(
+                "tnum ml-auto text-[20px] font-semibold leading-none transition-colors dur-data",
+                full ? "text-ok" : "text-ink",
+              )}
+            >
+              {s.lastScore}
+              <span className="text-[12px] font-normal text-ink-faint">/{s.lastTotal}</span>
+            </span>
+          </>
+        )}
+      </div>
+
+      {/* 色条：下发中画「本轮完成度」（蓝），其余仍是得分率（满分绿 / 不满分浅红）。
+          宽度变化走 320ms 数据更新节奏。 */}
+      {inAssign || hasScore ? (
+        <div className="mt-1.5 h-[5px] w-full overflow-hidden rounded-full bg-viz-0">
+          <div
+            className={cn(
+              "h-full rounded-full transition-[width] dur-data",
+              inAssign ? "bg-brand" : full ? "bg-ok" : "bg-viz-2",
+            )}
+            style={{ width: `${inAssign ? assignPct : pct}%` }}
+          />
+        </div>
+      ) : null}
+
+      {/* 第三行（合并后）：状态 + 积分 + 交卷次数
+          ★ 5.0.3 把原来"在线/次数"和"本堂作答/达标"两行并成一行：
+            两行都只有 11px，一屏 56 张卡时等于把 56 行小字又抄了一遍；
+            合并后左色带已经表达了在线与否，这一行只说"本堂达标没达标"。 */}
+      <div
+        className="mt-1 flex items-center gap-1.5 text-[11px] font-medium"
+        title={
+          `${s.online ? "在线" : "离线"} · 交卷 ${s.count} 次` +
+          (s.goal ? ` · 本堂作答 ${s.answered ?? 0}/${s.goal} 题` : "")
+        }
+      >
+        <span
+          className={cn(
+            "h-[6px] w-[6px] shrink-0 rounded-full",
+            s.online ? "bg-ok" : "bg-line-strong",
+          )}
+        />
+        {s.goal ? (
+          <span
+            className={cn(
+              "shrink-0 whitespace-nowrap",
+              s.level === "zero"
+                ? "text-danger"
+                : s.level === "below"
+                  ? "text-warn"
+                  : "text-ok",
+            )}
+          >
+            {s.level === "zero" ? "零作答" : s.level === "below" ? "未达标" : "达标"}
+            <span className="tnum ml-0.5 font-normal text-ink-faint">
+              {s.answered ?? 0}/{s.goal}
+            </span>
+          </span>
+        ) : (
+          <span className="shrink-0 text-ink-sub">{s.online ? "在线" : "离线"}</span>
+        )}
+        {points > 0 ? <PointsBadge n={points} compact /> : null}
+        <span className="tnum ml-auto shrink-0 font-normal text-ink-faint">
+          {s.count} 次
+        </span>
+      </div>
+
+      {/* 拖动中的落点提示：整格虚线框（位置由外层决定，这里只画样式） */}
+      {slotHint ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 rounded-[12px] border-2 border-dashed border-brand/60"
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------- 分组小卡 */
+
+/**
+ * 分组模式里的成员卡（定稿 T08 精简版）—— **只有两行**：
+ *   ① 机号 · 姓名 · 在线状态
+ *   ② 最近题号 · 该题得分
+ *
+ * 为什么砍到两行：分组视图要看的是"全班 56 人在各组里的分布"，
+ * 一屏放不下就得来回滚，分组本身的意义（比较各组水平）就没了。
+ * 交卷次数、班级、色条这些都留在大卡（网格视图）里看。
+ *
+ * 高 42：两行 12px 正文 + 上下各 6 内边距，6 人组正好一屏排两排组。
+ */
+export function GroupMemberCard({
+  s,
+  call,
+  dragging = false,
+  manual = false,
+}: {
+  s: TeacherStudent;
+  call?: TeacherCall;
+  dragging?: boolean;
+  /** 手动调整过的组：卡片右上角显示抓手点，暗示可以拖 */
+  manual?: boolean;
+}) {
+  const seat = seatOf(s.ip);
+  const state = callStateOf(call);
+  const hasScore = s.lastQid !== null && s.lastQid !== undefined;
+  const full = s.lastTotal > 0 && s.lastScore >= s.lastTotal;
+  /* 与网格大卡同一套三状态 / 积分，只是压缩到两行 */
+  const points = s.points || 0;
+  const total = s.assignTotal || 0;
+  const done = s.assignDone || 0;
+  const inAssign = total > 0 && !s.roundDone;
+  const roundDone = !!s.roundDone;
+  const showScore = inAssign || hasScore;
+
+  return (
+    <div
+      className={cn(
+        "relative flex h-[42px] w-full cursor-grab flex-col justify-center gap-0.5 overflow-hidden rounded-[8px] border bg-card px-2 py-1",
+        "select-none transition-[box-shadow,border-color,transform] dur-fast",
+        /* 与网格卡同一套指向反馈：抬 1px + 边框提亮 + 同色淡光晕。
+           分组卡更小，光晕是主要的"指到了"信号，位移只留 1px。 */
+        !dragging && "lift-hover",
+        s.online ? "border-line" : "border-line/60",
+        state === "help" && "border-danger/45 bg-danger-soft/40",
+        state === "calling" && "border-warn/45 bg-warn-soft/40",
+        roundDone && state !== "help" && state !== "calling" && "glow-ok border-ok/55",
+        dragging && "cursor-grabbing scale-[1.03] shadow-[0_14px_30px_rgba(27,34,51,.20)]",
+      )}
+    >
+      {/* ① 机号 · 姓名 · 在线状态 */}
+      <div className="flex items-center gap-1">
+        <span
+          className={cn(
+            "tnum shrink-0 text-[11px] font-semibold",
+            seat.text ? "text-brand-dark" : "text-ink-faint",
+          )}
+        >
+          {seat.text ? `${seat.text}号` : "—"}
+        </span>
+        <span className="min-w-0 truncate text-[12px] font-medium">{s.student}</span>
+        {/* 4.3.3 分组小卡只放得下一个点：零作答红 / 未达标橙，详情去网格卡看 */}
+        {s.goal && s.level !== "ok" ? (
+          <span
+            title={`本堂作答 ${s.answered ?? 0}/${s.goal} 题，${s.level === "zero" ? "零作答" : "未达标"}`}
+            className={cn(
+              "h-1.5 w-1.5 shrink-0 rounded-full",
+              s.level === "zero" ? "bg-danger" : "bg-warn",
+            )}
+          />
+        ) : null}
+        {state === "help" ? (
+          <span className="shrink-0 text-[11px] font-semibold text-danger">求助</span>
+        ) : state === "calling" ? (
+          <span className="shrink-0 text-[11px] font-semibold text-warn">点名</span>
+        ) : null}
+        <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px] text-ink-faint">
+          <span
+            className={cn("h-1.5 w-1.5 rounded-full", s.online ? "bg-ok" : "bg-line-strong")}
+          />
+          {s.online ? "在线" : "离线"}
+        </span>
+        {manual ? (
+          <span className="shrink-0 text-[11px] leading-none text-ink-faint" aria-hidden>
+            ⠿
+          </span>
+        ) : null}
+      </div>
+
+      {/* ② 下发中：蓝色全对 N/M；完成态：✓ + 常规本堂数字；积分常驻 */}
+      <div className="tnum flex items-baseline gap-1 text-[11px] leading-none">
+        {inAssign ? (
+          <>
+            <span className="shrink-0 rounded-[4px] bg-brand-soft px-0.5 text-[11px] font-semibold text-brand-dark">
+              下发
+            </span>
+            <span className="shrink-0 text-ink-faint">全对</span>
+          </>
+        ) : hasScore ? (
+          <>
+            {roundDone ? (
+              <span title="本轮下发题已全部满分" className="shrink-0 text-[11px] font-semibold text-ok">
+                ✓
+              </span>
+            ) : null}
+            <span className="min-w-0 truncate text-ink-sub">{s.lastQid}</span>
+          </>
+        ) : (
+          <span className="text-ink-faint">还没做题</span>
+        )}
+        {showScore ? (
+          <span className="ml-auto flex shrink-0 items-baseline gap-1">
+            {points > 0 ? <PointsBadge n={points} compact /> : null}
+            <span
+              className={cn(
+                "font-semibold",
+                inAssign ? "text-brand-dark" : full ? "text-ok" : "text-ink",
+              )}
+            >
+              {inAssign ? done : s.lastScore}
+              <span className="font-normal text-ink-faint">
+                /{inAssign ? total : s.lastTotal}
+              </span>
+            </span>
+          </span>
+        ) : points > 0 ? (
+          <PointsBadge n={points} compact className="ml-auto" />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 空座位占位卡（机房座位不连续时用）。
+ *
+ * 与 GroupMemberCard 严格同高（42px）、同圆角、同外边距，只是去掉边框实线
+ * 与所有交互：它代表"这台机器没坐人"，不是一个人，所以不可拖、不可点、不可扣分。
+ *
+ * 只显示「31 号机 · 空座」：老师要的是"这个位置是空的"，不需要更多信息；
+ * 写太多反而在一屏几十张卡里显得吵。
+ */
+export function SeatHoleCard({ seat }: { seat: number }) {
+  return (
+    <div
+      title={`${seat} 号机没有学生（座位空缺），仅作占位`}
+      className="flex h-[42px] w-full select-none items-center justify-center gap-1 rounded-[8px] border border-dashed border-line-strong/60 bg-card-alt/30 text-[11px] text-ink-faint"
+    >
+      <span className="tnum">{seatText(seat)} 号机</span>
+      <span className="opacity-55">· 空座</span>
+    </div>
+  );
+}

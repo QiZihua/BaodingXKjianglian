@@ -1,0 +1,987 @@
+/* 学生页（定稿 T02 网格 / T03 列表 / T08 分组 / T09 手动调整）
+ *
+ * 三种视图共用一份数据（内核 /api/teacher/students 给一次就够）：
+ *   · 网格：机位卡（左色带 + 班级/姓名/机号 + 题号/得分 + 得分率色条 + 在线/次数），
+ *           按不可见槽位摆放，支持按住拖动 + 松手吸附（见 students/GridBoard）；
+ *   · 列表：原来的名单表格，双击开详情（老师核对数据用，比卡片多"用时"一列）；
+ *   · 分组：每组一个框体，组头是组总体正确率，支持自动分组/手动拖拽（见 students/GroupBoard）。
+ *
+ * 排序与"只看在线"对三种视图都生效；网格里的手动顺序会覆盖排序结果，
+ * 一直到老师重新选择排序方式为止（切换排序 = 明确要重排，清掉手动顺序）。
+ *
+ * ★ 手动顺序与分组结果存在**内核**（flags 表的 students_layout，
+ *   GET/POST /api/teacher/layout）：老师按座位摆好卡片、分好组，
+ *   第二天开机、关掉界面再进来都还在。localStorage 只作内核没连上时的兜底
+ *   —— 所以下面读取顺序是「内核优先，读不到用本地」。
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Badge, Button, Select } from "@/components/ui/kit";
+import { Tooltip } from "@/components/ui/feedback";
+import { useToast } from "@/components/ui/feedback";
+import { ApiError } from "@/lib/api";
+import Modal from "@/components/Modal";
+import { BellIcon } from "@/components/icons";
+import type { TeacherDeduction } from "@/lib/apiTeacher";
+import { cn } from "@/lib/cn";
+import { teacherApi } from "@/lib/teacherApi";
+import type { TeacherCall, TeacherStudent } from "@/lib/apiTeacher";
+import { useLiveEvents } from "@/lib/live";
+import GridBoard from "./students/GridBoard";
+import GroupBoard, { buildGroups, type Group } from "./students/GroupBoard";
+import { callStateOf, fmtDur, isHole, keyOf, seatOf } from "./students/StuCard";
+import Empty from "@/components/ui/Empty";
+
+type View = "grid" | "table" | "group";
+/** 分组视图现在由独立的「分组」页承载（forceView="group"），学生页自身只剩网格/列表 */
+type ForceView = "grid" | "table" | "group";
+type SortKey = "seat" | "name" | "rate" | "count" | "time";
+
+const SORTS: { key: SortKey; label: string }[] = [
+  { key: "seat", label: "按机号" },
+  { key: "name", label: "按姓名" },
+  { key: "rate", label: "按得分率" },
+  { key: "count", label: "按交卷次数" },
+  { key: "time", label: "按最近活动" },
+];
+
+const VIEWS: { key: View; label: string }[] = [
+  { key: "grid", label: "网格" },
+  { key: "table", label: "列表" },
+];
+
+const ORDER_KEY = "xk.stuorder.v1";
+const GROUP_SIZE_KEY = "xk.groupsize.v1";
+const GROUP_MODE_KEY = "xk.groupmode.v1";
+
+function loadOrder(): string[] {
+  try {
+    const raw = localStorage.getItem(ORDER_KEY);
+    const arr = raw ? (JSON.parse(raw) as unknown) : null;
+    return Array.isArray(arr) ? (arr.filter((x) => typeof x === "string") as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveOrder(v: string[]) {
+  try {
+    localStorage.setItem(ORDER_KEY, JSON.stringify(v.slice(0, 400)));
+  } catch {
+    /* 存储不可用就只保留内存态 */
+  }
+}
+
+function loadNumber(key: string, fallback: number): number {
+  try {
+    const n = Number(localStorage.getItem(key));
+    return Number.isFinite(n) && n > 0 ? n : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export default function StudentsPage({
+  students,
+  calls,
+  loading,
+  onOpenStudent,
+  goal = 0,
+  autoGoal = true,
+  unsignedSeats = [],
+  onGoalChange,
+  /** 由独立的「分组」页以 forceView="group" 调用；学生页自身的 tab 只有网格/列表 */
+  forceView,
+  /** 卡片上做完一个动作后请父级刷一次数据 */
+  onRefresh,
+}: {
+  students: TeacherStudent[];
+  calls: TeacherCall[];
+  loading: boolean;
+  onOpenStudent: (s: TeacherStudent) => void;
+  /** ★ 4.3.3 本堂达标线（0 = 未上课，不显示达标相关控件） */
+  goal?: number;
+  autoGoal?: boolean;
+  /** 机号范围里没签到的机位（未签到，不算未达标） */
+  unsignedSeats?: number[];
+  onGoalChange?: (n: number | "auto") => void;
+  forceView?: ForceView;
+  onRefresh?: () => void;
+}) {
+  const [view, setView] = useState<View>(() => {
+    if (forceView) return forceView;
+    /* ?view=grid|table：回归/截图用的直达钩子（同 ?page= 的惯例） */
+    try {
+      const v = new URLSearchParams(window.location.search).get("view");
+      if (v === "grid" || v === "table") return v;
+    } catch {
+      /* ignore */
+    }
+    return "grid";
+  });
+  const [sort, setSort] = useState<SortKey>("seat");
+  const [onlyOnline, setOnlyOnline] = useState(false);
+  /** 4.3.3 只看本堂未达标（零作答 + 做得少），课中才有效 */
+  const [onlyBelow, setOnlyBelow] = useState(false);
+
+  /* 网格手动顺序（拖动结果） */
+  const [order, setOrder] = useState<string[]>(() => loadOrder());
+  useEffect(() => saveOrder(order), [order]);
+
+  /* 分组参数 */
+  const [groupSize, setGroupSize] = useState<number>(() => loadNumber(GROUP_SIZE_KEY, 6));
+  /* ★ 默认「按机号顺序」而不是蛇形均衡：
+     机房里老师是按座位分组的（1~12 号一组、13~24 号一组…），
+     默认蛇形会按正确率把人打散，组间机号区间交错 —— 老师一眼看过去像"分错了"。
+     要按水平均匀分组时，工具条上切「蛇形均衡」即可。 */
+  const [assignMode, setAssignMode] = useState<"sequential" | "snake">(() => {
+    try {
+      return localStorage.getItem(GROUP_MODE_KEY) === "snake" ? "snake" : "sequential";
+    } catch {
+      return "sequential";
+    }
+  });
+  const [groups, setGroups] = useState<Group[] | null>(null);
+  const [undoStack, setUndoStack] = useState<Group[][]>([]);
+
+  /* ---------------- 课堂扣分（只扣分，一人扣分全组连坐） ---------------- */
+  const [deductions, setDeductions] = useState<TeacherDeduction[]>([]);
+
+  /* 小组竞赛（L2 开始/结束竞赛）：开着学生端右栏才出现，关掉即恢复原样 */
+  const [raceOn, setRaceOn] = useState(false);
+  /* 开关的操作回执（4 秒后自动消失，不占地方） */
+  const [raceMsg, setRaceMsg] = useState("");
+  /* ★ 分组模式总开关（L0/L1）：开着分组页才可操作；WS 实时同步两端 */
+  const [groupMode, setGroupMode] = useState(false);
+  const [groupModeMsg, setGroupModeMsg] = useState("");
+  const [deductTarget, setDeductTarget] = useState<{ s: TeacherStudent; group: string } | null>(
+    null,
+  );
+  const [customReason, setCustomReason] = useState("");
+  const [customDelta, setCustomDelta] = useState("1");
+
+  const loadDeductions = useCallback(async () => {
+    try {
+      const r = await teacherApi.deductions();
+      /* 形状兜底：内核版本较旧 / 返回错误体时 items 可能不是数组，
+         直接塞进去会在下面的 for...of 里抛 not iterable，整页白屏 */
+      setDeductions(Array.isArray(r?.items) ? r.items : []);
+    } catch {
+      setDeductions([]);
+    }
+  }, []);
+
+  /* 进分组视图时拉一次当堂扣分 */
+  useEffect(() => {
+    if (view === "group") void loadDeductions();
+  }, [view, loadDeductions]);
+
+  /* 读一次开关（竞赛 + 分组模式）：学生端靠 WS 实时同步，这里只管老师这一端的初始显示 */
+  useEffect(() => {
+    void (async () => {
+      try {
+        const [g, m] = await Promise.all([
+          teacherApi.groupRace(),
+          teacherApi.groupMode(),
+        ]);
+        setRaceOn(!!g?.on);
+        setGroupMode(!!m?.on);
+      } catch {
+        setRaceOn(false);
+        setGroupMode(false);
+      }
+    })();
+  }, []);
+
+  /* WS 实时同步：别的端改了开关，本端立刻跟上（自己的操作会经内核广播回来，幂等） */
+  useLiveEvents((ev) => {
+    if (ev.type === "group_mode") setGroupMode(!!ev.on);
+    else if (ev.type === "race") setRaceOn(!!ev.on);
+  });
+
+  /* 分组模式总开关（两级语义：开模式 ≠ 开竞赛；竞赛要再点一次） */
+  const toggleGroupMode = async () => {
+    const next = !groupMode;
+    setGroupMode(next);
+    try {
+      const r = await teacherApi.setGroupMode(next);
+      setGroupModeMsg(r.message || "");
+    } catch {
+      setGroupMode(!next);
+      setGroupModeMsg("开关没生效：内核没连上");
+    }
+    window.setTimeout(() => setGroupModeMsg(""), 4000);
+  };
+
+  /* 开始 / 结束竞赛（只在分组模式已开时可点） */
+  const toggleRace = async () => {
+    const next = !raceOn;
+    setRaceOn(next);
+    try {
+      const r = await teacherApi.setGroupRace(next);
+      setRaceMsg(r.message || "");
+    } catch {
+      setRaceOn(!next);
+      setRaceMsg("竞赛开关没生效：内核没连上");
+    }
+    window.setTimeout(() => setRaceMsg(""), 4000);
+  };
+
+  /** groupId → 累计扣分（连坐：组内所有人的扣分相加） */
+  const deductOf = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of Array.isArray(deductions) ? deductions : []) {
+      const g = r.group || "";
+      if (!g) continue;
+      m.set(g, (m.get(g) ?? 0) + (r.delta || 0));
+    }
+    return m;
+  }, [deductions]);
+
+  const toastApi = useToast();
+  const submitDeduct = async (reason: string, delta: number) => {
+    if (!deductTarget) return;
+    /* 原来成功/失败都静默。现在给可撤销 Toast：撤销 = 记一笔反向分，
+       两条都留在扣分流水里，老师可查。 */
+    const who = deductTarget.s.student;
+    const ctx = {
+      klass: deductTarget.s.klass,
+      student: deductTarget.s.student,
+      seat: seatOf(deductTarget.s.ip).text,
+      group: deductTarget.group,
+    };
+    try {
+      await teacherApi.deduct({ ...ctx, reason, delta });
+      await loadDeductions();
+      setDeductTarget(null);
+      setCustomReason("");
+      setCustomDelta("1");
+      toastApi.undo(`${who} ${delta} 分（${reason}）`, async () => {
+        try {
+          await teacherApi.deduct({ ...ctx, reason: `撤销：${reason}`, delta: -delta });
+          await loadDeductions();
+        } catch {
+          toastApi.push({ message: "撤销没生效，请重试", tone: "danger" });
+        }
+      });
+    } catch {
+      toastApi.push({
+        message: "扣分没记上（内核没连上？），点「记一笔」重试",
+        tone: "danger",
+      });
+    }
+  };
+
+  /* ---------------------------------------------------------------
+     布局持久化（内核 GET/POST /api/teacher/layout）
+     进页面先问内核要上次的布局：卡片顺序、每组人数、分组方式、手动分好的组。
+     读到才覆盖当前状态；读不到（内核没连上）就用上面 localStorage 的兜底。
+     ★ hydrated 之前绝不往回写 —— 否则会用默认值把内核里存的那份冲掉。
+     --------------------------------------------------------------- */
+  const [hydrated, setHydrated] = useState(false);
+  /* 从内核读到的分组先挂着：等名单到了、真的进了分组视图再套上。
+     名单还没来就套，会得到一堆"名单外的人"，被下面的重建逻辑丢掉。 */
+  const [pendingGroups, setPendingGroups] = useState<Group[] | null>(null);
+  /* ★ 内核里「当前分组」的镜像：读布局时记下，网格/列表视图保存时原样回填。
+     学生页（网格/列表）与「分组」页是同一个 StudentsPage 的两个实例、共用一条
+     students_layout 记录；学生页不在分组视图时若把自己 null 的 groups 写回去，
+     会把老师在分组页分好的组清空 —— 这里用镜像保住它。 */
+  const storedGroupsRef = useRef<Group[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    teacherApi
+      .layout()
+      .then((r) => {
+        if (!alive) return;
+        const L = r.layout;
+        if (!L) return;
+        if (L.order && L.order.length) setOrder(L.order);
+        if (L.groupSize) setGroupSize(L.groupSize);
+        if (L.assignMode) setAssignMode(L.assignMode);
+        const gs = (L.groups || [])
+          .filter((g) => g && Array.isArray(g.members) && g.members.length > 0)
+          .map((g, i) => ({
+            id: g.id || `g${i + 1}`,
+            members: g.members,
+            manual: !!g.manual,
+          }));
+        if (gs.length) setPendingGroups(gs);
+        storedGroupsRef.current = gs;
+        /* ?view= 显式指定的以 URL 为准（回归截图用），否则回到上次看的视图。
+           ★ forceView（分组页）永远锁分组视图：绝不用持久化的 view 覆盖它，
+             否则学生页上次看的 grid/table 会糊到分组页上、分组页显示成监控看板。 */
+        let q = "";
+        try {
+          q = new URLSearchParams(window.location.search).get("view") || "";
+        } catch {
+          /* ignore */
+        }
+        if (!q && !forceView && L.view) setView(L.view);
+      })
+      .catch(() => {
+        /* 内核没连上：localStorage 的兜底已经在生效，不报错打扰老师 */
+      })
+      .finally(() => {
+        if (alive) setHydrated(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  /* 布局变了就写回内核。防抖 700ms —— 拖动过程中别一路打请求 */
+  useEffect(() => {
+    if (!hydrated) return;
+    const t = window.setTimeout(() => {
+      /* ★ 分组视图才把自己这份 groups 写回；其它视图（网格/列表）用内核镜像回填，
+         绝不把分好的组冲掉。view 也同理：分组页（forceView）不写 view，
+         避免把共享记录里的 view 改成 "group" 又把学生页带偏。 */
+      const outGroups = view === "group" ? (groups ?? []) : storedGroupsRef.current;
+      void teacherApi
+        .saveLayout({
+          view: forceView ? undefined : view,
+          order,
+          groupSize,
+          assignMode,
+          groups: outGroups.map((g) => ({
+            id: g.id,
+            members: g.members,
+            manual: g.manual,
+          })),
+        })
+        .then(() => {
+          storedGroupsRef.current = outGroups;
+        })
+        .catch(() => {
+          /* 存不上不影响用；同一次运行里 localStorage 还有一份 */
+        });
+    }, 700);
+    return () => window.clearTimeout(t);
+  }, [hydrated, view, order, groupSize, assignMode, groups]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(GROUP_SIZE_KEY, String(groupSize));
+      localStorage.setItem(GROUP_MODE_KEY, assignMode);
+    } catch {
+      /* ignore */
+    }
+  }, [groupSize, assignMode]);
+
+  /** ★ 5.1.3：卡片上点黄铃旁的「×」直接结束呼叫（不必点开抽屉） */
+  const closeCall = useCallback(
+    async (s: TeacherStudent) => {
+      try {
+        await teacherApi.call("close", {
+          klass: s.klass, student: s.student, host: s.host,
+        });
+        toastApi.push({ message: `已结束 ${s.student} 的呼叫`, tone: "ok" });
+        onRefresh?.();
+      } catch (e) {
+        toastApi.push({
+          message: e instanceof ApiError ? e.message : "结束呼叫失败",
+          tone: "warn",
+        });
+      }
+    },
+    [onRefresh, toastApi],
+  );
+
+  /* 每个学生当前的呼叫 */
+  const callOf = useMemo(() => {
+    const m = new Map<string, TeacherCall>();
+    for (const c of calls) {
+      if (!c.student) continue;
+      m.set(`${c.klass}\u0000${c.student}`, c);
+    }
+    return m;
+  }, [calls]);
+
+  /* 列表：排序只作用于副本，不改动父组件传进来的数组 */
+  const list = useMemo(() => {
+    let base = onlyOnline ? students.filter((s) => s.online) : students;
+    if (onlyBelow && goal > 0) base = base.filter((s) => s.level !== "ok");
+    const arr = base.slice();
+    arr.sort((a, b) => {
+      switch (sort) {
+        case "name":
+          return keyOf(a).localeCompare(keyOf(b), "zh-Hans-CN");
+        case "rate":
+          return b.rate - a.rate || keyOf(a).localeCompare(keyOf(b));
+        case "count":
+          return b.count - a.count || keyOf(a).localeCompare(keyOf(b));
+        case "time":
+          return (b.lastSeen || 0) - (a.lastSeen || 0);
+        default: {
+          /* 按机号（IP 后两位）升序：老师照着座位点名，顺序必须跟座位一致 */
+          const sa = seatOf(a.ip);
+          const sb = seatOf(b.ip);
+          return sa.no - sb.no || keyOf(a).localeCompare(keyOf(b), "zh-Hans-CN");
+        }
+      }
+    });
+    return arr;
+  }, [students, onlyOnline, onlyBelow, goal, sort]);
+
+  /* ---------------------------------------------------------------
+     新提交高亮（定稿：浅蓝底 1.6s 回到白色）
+     比对上一轮的「最近题号 + 得分」，变了就是刚交的卷。
+     首次加载不闪（否则一进页面整屏都在闪）。
+     --------------------------------------------------------------- */
+  const prevSig = useRef<Map<string, string> | null>(null);
+  const [freshOf, setFreshOf] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    const sig = new Map<string, string>();
+    for (const s of students)
+      sig.set(keyOf(s), `${s.lastQid ?? ""}|${s.lastScore}|${s.lastTotal}`);
+    const prev = prevSig.current;
+    prevSig.current = sig;
+    if (!prev) return; // 首次：只记录，不闪
+
+    const changed = new Set<string>();
+    for (const [k, v] of sig) {
+      const before = prev.get(k);
+      if (before !== undefined && before !== v) changed.add(k);
+    }
+    if (changed.size === 0) return;
+    setFreshOf(changed);
+    const t = window.setTimeout(() => setFreshOf(new Set()), 1700);
+    return () => window.clearTimeout(t);
+  }, [students]);
+
+  /* ---------------------------------------------------------------
+     分组：进入分组视图时先按当前人数自动分一次
+     --------------------------------------------------------------- */
+  const listSig = useMemo(() => list.map(keyOf).sort().join("|"), [list]);
+
+  /* 分组里的空座位（占位卡）不是人，做"名单是否覆盖"的校验时必须排除，
+     否则 inGroups.size 永远大于人数 → 每次都判成"名单对不上" →
+     老师手调的组会被自动分组冲掉。 */
+  const realKeys = useCallback(
+    (gs: Group[]) => new Set(gs.flatMap((g) => g.members).filter((k) => !isHole(k))),
+    [],
+  );
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (view !== "group") return;
+    /* ★ 必须等布局读完（hydrated）再分：否则名单先到、groupSize 还是
+       localStorage 里的旧值，会先用旧人数分一次；等内核里的「每组 11 人」
+       到位时本 effect 又不会重跑（依赖里不含 groupSize），分组就停在旧口径上。 */
+    if (pendingGroups) {
+      /* 内核里存着老师上次分的组：名单能对上就直接用（保住手工调整），
+         对不上（换了班 / 转来了新同学）就让自动分组接手，免得有人凭空消失 */
+      const pg = pendingGroups;
+      setPendingGroups(null);
+      const inGroups = realKeys(pg);
+      const covers = list.length > 0 && list.every((s) => inGroups.has(keyOf(s)));
+      setGroups(
+        covers && inGroups.size === list.length
+          ? pg
+          : buildGroups(list, groupSize, assignMode),
+      );
+      return;
+    }
+    setGroups((cur) => {
+      /* 已经分过、且当前小组覆盖的人和现在名单一致 → 保留老师的手动调整 */
+      if (cur) {
+        const inGroups = realKeys(cur);
+        const all = list.every((s) => inGroups.has(keyOf(s)));
+        if (all && inGroups.size === list.length) return cur;
+      }
+      return buildGroups(list, groupSize, assignMode);
+    });
+    /* 只在进入分组视图或名单变化时重建；人数/分配方式由"自动分组"按钮显式触发 */
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, listSig, pendingGroups, hydrated]);
+
+  const regroups = useCallback(() => {
+    setGroups((cur) => {
+      if (cur) setUndoStack((st) => [...st.slice(-19), cur]);
+      return buildGroups(list, groupSize, assignMode);
+    });
+  }, [list, groupSize, assignMode]);
+
+  const applyGroups = useCallback((next: Group[], opts?: { manual?: boolean }) => {
+    void opts;
+    setGroups((cur) => {
+      if (cur) setUndoStack((st) => [...st.slice(-19), cur]);
+      return next;
+    });
+  }, []);
+
+  const undo = useCallback(() => {
+    setUndoStack((st) => {
+      if (st.length === 0) return st;
+      const prev = st[st.length - 1];
+      setGroups(prev);
+      return st.slice(0, -1);
+    });
+  }, []);
+
+  /* Ctrl+Z 撤销分组调整 */
+  useEffect(() => {
+    if (view !== "group") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "z") return;
+      e.preventDefault();
+      undo();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [view, undo]);
+
+  /* 切换排序 = 老师明确要重排，清掉网格里的手动顺序 */
+  const changeSort = (v: string) => {
+    setSort(v as SortKey);
+    setOrder([]);
+  };
+
+  if (loading && students.length === 0) {
+    return (
+      <div className="py-16 text-center text-[13px] text-ink-faint">正在读取学生名单…</div>
+    );
+  }
+
+  if (students.length === 0) {
+    return (
+      <Empty
+        title="还没有学生连上来"
+        hint="学生机启动后会主动连教师端（UDP 广播探测），连上就会出现在这里"
+      />
+    );
+  }
+
+  const onlineCount = students.filter((s) => s.online).length;
+  const belowCount = students.filter((s) => s.level === "zero" || s.level === "below").length;
+  const avgRate =
+    list.length > 0
+      ? Math.round((list.reduce((n, s) => n + (s.rate || 0), 0) / list.length) * 100)
+      : 0;
+
+  return (
+    <>
+      {/* 课堂扣分面板：只扣分，一人扣分全组连坐 */}
+      {deductTarget ? (
+        <Modal
+          title={`${seatOf(deductTarget.s.ip).text || "—"} 号 ${deductTarget.s.student} · 课堂扣分`}
+          subtitle="一人扣分，全组连坐：扣分计入本组课堂表现（每组 10 分底），并记入当堂扣分清单。"
+          width={520}
+          onClose={() => setDeductTarget(null)}
+          footer={
+            <>
+              <span className="mr-auto text-[12px] text-ink-faint">
+                本组已扣 {deductOf.get(deductTarget.group) ?? 0} 分
+              </span>
+              <Button variant="secondary" onClick={() => setDeductTarget(null)}>
+                关闭
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-2">
+            <div className="text-[12px] text-ink-faint">纪律扣分</div>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { r: "交头接耳", d: 1 },
+                { r: "随意离座", d: 1 },
+                { r: "趴桌睡觉", d: 1 },
+                { r: "吃零食", d: 2 },
+                { r: "丢垃圾", d: 2 },
+                { r: "下课未按要求整理", d: 2 },
+              ].map((it) => (
+                <button
+                  key={it.r}
+                  type="button"
+                  onClick={() => void submitDeduct(it.r, it.d)}
+                  className="flex items-center justify-between rounded-[8px] border border-danger/25 bg-danger-soft/50 px-3 py-2 text-[13px] text-ink transition-colors dur-fast hover:bg-danger/10"
+                >
+                  {it.r}
+                  <span className="tnum font-semibold text-danger">-{it.d}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="pt-2 text-[12px] text-ink-faint">自定义扣分</div>
+            <div className="flex items-center gap-2">
+              <input
+                value={customReason}
+                onChange={(e) => setCustomReason(e.target.value)}
+                placeholder="原因（如：影响他人操作）"
+                maxLength={20}
+                className="h-8 flex-1 rounded-[8px] border border-line bg-card px-2.5 text-[12px] outline-none placeholder:text-ink-faint focus:border-brand/50"
+              />
+              <input
+                value={customDelta}
+                onChange={(e) => setCustomDelta(e.target.value.replace(/[^0-9]/g, ""))}
+                className="h-8 w-14 rounded-[8px] border border-line bg-card px-2 text-center text-[12px] outline-none focus:border-brand/50"
+              />
+              <Button
+                variant="danger"
+                onClick={() => {
+                  const d = Math.max(1, Math.min(10, Number(customDelta) || 1));
+                  void submitDeduct(customReason.trim() || "课堂违纪", d);
+                }}
+              >
+                记一笔
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+
+      {/* ------------------------------ 工具条 ------------------------------ */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {/* 三视图分段控件（定稿：网格 / 列表）；分组视图由独立的「分组」页承载 */}
+        {!forceView ? (
+          <div className="flex overflow-hidden rounded-[8px] border border-line bg-card-alt p-0.5">
+            {VIEWS.map((v) => (
+              <button
+                key={v.key}
+                type="button"
+                onClick={() => setView(v.key)}
+                className={cn(
+                  "rounded-[8px] px-2.5 py-1 text-[12px] font-medium transition-[background-color,color,box-shadow] dur-fast",
+                  view === v.key
+                    ? "bg-card text-brand-dark shadow-[0_1px_2px_rgba(27,34,51,.10)]"
+                    : "text-ink-sub hover:text-ink",
+                )}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {view === "group" ? (
+          <>
+            {/* 分组模式总开关（两级语义：开模式 → 再点开始竞赛） */}
+            <span className="ml-1 flex items-center gap-2 border-l border-line pl-3">
+              <span className="text-[12px] font-medium text-ink-sub">分组模式</span>
+              <button
+                type="button"
+                aria-pressed={groupMode}
+                onClick={() => void toggleGroupMode()}
+                title={
+                  groupMode
+                    ? "关闭后分组页收起，学生端无任何分组 / 竞赛 UI"
+                    : "开启后分组布局可用（分好组、评价、下发、扣分）"
+                }
+                className={cn(
+                  "relative h-[20px] w-[36px] rounded-full transition-colors dur-fast",
+                  groupMode ? "bg-ok" : "bg-line-strong",
+                )}
+              >
+                <span
+                  className={cn(
+                    "absolute top-[2px] h-[16px] w-[16px] rounded-full bg-white shadow-sm transition-[left] dur-fast",
+                    groupMode ? "left-[18px]" : "left-[2px]",
+                  )}
+                />
+              </button>
+              {groupMode ? (
+                <button
+                  type="button"
+                  onClick={() => void toggleRace()}
+                  title={raceOn ? "结束竞赛，学生端右栏收起" : "学生端右栏进入实时榜"}
+                  className={cn(
+                    "rounded-[8px] px-2 py-1 text-[12px] font-medium",
+                    raceOn ? "bg-warn text-white" : "bg-brand text-white",
+                  )}
+                >
+                  {raceOn ? "结束竞赛" : "开始竞赛"}
+                </button>
+              ) : null}
+              <span className={cn("text-[11px]", groupModeMsg ? "text-brand-dark" : "text-ink-faint")}>
+                {groupModeMsg ||
+                  (groupMode
+                    ? raceOn
+                      ? "竞赛进行中，学生端右栏可见"
+                      : "分组布局可用，点「开始竞赛」让学生端进榜"
+                    : "关闭时学生端与原来一致")}
+              </span>
+            </span>
+
+            {groupMode ? (
+              <>
+                <span className="ml-1 text-[12px] text-ink-faint">每组</span>
+                <Select
+                  value={String(groupSize)}
+                  onChange={(v) => setGroupSize(Number(v))}
+                  /* 2~30 全可选（机房班级人数从几个到几十个都有，别只给几个预设） */
+                  options={Array.from({ length: 29 }, (_, i) => i + 2).map((n) => ({
+                    value: String(n),
+                    label: `${n} 人`,
+                  }))}
+                  className="w-[92px]"
+                />
+                <Select
+                  value={assignMode}
+                  onChange={(v) => setAssignMode(v as "sequential" | "snake")}
+                  options={[
+                    { value: "sequential", label: "按机号顺序" },
+                    { value: "snake", label: "蛇形均衡" },
+                  ]}
+                  className="w-[124px]"
+                />
+                <Button size="sm" variant="primary" onClick={regroups}>
+                  自动分组
+                </Button>
+                <span className="text-[12px] text-ink-faint">
+                  {groups ? `已生成 ${groups.length} 组` : "尚未分组"}
+                </span>
+                {raceMsg ? (
+                  <span className="text-[11px] text-brand-dark">{raceMsg}</span>
+                ) : null}
+              </>
+            ) : (
+              <span className="ml-1 text-[12px] text-ink-faint">
+                未开启分组模式：先打开「分组模式」才能分好组、开竞赛
+              </span>
+            )}
+          </>
+        ) : (
+          <>
+            <Select
+              value={sort}
+              onChange={changeSort}
+              options={SORTS.map((s) => ({ value: s.key, label: s.label }))}
+              className="w-[124px]"
+            />
+            <button
+              type="button"
+              onClick={() => setOnlyOnline((v) => !v)}
+              title="只看当前在线的学生"
+              className={cn(
+                "h-7 shrink-0 rounded-[8px] border px-2.5 text-[12px] font-medium transition-colors dur-fast",
+                onlyOnline
+                  ? "border-brand/40 bg-brand-soft text-brand-dark"
+                  : "border-line bg-card text-ink-sub hover:border-brand/40 hover:text-ink",
+              )}
+            >
+              只看在线
+            </button>
+          </>
+        )}
+
+        {/* ★ 4.3.3 本堂达标线：默认跟随下发题数，老师可手改；
+            「只看未达标」把零作答 / 做得少的人一次筛出来（分母含一题没做的人）。 */}
+        {goal > 0 && onGoalChange ? (
+          <>
+            <span className="ml-1 flex items-center gap-1.5 border-l border-line pl-2.5">
+              <span className="text-[12px] text-ink-faint">本堂达标线</span>
+              <Select
+                value={autoGoal ? "auto" : String(goal)}
+                onChange={(v) => onGoalChange(v === "auto" ? "auto" : Number(v))}
+                options={[
+                  { value: "auto", label: `自动（${goal} 题）` },
+                  ...Array.from({ length: 30 }, (_, i) => i + 1).map((n) => ({
+                    value: String(n), label: `${n} 题`,
+                  })),
+                ]}
+                /* ★ 5.0.8：112px 装不下「自动（12 题）」+ 下拉箭头，右边括号被裁；
+                   140px 才够 1~30 题的全部组合。 */
+                className="w-[140px]"
+              />
+            </span>
+            <button
+              type="button"
+              onClick={() => setOnlyBelow((v) => !v)}
+              title="只看本堂作答没达到达标线的人（含一题没做的）"
+              className={cn(
+                "h-7 shrink-0 rounded-[8px] border px-2.5 text-[12px] font-medium transition-colors dur-fast",
+                onlyBelow
+                  ? "border-danger/40 bg-danger-soft text-danger"
+                  : "border-line bg-card text-ink-sub hover:border-danger/40 hover:text-ink",
+              )}
+            >
+              只看未达标
+              <span className="tnum ml-1">{belowCount}</span>
+            </button>
+          </>
+        ) : null}
+
+        {/* ★ 5.1.0：原来右端常驻 4 个图例 + 一行说明，占掉工具条三分之一宽度。
+            收进一个「?」提示：要用的时候悬停就能看，不用时把位置还给筛选控件。 */}
+        <span className="ml-auto flex items-center gap-2">
+          <Tooltip
+            text={
+              <span className="block space-y-0.5 leading-5">
+                <span className="block">
+                  <i className="mr-1 inline-block h-[7px] w-[7px] rounded-full bg-danger align-middle" />
+                  求助中　
+                  <i className="mx-1 inline-block h-[7px] w-[7px] rounded-full bg-warn align-middle" />
+                  已点名
+                </span>
+                <span className="block">
+                  <i className="mr-1 inline-block h-[7px] w-[7px] rounded-full bg-ok align-middle" />
+                  在线　
+                  <i className="mx-1 inline-block h-[7px] w-[7px] rounded-full bg-line-strong align-middle" />
+                  离线
+                </span>
+                {view === "grid" ? (
+                  <span className="block text-ink-faint">点卡片看详情 · 槽位对齐</span>
+                ) : null}
+              </span>
+            }
+          >
+            <span className="grid h-6 w-6 cursor-help place-items-center rounded-[7px] border border-line bg-card text-[11px] text-ink-faint hover:text-ink">
+              ?
+            </span>
+          </Tooltip>
+        </span>
+      </div>
+
+      <div className="mb-2 flex items-center gap-2 text-[12px] text-ink-faint">
+        <span>
+          共 {students.length} 人 · 在线 {onlineCount} 人
+          {goal > 0 ? ` · 未达标 ${belowCount} 人` : ""}
+          {unsignedSeats.length > 0
+            ? ` · 未签到 ${unsignedSeats.length} 机位（不计入未达标）`
+            : ""}
+          {onlyOnline || onlyBelow ? ` · 当前显示 ${list.length} 人` : ""}
+          {view === "group" && list.length > 0 ? ` · 平均正确率 ${avgRate}%` : ""}
+        </span>
+      </div>
+
+      {/* ------------------------------ 内容区 ------------------------------ */}
+      {view === "grid" ? (
+        <div key="grid" className="anim-view-in">
+          <GridBoard
+            list={list}
+            callOf={callOf}
+            freshOf={freshOf}
+            onOpen={onOpenStudent}
+            order={order}
+            onCloseCall={(s) => void closeCall(s)}
+          />
+        </div>
+      ) : view === "group" ? (
+        <div key="group" className="anim-view-in">
+          {!groupMode ? (
+            <Empty
+              title="分组模式还没开启"
+              hint="开启后可以把全班分成若干小组，看小组表现、开小组竞赛"
+              action={
+                <Button size="md" variant="primary" onClick={() => void toggleGroupMode()}>
+                  开启分组模式
+                </Button>
+              }
+            />
+          ) : groups ? (
+            <GroupBoard
+              list={list}
+              callOf={callOf}
+              groups={groups}
+              mode={assignMode}
+              onChange={applyGroups}
+              onOpen={onOpenStudent}
+              onRestore={regroups}
+              deductOf={deductOf}
+              onDeduct={(st, groupId) => setDeductTarget({ s: st, group: groupId })}
+              canUndo={undoStack.length > 0}
+              onUndo={undo}
+            />
+          ) : (
+            <div className="py-16 text-center text-[13px] text-ink-faint">正在分组…</div>
+          )}
+        </div>
+      ) : (
+        <div key="table" className="anim-view-in">
+          <StudentTable list={list} callOf={callOf} onOpen={onOpenStudent} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ 列表 */
+
+function StudentTable({
+  list,
+  callOf,
+  onOpen,
+}: {
+  list: TeacherStudent[];
+  callOf: Map<string, TeacherCall>;
+  onOpen: (s: TeacherStudent) => void;
+}) {
+  if (list.length === 0) {
+    return (
+      <div className="py-16 text-center text-[13px] text-ink-faint">
+        当前没有在线的学生。把「只看当前在线」关掉就能看到全部。
+      </div>
+    );
+  }
+  return (
+    <div className="overflow-hidden rounded-[12px] border border-line bg-card">
+      <table className="w-full text-[13px]">
+        <thead>
+          <tr className="border-b border-line bg-card-alt text-left text-[12px] text-ink-sub">
+            <th className="px-3 py-2 font-medium">班级</th>
+            <th className="px-3 py-2 font-medium">姓名</th>
+            <th className="px-3 py-2 font-medium">机位</th>
+            <th className="px-3 py-2 font-medium">状态</th>
+            <th className="px-3 py-2 text-right font-medium">交卷</th>
+            <th className="px-3 py-2 text-right font-medium">得分率</th>
+            <th className="px-3 py-2 text-right font-medium">最近题</th>
+            <th className="px-3 py-2 text-right font-medium">得分</th>
+            <th className="px-3 py-2 text-right font-medium">用时</th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((s, i) => {
+            const call = callOf.get(keyOf(s));
+            const state = callStateOf(call);
+            const full = s.lastTotal > 0 && s.lastScore >= s.lastTotal;
+            return (
+              <tr
+                key={keyOf(s)}
+                onDoubleClick={() => onOpen(s)}
+                title="双击查看详情"
+                className={cn(
+                  "cursor-pointer border-b border-line transition-colors dur-fast last:border-b-0",
+                  i % 2 === 1 ? "bg-card-alt/40" : "",
+                  "hover:bg-brand-soft/40",
+                )}
+              >
+                <td className="tnum px-3 py-1.5 text-ink-sub">{s.klass}</td>
+                <td className="px-3 py-1.5">
+                  {s.student}
+                  {state === "help" ? (
+                    <span title="正在求指教" className="ml-1 inline-flex text-danger">
+                      <BellIcon />
+                    </span>
+                  ) : null}
+                </td>
+                <td className="px-3 py-1.5 text-ink-sub">{s.host || "—"}</td>
+                <td className="px-3 py-1.5">
+                  <Badge tone={s.online ? "ok" : "muted"}>{s.online ? "在线" : "离线"}</Badge>
+                </td>
+                <td className="tnum px-3 py-1.5 text-right">{s.count}</td>
+                <td className="tnum px-3 py-1.5 text-right">{Math.round(s.rate * 100)}%</td>
+                <td className="tnum px-3 py-1.5 text-right text-ink-sub">{s.lastQid ?? "—"}</td>
+                <td
+                  className={cn(
+                    "tnum px-3 py-1.5 text-right font-medium",
+                    full ? "text-ok" : "",
+                  )}
+                >
+                  {s.lastQid === null || s.lastQid === undefined
+                    ? "—"
+                    : `${s.lastScore}/${s.lastTotal}`}
+                </td>
+                <td className="tnum px-3 py-1.5 text-right text-ink-sub">
+                  {fmtDur(s.seconds)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+
+    </div>
+  );
+}

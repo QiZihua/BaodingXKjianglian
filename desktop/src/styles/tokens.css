@@ -1,0 +1,507 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   4.0 设计令牌
+   全部派生自 3.x 的 src/ui6/theme.py，只做规范化（4px 栅格、统一阴影）。
+   详见 docs/4.0/04-设计系统映射.md
+   ========================================================================== */
+@theme {
+  --color-bg: #f4f6fb;
+  --color-card: #ffffff;
+  --color-card-alt: #f7f9fd;
+  --color-line: #e6eaf2;
+  --color-line-strong: #d5dbe8;
+
+  --color-ink: #1b2233;
+  --color-ink-sub: #5b6474;
+  --color-ink-faint: #8a93a5;
+
+  --color-brand: #3b82f6;
+  --color-brand-dark: #2563eb;
+  --color-brand-soft: #e8f0fe;
+
+  /* ★ 5.0.3：语义色整体压深一档。
+     原来的 #ef4444 / #f59e0b / #10b981 在白底上分别是 3.8 / 2.2 / 3.0 : 1，
+     当**文字**用（"3 人未达标"这种）达不到 4.5:1；当**色块**用又偏亮。
+     压深之后文字与色块同源，不用再为图表另起一套 hex。 */
+  --color-ok: #0f8f6b;
+  --color-ok-soft: #e6f7f1;
+  --color-warn: #d97706;
+  --color-warn-soft: #fef4e3;
+  --color-danger: #dc2626;
+  --color-danger-soft: #fdecec;
+
+  /* 数据可视化专用 5 档（热力图 / 薄弱条）—— 与上面三个语义色同族，
+     只是取不同明度，避免"同屏两种红"。用法：bg-viz-1 … bg-viz-4 */
+  --color-viz-1: #dc2626; /* 深红   <40%  */
+  --color-viz-2: #fca5a5; /* 浅红   40–49 */
+  --color-viz-3: #d97706; /* 深琥珀 50–64 */
+  --color-viz-4: #fcd34d; /* 浅琥珀 65–79 */
+  --color-viz-5: #a7e8c4; /* 浅绿   80–89 */
+  --color-viz-0: #edf0f5; /* 无数据        */
+
+  --color-nav: #1b2130;
+  --color-nav-hover: #252c3e;
+  --color-nav-active: #2a3350;
+  /* 侧栏文字：原来用 ink-faint(#8a93a5) 压在 #1b2130 上只有 4.0:1，
+     够不上正文标准；单独给一档更亮的。 */
+  --color-nav-ink: #c3cad6;
+
+  --font-sans: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC",
+    "Hiragino Sans GB", system-ui, sans-serif;
+
+  --radius-card: 12px;
+  --radius-ctrl: 8px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #e9edf5;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 数字等宽：分数、排名、百分比刷新时不跳动 */
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* ==========================================================================
+   动效规范（定稿：01 · 动效与交互规范）
+
+   四档时长，只允许用这四档 —— 界面里到处是"随手 200ms""随手 300ms"的时候，
+   整体节奏就散了；统一成四档之后，同一类操作在任何页面都是同一个手感。
+
+     即时反馈 120ms  hover / 按下 / 开关 / 勾选。要"跟手"，不能有等待感
+     视图切换 180ms  网格 ↔ 列表 ↔ 分组、页签切换。轻，但不能察觉延迟
+     浮层进出 240ms  抽屉 / 弹窗 / 提示条。要有"进来"的过程感
+     数据更新 320ms  分数刷新、色条变化、分组重排。看得见变化，但不拖沓
+
+   缓动统一 cubic-bezier(0.2, 0, 0, 1)：起步快、收尾稳，桌面软件的标准手感
+   （不用 ease-in-out —— 那个起步太肉，鼠标操作会觉得"钝"）。
+   进出场用 cubic-bezier(0.16, 1, 0.3, 1)：尾部更缓，浮层落定更自然。
+   ========================================================================== */
+:root {
+  --motion-fast: 120ms;
+  --motion-view: 180ms;
+  --motion-overlay: 240ms;
+  --motion-data: 320ms;
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 四档时长工具类：.dur-fast / .dur-view / .dur-overlay / .dur-data
+   单独用只是改时长，配合 .ease-std（默认档）使用 */
+.dur-fast {
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--ease-standard);
+}
+.dur-view {
+  transition-duration: var(--motion-view);
+  transition-timing-function: var(--ease-standard);
+}
+.dur-overlay {
+  transition-duration: var(--motion-overlay);
+  transition-timing-function: var(--ease-enter);
+}
+.dur-data {
+  transition-duration: var(--motion-data);
+  transition-timing-function: var(--ease-standard);
+}
+
+/* 进场：视图切换（180ms，轻微上浮 6px） */
+@keyframes xk-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes xk-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes xk-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* 新提交：浅蓝底 1.6s 回到白色（定稿里唯一允许的"背景闪一下"） */
+@keyframes xk-flash-new {
+  0%,
+  45% {
+    background-color: #e8f0fe;
+  }
+  100% {
+    background-color: #ffffff;
+  }
+}
+/* 组头高亮 800ms（手动拖拽重排后提示"这组刚变过"） */
+@keyframes xk-group-flash {
+  0% {
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0);
+  }
+}
+
+/* 抽屉：从右侧滑入 240ms、遮罩淡入；关闭退场 180ms（定稿 T03）
+   位移只给 24px 而不是整块滑过屏幕 —— 面板本来就贴着右边缘，
+   一点位移就够表达"从边上推出来"，滑太远反而慢。 */
+@keyframes xk-drawer-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes xk-drawer-out {
+  from {
+    transform: none;
+    opacity: 1;
+  }
+  to {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@keyframes xk-mask-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes xk-mask-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.anim-drawer-in {
+  animation: xk-drawer-in var(--motion-overlay) var(--ease-enter) both;
+}
+.anim-drawer-out {
+  animation: xk-drawer-out var(--motion-view) var(--ease-standard) both;
+}
+.anim-mask-in {
+  animation: xk-mask-in var(--motion-overlay) linear both;
+}
+.anim-mask-out {
+  animation: xk-mask-out var(--motion-view) linear both;
+}
+
+/* 判定图标（对勾/叉号）：从 60% 放大到 100%，比按钮落定晚 60ms 出现 ——
+   先看到"这题变色了"，再看清"对还是错"，两拍不打架。 */
+@keyframes xk-tick-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.anim-tick-in {
+  animation: xk-tick-in 200ms var(--ease-enter) 60ms both;
+}
+
+.anim-view-in {
+  animation: xk-rise-in var(--motion-view) var(--ease-standard) both;
+}
+.anim-fade-in {
+  animation: xk-fade-in var(--motion-overlay) var(--ease-standard) both;
+}
+.anim-overlay-in {
+  animation: xk-rise-in var(--motion-overlay) var(--ease-enter) both;
+}
+.anim-pop-in {
+  animation: xk-pop-in var(--motion-overlay) var(--ease-enter) both;
+}
+.anim-new-submit {
+  animation: xk-flash-new 1.6s var(--ease-standard) both;
+}
+.anim-group-flash {
+  animation: xk-group-flash 800ms var(--ease-standard) both;
+}
+
+/* ------------------------------------------------------------------
+   彩蛋庆祝层 · 方案 A 动效（2026-11-12 视觉迭代）
+
+   七段时序由 CelebrationOverlay 里的 animation-delay 串起来：
+     卡片弹入 → 圆环描边 → 对勾落定 → 标题上浮 → 金句淡入
+     → 分数浮现/数字滚动 → 光点飘落 + 光晕呼吸 → 收起。
+   全部走 transform / opacity / stroke-dashoffset，不触发重排；
+   下方 prefers-reduced-motion 的通配符会把它们统一压成静态终帧。
+   ------------------------------------------------------------------ */
+@keyframes xk-egg-pop {
+  from { opacity: 0; transform: translate(-50%, -46%) scale(.88); }
+  to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@keyframes xk-egg-ring {
+  from { stroke-dashoffset: 270; }
+  to   { stroke-dashoffset: 0; }
+}
+@keyframes xk-egg-tick {
+  from { opacity: 0; transform: scale(.55); }
+  to   { opacity: 1; transform: scale(1); }
+}
+@keyframes xk-egg-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes xk-egg-fall {
+  0%   { transform: translateY(-10px); opacity: 0; }
+  15%  { opacity: .9; }
+  100% { transform: translateY(320px); opacity: 0; }
+}
+@keyframes xk-egg-breathe {
+  from { box-shadow: 0 0 20px rgba(159, 240, 207, .35); }
+  to   { box-shadow: 0 0 44px rgba(159, 240, 207, .72); }
+}
+@keyframes xk-egg-out {
+  from { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  to   { opacity: 0; transform: translate(-50%, -58%) scale(.96); }
+}
+@keyframes xk-egg-mask-out {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+
+.anim-egg-pop { animation: xk-egg-pop 620ms var(--ease-enter) both; }
+.anim-egg-ring { animation: xk-egg-ring 600ms var(--ease-standard) 120ms both; }
+.anim-egg-tick {
+  animation: xk-egg-tick 240ms var(--ease-enter) 660ms both;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.anim-egg-rise { animation: xk-egg-rise 480ms var(--ease-enter) both; }
+.anim-egg-fall { animation: xk-egg-fall 2.4s linear infinite; }
+.anim-egg-breathe { animation: xk-egg-breathe 2.2s ease-in-out infinite alternate; }
+.anim-egg-out { animation: xk-egg-out 240ms var(--ease-standard) both; }
+.anim-egg-mask-out { animation: xk-egg-mask-out 240ms var(--ease-standard) both; }
+
+/* 全局兜底：默认过渡就是"即时反馈 120ms"。
+   组件里想慢一档就显式加 .dur-view / .dur-overlay / .dur-data。 */
+button,
+a,
+input,
+select,
+textarea,
+summary {
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--ease-standard);
+}
+
+/* 用户把系统动画关掉：全部压成瞬时，但功能不受影响（进度条、抽屉都直接到位） */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+
+/* 设计稿里的"设备画板" */
+.board {
+  box-shadow:
+    0 1px 2px rgba(27, 34, 51, 0.06),
+    0 18px 48px rgba(27, 34, 51, 0.14);
+}
+
+/* 细滚动条，不抢视觉 */
+.thin-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: #cfd6e4;
+  border-radius: 999px;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ==========================================================================
+   鼠标指向反馈（4.1.6 定方向 / 4.3.1 改质感）
+   --------------------------------------------------------------------------
+   两端所有"能点的东西"统一一圈**同色淡光晕**，只是告诉老师"鼠标在这上面"，
+   不做位移、不做缩放、不改文字颜色 —— 机房大屏上扫过去要安静。
+
+   ★ 4.3.1 修订：4.1.6 用的是「3px 实色 outline」和「0 0 0 3px 实色
+     box-shadow」——那是一圈**硬边描边**，颜色边界一刀切，在圆角矩形上
+     尤其生硬，看起来像"被框住"而不是"晕开"。现在改成两层**带模糊**的
+     box-shadow：阴影形状严格跟随控件自己的 border-radius（圆角矩形 →
+     圆角矩形光晕），从边缘向外渐渐淡出；alpha 也整体调低一档。
+
+   为什么直接写 box-shadow 而不用伪元素：
+     · 阴影形状由控件自己的 border-box + border-radius 决定，天然是圆角矩形；
+     · 卡片普遍 `overflow-hidden`，伪元素会被自身裁掉，元素自己的阴影不会；
+     · 不给所有按钮强行 `position: relative`（会盖掉绝对定位按钮的布局）；
+     · 只加一层很浅的常驻阴影补回层级，其余全是雾化的同色光，120ms 淡入淡出。
+   颜色由控件用 `--glow` 指定，没指定就用极淡的品牌色（中性可点元素）。
+   ========================================================================== */
+:root {
+  --glow-brand: rgba(59, 130, 246, 0.16);
+  --glow-ok: rgba(16, 185, 129, 0.16);
+  --glow-warn: rgba(245, 158, 11, 0.16);
+  --glow-danger: rgba(239, 68, 68, 0.15);
+  --glow-neutral: rgba(59, 130, 246, 0.11);
+}
+
+/* 包着卡片的透明 button：形状跟卡片同圆角，且把光晕交给卡片自己画，
+   免得"方形按钮光晕 + 圆角卡片光晕"叠成两圈硬边。 */
+.glow-off:hover { box-shadow: none; }
+
+/* 语义色卡片/控件想换光晕颜色时挂一个类名即可（完成态绿、求助红…） */
+.glow-brand { --glow: var(--glow-brand); }
+.glow-ok { --glow: var(--glow-ok); }
+.glow-warn { --glow: var(--glow-warn); }
+.glow-danger { --glow: var(--glow-danger); }
+
+/* 常驻一圈透明 outline 只留给键盘焦点，hover 不再用它。
+   过渡里把颜色也一起列上：否则按钮原本的 hover 换色会被这条覆盖掉。 */
+:where(button, a, summary, [role="button"], [data-clickable]) {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
+    opacity var(--motion-fast) var(--ease-standard);
+}
+
+/* 键盘 Tab 到（focus-visible）要看得清 —— 比 hover 的光晕实一点。
+   ★ 5.0.3 修：原来只写了 outline-color / offset，但浏览器与 Tailwind preflight
+   把 outline-style 置成 none，等于**根本没画出来**。这里补齐 2px 实线，
+   并把输入类控件（原来只有 ring、按钮类完全没有）一起纳入。 */
+:where(button, a, summary, [role="button"], [data-clickable], input, select, textarea):focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   字号阶梯（5.0.3 收敛：24 档 → 7 档）
+
+     11px  辅助  卡片脚注 / 图例 / 时间
+     12px  正文小 表格、列表副行、徽标
+     13px  正文  页面正文、题面、按钮标签
+     15px  小标题 卡片标题、区块标题
+     20px  区块大标题 / 诊断带数字
+     28px  展示数字 KPI
+     40px  最大数字（概览 KPI，仅一处）
+
+   为什么收敛：改之前代码里有 9.5 / 10 / 10.5 / 11 / 11.5 / 12 / 12.5 / 13 /
+   13.5 / 14 十个相邻档，其中 9.5~13.5 这 5 个 0.5px 微差档共 76 处 ——
+   肉眼分不出来，却让"谁是标题、谁是正文"失去秩序。
+   新写页面请只用上面 7 个值；不要再出现 `text-[12.5px]` 这种。
+   2 展示档（28/40）+ 7 档 = 8 档总量，故本文档标题写"8 档"。
+
+   圆角同理：4（小标记）/ 8（控件）/ 12（卡片）/ full（胶囊）。
+   ========================================================================== */
+
+/* 圆角矩形柔光：两层不同扩散半径，叠出"近处浓、远处淡"的晕染。
+   第一层是很浅的层级阴影，用来补回控件原本的 shadow-sm。 */
+@media (hover: hover) {
+  :where(button, a, summary, [role="button"], [data-clickable]):not(:disabled):not(
+      [aria-disabled="true"]
+    ):hover {
+    box-shadow:
+      0 1px 2px rgba(27, 34, 51, 0.05),
+      0 0 8px 2px var(--glow, var(--glow-neutral)),
+      0 0 18px 5px var(--glow, var(--glow-neutral));
+  }
+}
+
+/* 可点卡片：抬 1px + 边框轻提亮 + 同色圆角柔光。
+   卡片自己的 transition 已经含 transform/box-shadow/border-color，这里只给终态。 */
+@media (hover: hover) {
+  .lift-hover:hover {
+    transform: translateY(-1px);
+    border-color: rgba(59, 130, 246, 0.28);
+    box-shadow:
+      0 6px 16px rgba(27, 34, 51, 0.07),
+      0 0 8px 2px var(--glow, var(--glow-neutral)),
+      0 0 18px 5px var(--glow, var(--glow-neutral));
+  }
+}
+
+/* 拖动中的卡片不跟 hover 抢：外层会摘掉 .lift-hover */
+
+/* ==========================================================================
+   字号阶梯（5.1.0 · 前端精修）
+
+   5.0.3 把字号从 24 种收到 7 种，但页面里仍然混着 10 / 10.5 / 11 / 11.5 /
+   12 / 12.5 / 13 / 13.5 / 15 / 20 —— 相邻两级差 0.5px，等于没有层级。
+
+   定死 5 档，新代码只准用这 5 个类（旧代码按批次迁移）：
+
+     .t-hero   26  页面唯一主数字（未达标人数 / 完成率）
+     .t-page   16  页面级标题（"本堂逐题进度"）
+     .t-block  13  区块标题、学生姓名、按钮
+     .t-body   12  正文、表格、说明性文字
+     .t-note   11  单位、时间戳、口径注释
+
+   数字一律配 .tnum（已有的等宽数字类），刷新时不左右跳。
+   ========================================================================== */
+.t-hero {
+  font-size: 26px;
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.t-page {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+.t-block {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.t-body {
+  font-size: 12px;
+  line-height: 1.6;
+}
+.t-note {
+  font-size: 11px;
+  line-height: 1.5;
+}

@@ -1,0 +1,80 @@
+# 信考讲练 5.1.4（当前版本）
+
+面向中学信息技术**操作题**的练习 + 自动判分 + 课堂讲评软件。
+机房环境：Windows + Microsoft Office 2010（32 位），不用 WPS。
+
+**当前事实手册：[`docs/开发手册.md`](docs/开发手册.md)** ——
+架构决策、数据库与学情口径、构建发布（含踩坑）、开发规范、设计系统、
+协议、验证与风险全在里面；只写 5.0.0 起有效的内容。
+4.x 阶段计划、3.x 文案冻结表、逐句变更记账见 `docs/开发手册-5.0之前归档.md`。
+新设备环境搭建见手册「5.1 环境自检与工具链」，日常自检跑 `tools/check-env.ps1`。
+
+> 启动时会有一段约 **5.6 秒**过场动画：圆环一笔描出 → 对勾落笔 → 牌匾上下两条线长出 →
+> 产品名浮起 → **邮箱 `liyang_lssz@outlook.com`（28px 大字，字距展开 + 下划线扫过）** → 静止 1.85 秒 → 淡出。
+> 全程无闪烁/呼吸特效。预览：`docs/启动动画-预览.html`（含「立即重播」按钮）。
+
+## 30 秒上手
+
+新设备先跑一次环境自检，缺什么它会直接列出来：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\check-env.ps1
+```
+
+```powershell
+# 前端
+cd desktop && npm install && npm run dev      # http://127.0.0.1:5173
+
+# 内核（浏览器直连调试；用项目专用虚拟环境，不用系统 Python）
+.venv\Scripts\pip install -r requirements.txt -r core\requirements.txt
+.venv\Scripts\python -m core.main --dev --port 8787
+
+# 出安装包（必须在普通 PowerShell，不要在沙箱里）
+cd desktop
+powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
+powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
+# 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\5.1.4" -Python "D:\dev\Python314\python.exe"
+```
+
+产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_5.1.4_x64-setup.exe`。
+**改过 `core/` 或 `src/` 下任何 .py，打壳之前必须先重打 sidecar**，否则装出来是旧内核。
+
+## 新设备开发环境（2026-11-11 补齐）
+
+| 组件 | 本机位置 | 备注 |
+| --- | --- | --- |
+| Python | `D:\dev\Python314\python.exe` | 3.14.8；项目专用 `.venv\` 由它创建 |
+| Rust | `%USERPROFILE%\.cargo\bin\cargo.exe` | stable-msvc；crates 走 rsproxy 镜像 |
+| Node / npm | `%USERPROFILE%\.workbuddy\binaries\node\versions\22.22.2-6` | WorkBuddy 自带，已加入用户级 PATH |
+| VS Build Tools | `D:\VSBuildTools` | 「使用 C++ 的桌面开发」+ Windows 11 SDK |
+| WebView2 / Edge | 系统自带 | 运行时 149 + Edge 157，设计稿截图也用它 |
+| Git | WorkBuddy PortableGit 2.55 | `git` 可用 |
+
+用户级 PATH 已加入 Node、cargo、Python。`build-shell.ps1` 会自动探测 VS / cargo / npm，
+个别机器找不到时设 `VS_BUILDTOOLS`、`CARGO_HOME` 环境变量即可。
+
+## 目录
+
+| 目录 | 内容 |
+| --- | --- |
+| `core/` | 4.0 内核（FastAPI + WebSocket，打包成 sidecar） |
+| `src/` | 业务内核：判分算子 / 题库 / 成绩 / 上报 / 虚拟盘 |
+| `desktop/` | Tauri 2 壳 + React 19 前端 + 构建脚本 |
+| `tools/` | 题库打包与转储、判分对比、接口验证、环境自检脚本 |
+| `data/` | 图标 / 题库转储 / 默认题库 zip |
+| `题库/` | 题库源（`question.mdb` + 素材）；**打包脚本按相对路径引用，不能移动** |
+| `发布/` | 各版本交付物（安装包 + `SHA256SUMS.txt`），4.0.1 ~ 5.1.4 统一在此 |
+| `课堂记录/` | 开发态课堂归档；代码按 `parents[2] / "课堂记录"` 定位，**不能移动** |
+| `docs/` | 开发手册 + 设计稿截图 + 启动动画预览 |
+| `.venv/` | 项目专用虚拟环境（不入库） |
+
+工作区外层另有 `设计稿/`（HTML + PNG 评审稿）、`宣传图/`、`logs/`（历史构建日志）。
+
+## 开源协议
+
+[MIT License](LICENSE) — 自由使用、修改与分发，保留原始版权声明即可。
+
+## 贡献
+
+欢迎提交 Issue 与 PR。大型改动请先阅读 [`docs/开发手册.md`](docs/开发手册.md) 中的架构决策与开发规范。

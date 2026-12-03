@@ -1,0 +1,81 @@
+# ---------------------------------------------------------------------------
+# 信考讲练（学生端 / 教师端）仓库忽略规则
+#
+# 原则：只把"人写的、改了就没了"的东西进版本控制。
+# 凡是能由脚本重新生成的（onedir / 安装包 / 默认题库 zip / pyc）一律不进。
+# ---------------------------------------------------------------------------
+
+# Python 字节码
+__pycache__/
+*.py[cod]
+*.pyo
+
+# 构建产物：Python 打包中间物（onedir / spec）。
+# 3.x 的 NSIS 安装器（build.py / tools/installer）已随旧代码删除，
+# 4.0 的安装包由 desktop/build-shell.ps1 -Bundle 产出，落在 src-tauri/target/ 下。
+dist/
+build/
+build_teacher/
+*.spec
+
+# 构建期派生的默认题库压缩包（由 tools/make_bank_zip.py 从 题库/ 生成）
+data/default_bank.zip
+# 5.2.0 内容补丁生成物（题库/规则/素材，体积大且随题库更新，不入库）
+data/content/
+data/xkpack/
+data/ops_audit/
+
+# 打包工具链：第三方运行时与内嵌依赖，体积大且与源码无关
+tools/pylibs/
+tools/pyi/
+tools/pyi32/
+tools/py32/
+tools/nsis/
+
+# 安装目录下的题库运行副本（运行时解压产生，非源码）
+题库/
+data/assets/_gen/
+
+# qfluentwidgets 运行时配置（qconfig 自动写入：主题色/字体/主题模式）
+config/
+
+# 构建脚本的日志（build-shell.ps1 重定向产生，不是源码）
+desktop/_b_*.log
+desktop/_bundle.log
+
+# 编辑器 / 系统噪声
+.slidep/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# WorkBuddy 工作区数据（非本项目源码，不进仓库）
+.workbuddy/
+*.genie
+
+# ---------------------------------------------------------------------------
+# 4.0 前端（desktop/）：依赖与构建产物不入库，源码与设计稿文档入库
+# ---------------------------------------------------------------------------
+desktop/node_modules/
+desktop/dist/
+desktop/.vite/
+desktop/*.tsbuildinfo
+
+# Rust 编译产物（Tauri 壳）：一个 target 目录几个 GB，绝不入库
+desktop/src-tauri/target/
+# Tauri 生成的能力 schema（构建期自动产出）
+desktop/src-tauri/gen/
+
+# 内核 sidecar 二进制（由 core/core.spec 打包生成，20+MB，不入库）
+desktop/src-tauri/binaries/*.exe
+!desktop/src-tauri/binaries/.gitkeep
+
+# 发布归档（2026-11-11 整理）：历史版本安装包累计 1 GB+，不再新增入库。
+# 已随发版提交过的文件仍正常跟踪与显示修改；新版本若确需入库用 git add -f 发布/<版本>/。
+/发布/
+/logs/
+/tools/regress_hyperlink.py
+
+# 项目专用虚拟环境（新设备环境补齐后生成）
+.venv/

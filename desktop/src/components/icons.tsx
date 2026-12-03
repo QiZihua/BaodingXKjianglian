@@ -1,0 +1,224 @@
+import type { ReactNode } from "react";
+
+/* 教师端用的小图标（内联 SVG，不用 emoji）。
+ *
+ * ★ 为什么不用 emoji：🔔 在没装彩色 emoji 字体的机器上会变成"豆腐块"，
+ *   而求助铃铛是老师扫一眼就要看到的东西 —— 不能依赖系统字体。
+ *   （3.x 用的是 Qt 的 emoji 渲染，Windows 上基本都有；WebView 不一定。）
+ */
+
+/** 铃铛（学生在求指教） */
+export function BellIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className={className ?? "h-3.5 w-3.5"}
+      fill="currentColor"
+      aria-hidden
+    >
+      <path d="M8 1.5a4.2 4.2 0 0 0-4.2 4.2v2.6L2.6 11.2a.6.6 0 0 0 .5.95h9.8a.6.6 0 0 0 .5-.95L12.2 8.3V5.7A4.2 4.2 0 0 0 8 1.5Zm0 13.1a1.9 1.9 0 0 0 1.8-1.35H6.2A1.9 1.9 0 0 0 8 14.6Z" />
+    </svg>
+  );
+}
+
+/** 时钟（老师已点名，等他回应） */
+export function ClockIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className={className ?? "h-3.5 w-3.5"}
+      fill="currentColor"
+      aria-hidden
+    >
+      <path d="M8 1.4a6.6 6.6 0 1 0 0 13.2A6.6 6.6 0 0 0 8 1.4Zm.75 3.5v3.3l2.4 1.45-.75 1.25-3.15-1.9V4.9h1.5Z" />
+    </svg>
+  );
+}
+
+/** 向下箭头（展开/收起） */
+export function ChevronIcon({
+  open,
+  className,
+}: {
+  open: boolean;
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 12 12"
+      className={className ?? "h-3 w-3"}
+      fill="currentColor"
+      aria-hidden
+      style={{ transform: open ? "rotate(180deg)" : undefined }}
+    >
+      <path d="M6 8.4 1.8 4.2l1.05-1.05L6 6.3l3.15-3.15 1.05 1.05L6 8.4Z" />
+    </svg>
+  );
+}
+
+/** 对勾（选择题判对）。用描边而不是填充：跟题面里的正文粗细更搭 */
+export function CheckIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className={className ?? "h-4 w-4"}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M3.4 8.6l3.1 3.1 6.1-6.6" />
+    </svg>
+  );
+}
+
+/** 叉号（选择题判错）。★ 判分反馈不只靠颜色：色弱/投屏偏色的教室里，
+ *   形状是更可靠的信号，所以图标必须真的画出来。 */
+export function CrossIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className={className ?? "h-4 w-4"}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      aria-hidden
+    >
+      <path d="M4.3 4.3l7.4 7.4M11.7 4.3l-7.4 7.4" />
+    </svg>
+  );
+}
+
+
+/* ==========================================================================
+   侧栏导航图标（5.0.3）
+   ★ 为什么换掉文字符号：原来用的是 ▤ ▦ ▥ ▲ ✕ ◳ ◷ ▶ ⚙ —— 这些字形来自系统
+     字体，粗细、字面大小、基线都不受控；10~12px 下糊成一团，换个字体回退就
+     变形。SVG 是矢量，跟字号无关，暗色底上直接用 currentColor 跟着变白。
+   统一规格：16×16 viewBox、描边 1.5、圆头圆角、currentColor。
+   ========================================================================== */
+
+export type NavIconName =
+  | "overview" | "students" | "roster" | "group" | "rank" | "wrong"
+  | "learn" | "progress" | "teach" | "settings";
+
+const NAV_PATHS: Record<NavIconName, ReactNode> = {
+  overview: (
+    <>
+      <rect x="2.5" y="2.5" width="4.6" height="4.6" rx="1.2" />
+      <rect x="8.9" y="2.5" width="4.6" height="4.6" rx="1.2" />
+      <rect x="2.5" y="8.9" width="4.6" height="4.6" rx="1.2" />
+      <rect x="8.9" y="8.9" width="4.6" height="4.6" rx="1.2" />
+    </>
+  ),
+  students: (
+    <>
+      <circle cx="5.6" cy="5.2" r="2.1" />
+      <circle cx="11.6" cy="5.6" r="1.7" />
+      <path d="M1.9 13c0-2.2 1.7-3.5 3.7-3.5S9.3 10.8 9.3 13" />
+      <path d="M9.6 13c0-1.7 1.2-2.8 2.6-2.8 1.3 0 2.3.8 2.5 2.1" />
+    </>
+  ),
+  roster: (
+    <>
+      <rect x="3" y="2.2" width="10" height="11.6" rx="1.6" />
+      <path d="M5.6 5.4h3.2M5.6 8h4.8M5.6 10.6h2.4" />
+    </>
+  ),
+  group: (
+    <>
+      <rect x="2" y="2.8" width="12" height="3.4" rx="1.2" />
+      <rect x="2" y="8.2" width="5.4" height="5" rx="1.2" />
+      <rect x="8.6" y="8.2" width="5.4" height="5" rx="1.2" />
+    </>
+  ),
+  rank: (
+    <>
+      <path d="M3.2 13V7.2" />
+      <path d="M8 13V3.6" />
+      <path d="M12.8 13V9.4" />
+    </>
+  ),
+  wrong: (
+    <>
+      <rect x="3" y="2.2" width="10" height="11.6" rx="1.6" />
+      <path d="M6 6.2l4 4M10 6.2l-4 4" />
+    </>
+  ),
+  learn: (
+    <>
+      <path d="M2 11.4l3.6-4.2 3 2.7L13.6 4.8" />
+      <path d="M10.4 4.8h3.2v3.2" />
+    </>
+  ),
+  progress: (
+    <>
+      <circle cx="8" cy="8" r="5.6" />
+      <path d="M8 4.6V8l2.5 1.7" />
+    </>
+  ),
+  teach: (
+    <>
+      <path d="M6.2 4.2l6.2 3.8-6.2 3.8z" strokeLinejoin="round" />
+    </>
+  ),
+  settings: (
+    <>
+      <circle cx="8" cy="8" r="2.2" />
+      <path d="M8 1.9v1.9M8 12.2v1.9M1.9 8h1.9M12.2 8h1.9M3.7 3.7l1.35 1.35M10.95 10.95l1.35 1.35M12.3 3.7l-1.35 1.35M5.05 10.95L3.7 12.3" />
+    </>
+  ),
+};
+
+/** 侧栏图标：name 与 PageKey 同名，改名时编译期就会报错 */
+export function NavIcon({
+  name,
+  className,
+}: {
+  name: NavIconName;
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className={className ?? "h-4 w-4"}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      aria-hidden
+    >
+      {NAV_PATHS[name]}
+    </svg>
+  );
+}
+
+/** 侧栏收起/展开（朝左 = 可收起，朝右 = 可展开） */
+export function SidebarToggleIcon({
+  collapsed,
+  className,
+}: {
+  collapsed: boolean;
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className={className ?? "h-4 w-4"}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      style={{ transform: collapsed ? "rotate(180deg)" : undefined }}
+    >
+      <rect x="2" y="3" width="12" height="10" rx="1.6" />
+      <path d="M6.4 3v10" />
+      <path d="M11 6.2L9 8l2 1.8" />
+    </svg>
+  );
+}

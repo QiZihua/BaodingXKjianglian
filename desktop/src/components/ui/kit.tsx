@@ -1,0 +1,487 @@
+import type { ReactNode } from "react";
+import { cn } from "@/lib/cn";
+import { Tooltip } from "@/components/ui/feedback";
+
+/* ------------------------------------------------------------------
+   设计稿用的极简组件层（对齐 shadcn/ui 的 API，后续可原样替换成官方实现）
+   · 全部用语义 token，不写死颜色
+   · 高度/圆角按 04-设计系统映射.md：控件 36px 高、10px 圆角、卡片 14px
+   ------------------------------------------------------------------ */
+
+type ButtonProps = {
+  children: ReactNode;
+  variant?: "primary" | "secondary" | "ghost" | "danger" | "outline" | "warn" | "ok";
+  size?: "sm" | "md" | "lg";
+  disabled?: boolean;
+  className?: string;
+  /** 禁用时**必须**用它说明原因（矩阵里的"禁用 + tooltip"规范） */
+  title?: string;
+  onClick?: () => void;
+};
+
+export function Button({
+  children,
+  variant = "secondary",
+  size = "md",
+  disabled,
+  className,
+  title,
+  onClick,
+}: ButtonProps) {
+  const base =
+    // whitespace-nowrap：按钮文字绝不能折行。1024 宽的窗口里，右侧一旦多出一行
+    // 长提示（比如"已用系统默认程序打开：C:\..."），flex 会把按钮压窄，
+    // 「打开本题」变成「打开 / 本题」——截图里就是这么坏的。
+    "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] font-medium "
+    + "transition-[background-color,border-color,color,box-shadow,transform] duration-[120ms] "
+    + "ease-[cubic-bezier(.2,0,0,1)] select-none "
+    // ★ 5.1.0 键盘可达：以前只有鼠标 hover，Tab 走查时看不出焦点在哪
+    + "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-1";
+  const sizes = {
+    /* ★ 5.0.3 三档高度收敛：28 / 32 / 36。
+       以前 sm=32、md=36，跟实际用法是错位的 —— 工具条里塞着 36 的按钮，
+       卡片里又混着手写的 h-6/h-7，同一行经常参差。 */
+    sm: "h-7 px-2.5 text-[12px]",
+    md: "h-8 px-3 text-[13px]",
+    lg: "h-9 px-4 text-[13px]",
+  } as const;
+  const variants = {
+    /* [--glow:…] = 鼠标指向时的"同色光晕"（tokens.css 里统一消费）。
+       主色按钮亮蓝、危险红、警告橙、成功绿；次级/幽灵按钮走极淡的中性蓝，
+       保证"能看出来指向了"，但不会跟主按钮抢注意力。 */
+    primary:
+      "bg-brand text-white hover:bg-brand-dark hover:shadow-[0_2px_10px_rgba(37,99,235,.28)] "
+      + "hover:-translate-y-[0.5px] active:translate-y-0 shadow-sm [--glow:var(--glow-brand)]",
+    secondary: "bg-card text-ink border border-line hover:bg-card-alt [--glow:var(--glow-neutral)]",
+    outline: "bg-transparent text-ink border border-line-strong hover:bg-card [--glow:var(--glow-neutral)]",
+    ghost: "bg-transparent text-ink-sub hover:bg-card-alt [--glow:var(--glow-neutral)]",
+    danger: "bg-danger-soft text-danger border border-danger/20 hover:bg-danger/10 [--glow:var(--glow-danger)]",
+    // 语义色按钮：3.x 的「求指教」是橙底、「已求助」是绿底，两个都要一眼分清
+    warn: "bg-warn-soft text-warn border border-warn/25 hover:bg-warn/10 [--glow:var(--glow-warn)]",
+    ok: "bg-ok-soft text-ok border border-ok/25 hover:bg-ok/10 [--glow:var(--glow-ok)]",
+  } as const;
+  return (
+    <button
+      /* ★ 显式 type：默认 type="submit"，按钮一旦被放进 <form> 就会提交表单、
+         整页导航到自身 —— 在壳里表现为"主界面重启"。所有按钮都只该触发 onClick。 */
+      type="button"
+      disabled={disabled}
+      title={title}
+      onClick={onClick}
+      className={cn(
+        base,
+        sizes[size],
+        variants[variant],
+        disabled && "opacity-50 cursor-not-allowed",
+        className,
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function Card({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "rounded-[12px] border border-line bg-card",
+        "shadow-[0_1px_2px_rgba(27,34,51,.04),0_4px_12px_rgba(27,34,51,.05)]",
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+const badgeTone = {
+  brand: "bg-brand-soft text-brand-dark",
+  ok: "bg-ok-soft text-ok",
+  warn: "bg-warn-soft text-warn",
+  danger: "bg-danger-soft text-danger",
+  muted: "bg-card-alt text-ink-sub",
+} as const;
+
+export function Badge({
+  children,
+  tone = "muted",
+  className,
+  title,
+}: {
+  children: ReactNode;
+  tone?: keyof typeof badgeTone;
+  className?: string;
+  /** 徽标放不下解释性文字，长说明一律走悬停 */
+  title?: string;
+}) {
+  return (
+    /* Tooltip 在没有说明文字时不额外包元素，布局零影响 */
+    <Tooltip text={title ?? ""}>
+      <span
+        className={cn(
+          /* py-1：徽标包在按钮里时（学生端顶栏「教师机 未连接」）点击目标要 ≥28px。
+             shrink-0：徽标不能被相邻长文案挤扁。 */
+          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[12px] font-medium",
+          badgeTone[tone],
+          className,
+        )}
+      >
+        {children}
+      </span>
+    </Tooltip>
+  );
+}
+
+/**
+ * 本堂积分徽章（4.3.1 · 方案 A）——**粉红色五角星**。
+ *
+ * 每轮下发题全部满分并自动退出下发时 +1；同一数据同时出现在教师端
+ * 网格卡 / 分组卡与学生端状态栏。下课归档后由内核清零，下一堂课从 0
+ * 重新攒。compact 用于 168×120 的密集卡片（只留「★N」），完整形态
+ * 用于学生端（「★ N 轮全对」）。
+ */
+export function PointsBadge({
+  n,
+  compact = false,
+  className,
+  title,
+}: {
+  n: number;
+  compact?: boolean;
+  className?: string;
+  title?: string;
+}) {
+  if (!n || n <= 0) return null;
+  return (
+    <Tooltip text={title ?? `本堂积分：${n} 轮下发题全部满分`}>
+      <span
+        className={cn(
+        "inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-[#FBCFE8] bg-[#FDF2F8] font-semibold text-[#DB2777]",
+        compact ? "px-1 py-[1px] text-[11px]" : "px-2 py-0.5 text-[12px]",
+        className,
+      )}
+    >
+      <span aria-hidden className="text-[1.1em] leading-none text-[#EC4899]">
+        ★
+      </span>
+        <span className="tnum">{n}</span>
+        {!compact ? <span className="font-normal opacity-80">轮全对</span> : null}
+      </span>
+    </Tooltip>
+  );
+}
+
+export function Progress({
+  value,
+  tone = "brand",
+  className,
+}: {
+  value: number;
+  tone?: "brand" | "ok" | "warn";
+  className?: string;
+}) {
+  const colors = {
+    brand: "bg-brand",
+    ok: "bg-ok",
+    warn: "bg-warn",
+  } as const;
+  return (
+    <div className={cn("h-1.5 w-full rounded-full bg-line", className)}>
+      <div
+        /* 宽度变化走 320ms（定稿：数据更新档）——分数变了、色条跟着长过去，
+           比"瞬间跳到位"更容易看出"这两次判分差在哪"。
+           transition 写成内联：Tailwind 的任意值里带逗号的属性列表在 v4 下不保险。 */
+        className={cn("h-full rounded-full", colors[tone])}
+        style={{
+          width: `${Math.max(0, Math.min(100, value))}%`,
+          transition:
+            "width 320ms cubic-bezier(0.2, 0, 0, 1), background-color 320ms cubic-bezier(0.2, 0, 0, 1)",
+        }}
+      />
+    </div>
+  );
+}
+
+export function Switch({ on = false }: { on?: boolean }) {
+  return (
+    <span
+      className={cn(
+        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
+        on ? "bg-brand" : "bg-line-strong",
+      )}
+    >
+      <span
+        className={cn(
+          "absolute h-4 w-4 rounded-full bg-white shadow transition-all",
+          on ? "left-[18px]" : "left-0.5",
+        )}
+      />
+    </span>
+  );
+}
+
+export function Field({
+  label,
+  children,
+  hint,
+}: {
+  label: string;
+  children: ReactNode;
+  hint?: string;
+}) {
+  return (
+    <label className="flex items-center gap-3">
+      <span className="w-[92px] shrink-0 text-[13px] text-ink-sub">{label}</span>
+      <span className="flex-1">{children}</span>
+      {hint ? <span className="text-[12px] text-ink-faint">{hint}</span> : null}
+    </label>
+  );
+}
+
+export function Input({
+  value,
+  placeholder,
+  className,
+}: {
+  value?: string;
+  placeholder?: string;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        "flex h-9 items-center rounded-[8px] border border-line bg-card px-3 text-sm text-ink",
+        className,
+      )}
+    >
+      {value ?? <span className="text-ink-faint">{placeholder}</span>}
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------
+   真正能输入的控件（教师端要用）
+   设计稿里的 Input 只是"画出来看"，教师端要真的能打字/选择。
+   ------------------------------------------------------------------ */
+
+/** 受控输入框 */
+export function TextInput({
+  value,
+  onChange,
+  placeholder,
+  className,
+  disabled,
+  type = "text",
+  autoFocus,
+  onKeyDown,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  className?: string;
+  disabled?: boolean;
+  type?: "text" | "number" | "password";
+  autoFocus?: boolean;
+  onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+}) {
+  return (
+    <input
+      type={type}
+      value={value}
+      disabled={disabled}
+      autoFocus={autoFocus}
+      placeholder={placeholder}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={onKeyDown}
+      className={cn(
+        /* ★ 5.1.1：基类原来写死 w-full，调用方再传 w-[132px] 时两个类同时存在，
+           cn 只是字符串拼接（没有 tailwind-merge），谁生效全看 CSS 产出顺序 ——
+           错题页的搜索框就是这样被撑满一整行的。现在由这里判定：
+           调用方只要给了任意 w-*，就尊重它的宽度。 */
+        "h-8 shrink-0 rounded-[8px] border border-line bg-card px-3 text-[13px] text-ink",
+        !/(^|\s)w-/.test(className || "") && "w-full",
+        "placeholder:text-ink-faint outline-none focus:border-brand focus:ring-2 focus:ring-brand/15",
+        disabled && "opacity-50 cursor-not-allowed",
+        className,
+      )}
+    />
+  );
+}
+
+/** 受控下拉（原生 select，样式统一） */
+export function Select({
+  value,
+  onChange,
+  options,
+  className,
+  disabled,
+  placeholder,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  options: { value: string; label: string }[];
+  className?: string;
+  disabled?: boolean;
+  /** 有值时不再显示这个提示 */
+  placeholder?: string;
+}) {
+  return (
+    /* shrink-0：外层 span 是 flex 子项，缺了它会被工具栏压到只剩一个字
+       （错题页「排序：错的人数」曾显示成「排」）。所有 Select 统一兜住。 */
+    <span className={cn("relative inline-flex shrink-0", className)}>
+      <select
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        className={cn(
+          "h-8 w-full appearance-none rounded-[8px] border border-line bg-card pl-3 pr-8 text-[13px] text-ink",
+          "outline-none focus:border-brand focus:ring-2 focus:ring-brand/15",
+          disabled && "opacity-50 cursor-not-allowed",
+        )}
+      >
+        {placeholder ? (
+          <option value="" disabled>
+            {placeholder}
+          </option>
+        ) : null}
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-ink-faint">
+        ▼
+      </span>
+    </span>
+  );
+}
+
+/** 分页签（教师端设置页 7 个分页用） */
+export function Tabs({
+  tabs,
+  active,
+  onChange,
+  className,
+}: {
+  tabs: { key: string; label: string }[];
+  active: string;
+  onChange: (key: string) => void;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex items-center gap-1 border-b border-line", className)}>
+      {tabs.map((t) => (
+        <button
+          key={t.key}
+          onClick={() => onChange(t.key)}
+          className={cn(
+            "-mb-px border-b-2 px-3 py-2 text-[13px] transition-colors",
+            t.key === active
+              ? "border-brand font-medium text-brand-dark"
+              : "border-transparent text-ink-sub hover:text-ink",
+          )}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** 多行文本（教师发指导/回复用） */
+export function TextArea({
+  value,
+  onChange,
+  placeholder,
+  className,
+  rows = 4,
+  autoFocus,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  className?: string;
+  rows?: number;
+  autoFocus?: boolean;
+}) {
+  return (
+    <textarea
+      value={value}
+      rows={rows}
+      autoFocus={autoFocus}
+      placeholder={placeholder}
+      onChange={(e) => onChange(e.target.value)}
+      className={cn(
+        "w-full resize-none rounded-[8px] border border-line bg-card p-3 text-sm text-ink",
+        "placeholder:text-ink-faint outline-none focus:border-brand focus:ring-2 focus:ring-brand/15",
+        className,
+      )}
+    />
+  );
+}
+
+/** 可点击的开关（真正能点的） */
+export function Toggle({
+  on,
+  onChange,
+  disabled,
+  title,
+}: {
+  on: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+  title?: string;
+}) {
+  return (
+    <button
+      type="button"
+      title={title}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      className={cn(
+        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
+        on ? "bg-brand" : "bg-line-strong",
+        disabled && "opacity-50 cursor-not-allowed",
+      )}
+    >
+      <span
+        className={cn(
+          "absolute h-4 w-4 rounded-full bg-white shadow transition-all",
+          on ? "left-[18px]" : "left-0.5",
+        )}
+      />
+    </button>
+  );
+}
+
+/** 骨架屏（5.1.0）：已知布局时用它代替"正在读取…"那句文本。
+ *  轮询刷新不要用 —— 只有首屏没数据时才铺。 */
+export function Skeleton({
+  className,
+  lines = 1,
+}: {
+  className?: string;
+  /** 铺几行；每行宽度按 92% / 74% / 86% 递减，比整齐的等高线更像真内容 */
+  lines?: number;
+}) {
+  const widths = ["92%", "74%", "86%", "64%"];
+  return (
+    <div className={cn("space-y-2", className)} aria-hidden>
+      {Array.from({ length: Math.max(1, lines) }, (_, i) => (
+        <div
+          key={i}
+          className="h-[11px] animate-pulse rounded-[6px] bg-line/70"
+          style={{ width: widths[i % widths.length] }}
+        />
+      ))}
+    </div>
+  );
+}

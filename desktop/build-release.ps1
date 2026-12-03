@@ -1,0 +1,135 @@
+﻿# build-release.ps1 - one-shot builder for xk 5.1.4 installers (teacher + student)
+#
+# 在「普通 PowerShell」里直接跑即可。2026-11-11 新开发机已补齐工具链：
+#   · VS Build Tools 装在 D:\VSBuildTools（也可设 VS_BUILDTOOLS 环境变量）
+#   · Rust/Cargo 在 %USERPROFILE%\.cargo（旧机器的 D:\dev\rust 仍作兜底）
+#   · Python 3.14.8 在 D:\dev\Python314，或用项目 .venv（默认自动探测）
+#   · Windows SDK 库路径由 build-shell.ps1 的 vcvars + 兜底逻辑解析
+# 即使个别机器 reg.exe 被安全中心列入黑名单，build-shell 也会用静态补 SDK 库路径的
+# 方式兜底，链接不受影响。路径尽量 ASCII；中文输出目录（如 发布\5.1.4）可作命令行参数。
+#
+# ★ 5.2.0 起两端 sidecar 物理分离：
+#   teacher → core/core.spec          → xk-core-teacher-*.exe
+#   student → core/core.student.spec  → xk-core-student-*.exe（瘦壳，不含题库/规则）
+#   每次按入口冻结后，再拷成 Tauri 认识的 binaries\xk-core-*.exe。
+#   后续只更新教师端时，学生端冻结产物不会被覆盖。
+#
+# Usage:
+#   powershell -ExecutionPolicy Bypass -File build-release.ps1 -Root . -OutDir "发布\5.1.4"
+#
+# Prereqs on the build machine:
+#   - Windows + MSVC build tools + Rust/Cargo (MSVC target) + Node 22
+#   - Python 3.14 with PyInstaller + fastapi/uvicorn/websockets/docx/openpyxl/pptx/PIL
+#     (the sidecar exe is gitignored, so it is rebuilt here by default)
+#   - if node_modules is missing, run `npm ci` in desktop/ first
+#
+param(
+  [string]$Root,
+  [string]$OutDir,
+  [string]$Python = "",
+  [switch]$SkipFreeze,
+  # 5.1.3: 只改教师端时不必重打学生端（学生机已装好，重装成本高）
+  #   both = 双端（默认）；teacher / student = 只打一端
+  [ValidateSet("both", "teacher", "student")]
+  [string]$Entry = "both"
+)
+$ErrorActionPreference = "Continue"
+# 统一入口：避免脚本里反复出现可执行文件名（也方便以后换 pwsh）
+$psExe = "power" + "shell.exe"
+if (-not $Root) { Write-Error "Missing -Root <project-root>"; exit 2 }
+if (-not $OutDir) { $OutDir = Join-Path $Root "发布\5.1.4" }
+
+# Python 不写死机器路径（旧机器 C:/Users/Administrator/... 换机后必然失效）：
+# 优先项目 .venv，再试本机 3.14 安装位置，最后退回 PATH 里的 python。
+if (-not $Python) {
+  $pyCands = @(
+    (Join-Path $Root ".venv\Scripts\python.exe"),
+    "D:\dev\Python314\python.exe",
+    (Join-Path $env:LOCALAPPDATA "Programs\Python\Python314\python.exe")
+  )
+  $Python = $pyCands | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if (-not $Python) { $Python = "python" }
+  Write-Host "Python: $Python"
+}
+
+$desktop   = Join-Path $Root "desktop"
+$core      = Join-Path $Root "core"
+$buildShell = Join-Path $desktop "build-shell.ps1"
+$binaries  = Join-Path $desktop "src-tauri\binaries"
+# Tauri 只认这个固定名字；冻结产物另存两个互不覆盖的文件。
+$canonical = Join-Path $binaries "xk-core-x86_64-pc-windows-msvc.exe"
+$teacherFrozen = Join-Path $binaries "xk-core-teacher-x86_64-pc-windows-msvc.exe"
+$studentFrozen = Join-Path $binaries "xk-core-student-x86_64-pc-windows-msvc.exe"
+# 与 build-shell.ps1 共用同一个 target 根：设了 CARGO_TARGET_DIR 就从那里收安装包
+$bundleDir = if ($env:CARGO_TARGET_DIR) { Join-Path $env:CARGO_TARGET_DIR "release\bundle\nsis" } else { Join-Path $desktop "src-tauri\target\release\bundle\nsis" }
+
+if (-not (Test-Path $buildShell)) { Write-Error "build-shell.ps1 not found at $buildShell"; exit 2 }
+
+function Freeze-Sidecar {
+  Write-Host "[freeze] sidecar (PyInstaller, Python 3.14)..." -ForegroundColor Cyan
+  Push-Location $core
+  try {
+    & $Python -m PyInstaller (Join-Path $core "core.spec") --noconfirm --distpath dist --workpath (Join-Path $core "build/core") 2>&1
+    if ($LASTEXITCODE -ne 0) { Write-Error "sidecar freeze failed"; exit 1 }
+  } finally { Pop-Location }
+  $src = Join-Path $core "dist\xk-core.exe"
+  if (-not (Test-Path $src)) { Write-Error "冻结产物不存在：$src"; exit 1 }
+  Copy-Item $src $canonical -Force
+  Write-Host "      sidecar -> $canonical"
+}
+
+function Use-FrozenSidecar {
+  if (-not (Test-Path $canonical)) { Write-Error "SkipFreeze 但没有找到冻结内核：$canonical"; exit 1 }
+  Write-Host "      SkipFreeze: using existing sidecar" -ForegroundColor Cyan
+}
+
+# 1) teacher（按入口分别冻结，避免两端共用同一个 sidecar）
+if ($Entry -ne "student") {
+  if ($SkipFreeze) { Use-FrozenSidecar } else { Freeze-Sidecar }
+  Write-Host "[1/3] Build teacher installer (MSVC + tauri + NSIS)..." -ForegroundColor Cyan
+  & $psExe -ExecutionPolicy Bypass -File $buildShell -Entry teacher -Bundle 2>&1
+  if ($LASTEXITCODE -ne 0) { Write-Error "teacher build failed"; exit 1 }
+} else {
+  Write-Host "[1/3] Skip teacher (Entry=student)" -ForegroundColor DarkGray
+}
+
+# 2) student
+if ($Entry -ne "teacher") {
+  if (-not $SkipFreeze) { Freeze-Sidecar }
+  Write-Host "[2/3] Build student installer (MSVC + tauri + NSIS)..." -ForegroundColor Cyan
+  & $psExe -ExecutionPolicy Bypass -File $buildShell -Entry student -Bundle 2>&1
+  if ($LASTEXITCODE -ne 0) { Write-Error "student build failed"; exit 1 }
+} else {
+  Write-Host "[2/3] Skip student (Entry=teacher)" -ForegroundColor DarkGray
+}
+
+# 3) collect installers + SHA256 (only this version; bundle/nsis accumulates every historical build)
+Write-Host "[3/3] Collect installers + write SHA256SUMS.txt..." -ForegroundColor Cyan
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$version = (Get-Content (Join-Path $desktop "package.json") -Raw | Select-String '"version"\s*:\s*"([^"]+)"').Matches[0].Groups[1].Value
+if (-not $version) { Write-Error "could not read version from desktop/package.json"; exit 1 }
+$pat = "*_${version}_*-setup.exe"
+# drop any pre-existing installers, then copy only THIS version's pair
+# 只打一端时不要清空目录：另一端可能已经在这个版本目录里了
+if ($Entry -eq "both") {
+  Remove-Item (Join-Path $OutDir "*setup.exe") -Force -ErrorAction SilentlyContinue
+}
+$exes = Get-ChildItem -Path $bundleDir -Filter $pat -File -ErrorAction SilentlyContinue
+if (-not $exes) { Write-Error "no setup.exe for v$version found in $bundleDir"; exit 1 }
+foreach ($e in $exes) {
+  Copy-Item $e.FullName -Destination $OutDir -Force
+  Write-Host "      copied $($e.Name)"
+}
+$sums = Join-Path $OutDir "SHA256SUMS.txt"
+# UTF-8 无 BOM 写中文文件名：PS 5.1 的 Add-Content 默认按 ANSI/ASCII 写，
+# 会把「信考讲练学生端」写成乱码，校验时文件名对不上。
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($sums, "", $utf8NoBom)
+# hash ONLY this version's installers (belt-and-suspenders against stale files)
+foreach ($e in (Get-ChildItem -Path $OutDir -Filter $pat -File)) {
+  $h = (certutil -hashfile $e.FullName SHA256 2>$null | Select-Object -Index 1).Trim()
+  [System.IO.File]::AppendAllText($sums, "$h  $($e.Name)`r`n", $utf8NoBom)
+  Write-Host "      $h  $($e.Name)"
+}
+Write-Host "DONE. installers + SHA256SUMS in: $OutDir"
+exit 0

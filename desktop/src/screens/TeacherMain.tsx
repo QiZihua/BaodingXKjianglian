@@ -1,0 +1,1175 @@
+/* 教师端主界面（4.0）。
+ *
+ * 与 3.x 的 src/teacher/ui6.py 对应：
+ *   侧栏（C01）· 顶栏（C02/C17/C18）· 五个页面（概览/学生/排名/错题/设置）
+ *
+ * ★ 数据全部来自内核 /api/teacher/*（3.x 的 TeacherDB），前端不自己算统计口径。
+ * ★ 空态、禁用、提示文案都照 3.x 的口径来 —— 老师换版本不该看到陌生的界面。
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLiveEvents } from "@/lib/live";
+import { Badge, Button, Select, TextInput } from "@/components/ui/kit";
+import Modal from "@/components/Modal";
+import ConfirmDialog from "@/components/ConfirmDialog";
+import ErrorBoundary from "@/components/ErrorBoundary";
+import { Popconfirm, useDraft, useToast } from "@/components/ui/feedback";
+import Countdown from "@/components/Countdown";
+import { cn } from "@/lib/cn";
+import { klassLabel } from "@/lib/format";
+import { ApiError } from "@/lib/api";
+import { teacherApi, type TeacherFilter } from "@/lib/teacherApi";
+import { invoke, isShell } from "@/lib/tauri";
+import type {
+  TeacherAssign,
+  TeacherCall,
+  TeacherNet,
+  TeacherOverview,
+  TeacherStudent,
+} from "@/lib/apiTeacher";
+import OverviewPage from "@/screens/teacher/OverviewPage";
+import StudentsPage from "@/screens/teacher/StudentsPage";
+import GroupPage from "@/screens/GroupPage";
+import RankPage from "@/screens/teacher/RankPage";
+import WrongPage from "@/screens/teacher/WrongPage";
+import SettingsPage from "@/screens/teacher/SettingsPage";
+import { NavIcon, SidebarToggleIcon, type NavIconName } from "@/components/icons";
+import RosterPage from "@/screens/teacher/RosterPage";
+import LearnPage from "@/screens/teacher/LearnPage";
+import ProgressPage from "@/screens/teacher/ProgressPage";
+import StudentMain from "@/screens/StudentMain";
+import StudentDrawer from "@/components/StudentDrawer";
+import { appLabel } from "@/lib/version";
+
+export type PageKey = "overview" | "students" | "roster" | "group" | "rank" | "wrong" | "teach" | "settings" | "learn" | "progress";
+
+const NAV: { key: PageKey; label: string }[] = [
+  { key: "overview", label: "概览" },
+  { key: "students", label: "学生" },
+  /* ★ 5.0.5 学生名单：导入/维护花名册，学生端登记时对账。 */
+  { key: "roster", label: "名单" },
+  /* ★ 4.3.3 分组从「学生页的一个 tab」提升为独立页（含分组模式总开关 + 开始竞赛）。
+     学生页自身只剩 网格 / 列表。 */
+  { key: "group", label: "分组" },
+  { key: "rank", label: "排名" },
+  { key: "wrong", label: "错题" },
+  /* ★ 4.3.4 学情追踪诊断：班级×模块热力图 + 后进生分层 + 映射维护。
+     长期跨课堂追踪同一学生（身份校正层）+ 考点→能力模块归因。 */
+  { key: "learn", label: "学情" },
+  /* ★ 5.0.1 授课进度：按班记住「讲到哪」，换班不迷路。 */
+  { key: "progress", label: "进度" },
+  /* ★ 4.2.2 讲题从「侧栏独立按钮开第二个窗口」改为**主界面里的一个页**：
+     与其它页同一个窗口、同一个顶栏 —— 讲题时顶栏的「下发中 N 题」胶囊
+     天然可见可点，两个窗口状态不对一的问题从根上消失。
+     要投影到扩展屏的老师，进讲题页后点顶栏「弹出独立窗口」（teach_open）。 */
+  { key: "teach", label: "讲题" },
+  { key: "settings", label: "设置" },
+];
+
+/** 3.x 的自动刷新间隔（秒） */
+const REFRESH_GAP = 5;
+
+/* ★ 4.3.1「课堂主线」：学生端那条是「做题三步」，教师端不能照抄 ——
+   老师的一堂课是一条**周期**：上课选班 → 讲题下发 → 看进度讲评 → 下课归档。
+   只做状态指示 + 下一步提示（与学生端步骤条同构、不可点），不新增按钮，
+   免得和顶栏的「上课 / 下发中 / 下课」胶囊重复、也免得误触下课。 */
+const MAINLINE = [
+  { n: 1, t: "上课选班" },
+  { n: 2, t: "讲题 · 下发" },
+  { n: 3, t: "看进度 · 讲评" },
+  { n: 4, t: "下课归档" },
+] as const;
+
+const MAINLINE_HINT: Record<number, string> = {
+  1: "点右上角「上课」填班级与节次（用过的班级会记住），开始这一堂课",
+  2: "进「讲题」页勾题下发；顶栏随时可「结束下发」",
+  3: "学生卡看「全对 N/M」「本堂作答 x/N」与绿边完成态，排名 / 错题页讲评",
+  4: "本轮已收尾，点「下课」把三份归档存进「课堂记录」并重置",
+};
+
+/* ★ 4.3.2 上课班级簿。
+   原来「上课」弹窗只有一个下拉，选项来自成绩库里出现过的班级；可下课归档
+   会清空成绩表，于是每堂课上课前下拉必然是空的 —— 上课恰恰发生在数据产生
+   之前，这是先有鸡还是先有蛋。现在：
+     ① 班级可以直接打字输入（第一次用也能上课）；
+     ② 用过的班级存内核 flags（跨下课保留）+ 本机 localStorage（换库兜底）；
+     ③ 下次点一下候选即可，还能把输错的班级从候选里移除。 */
+const SESSION_BOOK_KEY = "xk.teacher.sessionbook.v1";
+/* ★ 4.3.3 多记一个「机号范围」：上课时填一次，下一堂课自动带出来。
+   它是「未签到机位」的分母 —— 学生端根本没开 / 没登记 / 断网的人，
+   成绩表与 seen 里都不会出现，只能靠座位表发现。 */
+type SessionBook = {
+  klasses: string[];
+  labels: string[];
+  hidden: string[];
+  seats: string[];
+};
+
+function readSessionBook(): SessionBook {
+  const empty: SessionBook = { klasses: [], labels: [], hidden: [], seats: [] };
+  try {
+    if (typeof localStorage === "undefined") return empty;
+    const v = JSON.parse(localStorage.getItem(SESSION_BOOK_KEY) || "{}");
+    const strs = (x: unknown): string[] =>
+      Array.isArray(x) ? x.filter((s): s is string => typeof s === "string" && !!s.trim()) : [];
+    return {
+      klasses: strs(v?.klasses).slice(0, 20),
+      labels: strs(v?.labels).slice(0, 12),
+      hidden: strs(v?.hidden).slice(0, 60),
+      seats: strs(v?.seats).slice(0, 6),
+    };
+  } catch {
+    return empty;
+  }
+}
+
+function writeSessionBook(b: SessionBook): SessionBook {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(SESSION_BOOK_KEY, JSON.stringify(b));
+    }
+  } catch { /* 隐私模式禁写不影响上课 */ }
+  return b;
+}
+
+/** 把一次用过的班级 / 节次顶到最前，去重、限量。 */
+function pushSessionValue(
+  b: SessionBook, key: "klasses" | "labels" | "seats", value: string, max: number,
+): SessionBook {
+  const v = value.trim();
+  if (!v) return b;
+  const hidden = key === "klasses" ? b.hidden.filter((x) => x !== v) : b.hidden;
+  return writeSessionBook({
+    ...b,
+    [key]: [v, ...b[key].filter((x) => x !== v)].slice(0, max),
+    hidden,
+  });
+}
+
+/** 合并多个名单并去重，保持传入顺序（班级簿优先于成绩库）。 */
+function mergeNames(...lists: (string[] | undefined)[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const list of lists) {
+    for (const raw of list || []) {
+      const v = (raw || "").trim();
+      if (v && !seen.has(v)) { seen.add(v); out.push(v); }
+    }
+  }
+  return out;
+}
+
+
+export default function TeacherMain() {
+  const [page, setPage] = useState<PageKey>("overview");
+  /* ★ 5.0.1：从进度页点「去讲题」时带入该班，供讲题页接续横幅显示。 */
+  const [progressKlass, setProgressKlass] = useState("");
+  const [progressQid, setProgressQid] = useState(0);
+  const [navCollapsed, setNavCollapsed] = useState(false);
+
+  /* ?page=<键>：直接打开某个页面（回归/截图用；同学生端的 ?q= 一类钩子） */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const v = new URLSearchParams(window.location.search).get("page");
+    if (v && NAV.some((n) => n.key === v)) setPage(v as PageKey);
+  }, []);
+
+  /* ---------------- 顶栏筛选 ---------------- */
+  const [klass, setKlass] = useState("");
+  const [day, setDay] = useState("");
+  const [demo, setDemo] = useState(false);
+  const [classes, setClasses] = useState<string[]>([]);
+  const [days, setDays] = useState<string[]>([]);
+  /** 上课常用班级 / 节次的本机名单（后端班级簿之外的兜底） */
+  const [book, setBook] = useState<SessionBook>(() => readSessionBook());
+  /** 上课弹窗的班级候选：本机最近用 → 内核班级簿/成绩库，过滤掉已移除的 */
+  const klassOptions = useMemo(
+    () => mergeNames(book.klasses, classes).filter((k) => !book.hidden.includes(k)),
+    [book.klasses, book.hidden, classes],
+  );
+
+  /* ---------------- 数据 ---------------- */
+  const [overview, setOverview] = useState<TeacherOverview | null>(null);
+  const [students, setStudents] = useState<TeacherStudent[]>([]);
+  /* ★ 4.3.3 本堂达标线 / 未签到机位（由 /students 一次带回） */
+  const [classGoal, setClassGoal] = useState(0);
+  /** 教师机当前时间（随 /teacher/assign 一起回来）—— 倒计时靠它算时钟偏移 */
+  const [assignNow, setAssignNow] = useState(0);
+  const [autoGoal, setAutoGoal] = useState(true);
+  const [unsignedSeats, setUnsignedSeats] = useState<number[]>([]);
+  const [calls, setCalls] = useState<TeacherCall[]>([]);
+  const [net, setNet] = useState<TeacherNet | null>(null);
+  const [banHelp, setBanHelp] = useState(false);
+  /** 当前下发的题（老师从讲题窗口下发，主界面要能看见、也要能结束） */
+  const [assign, setAssign] = useState<TeacherAssign | null>(null);
+  const [assignBusy, setAssignBusy] = useState(false);
+  /** 本堂是否下发过（课堂主线第 2 步是否已完成；下课重置） */
+  const [issued, setIssued] = useState(false);
+  useEffect(() => {
+    if (assign) setIssued(true);
+  }, [assign]);
+
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  /* ---------------- 抽屉（学生详情）---------------- */
+  const [drawer, setDrawer] = useState<TeacherStudent | null>(null);
+  /* ★ 5.0.0：从学情页下钻直接开「学情」tab，其它入口仍是「档案」。 */
+  const [drawerTab, setDrawerTab] = useState<"档案" | "学情">("档案");
+
+  const filter: TeacherFilter = useMemo(
+    () => ({ klass: klass || undefined, day: day || undefined, demo }),
+    [klass, day, demo],
+  );
+
+  /* 课堂状态：上课中才有扣分记录（下课即导出并清空）。
+     ★ 4.2.3 上课要**选班级**：本堂课教师端只处理这个班 ——
+       筛选锁定到该班、下发只发给该班学生；下课后一切回到初始状态。 */
+  const [inClass, setInClass] = useState(false);
+  const [sessionKlass, setSessionKlass] = useState("");
+  /* 上课弹窗：班级 + 节次 + 机号范围（4.3.3） */
+  const [sessionOpen, setSessionOpen] = useState(false);
+  /** 下课归档不可逆，必须先过 Modal 确认 */
+  const [sessionEndOpen, setSessionEndOpen] = useState(false);
+  /* 上课弹窗的班级 / 节次 / 机号范围：草稿自动保存，关掉再开不丢 */
+  const [sessionForm, setSessionForm, clearSessionDraft] = useDraft(
+    "session-start",
+    { klass: "", label: "", seats: "" },
+  );
+  const [sessionBusy, setSessionBusy] = useState(false);
+  useEffect(() => {
+    void (async () => {
+      try {
+        const r = await teacherApi.deductions();
+        setInClass(!!r.session?.started_at);
+        setSessionKlass(r.session?.klass || "");
+      } catch {
+        setInClass(false);
+        setSessionKlass("");
+      }
+    })();
+  }, []);
+
+  /* ★ 课中锁班：上课选了班，顶栏班级筛选就跟着锁定（别的班的数据这一堂
+     不看）；下课（或内核里session被清）时解除。 */
+  useEffect(() => {
+    if (inClass && sessionKlass && klass !== sessionKlass) setKlass(sessionKlass);
+  }, [inClass, sessionKlass, klass]);
+
+  /* 课堂主线当前步：未上课=1；已上课没下发=2；正在下发=3；本轮收尾=4 */
+  const mainlineStep = !inClass ? 1 : !issued ? 2 : assign ? 3 : 4;
+
+  /* 统一走全局可交互 Toast（原来的黑条是 pointer-events-none，不能带撤销/查看动作） */
+  const toastApi = useToast();
+  const flash = useCallback((msg: string) => {
+    toastApi.push({ message: msg, tone: "info" });
+  }, [toastApi]);
+
+  /* ★ 4.3.4 学情页从热力图 / 后进生看板下钻到某个学生：开抽屉的个人学情 tab。
+     抽屉要的是 TeacherStudent 形状，这里用班级 + 姓名构造最小可用的占位对象
+     （抽屉里基础信息/呼叫操作仍走 /student，学情 tab 走 /diagnosis/student）。 */
+  const goProgressTeach = useCallback((k: string, qid?: number) => {
+    setProgressKlass(k);
+    setProgressQid(qid || 0);
+    setPage("teach");
+  }, []);
+
+  const openLearnStudent = useCallback(
+    (klass: string, student: string) => {
+      setDrawerTab("学情");
+      setDrawer({
+        student,
+        klass,
+        host: "",
+        ip: "",
+        lastSeen: 0,
+        online: false,
+        count: 0,
+        rate: 0,
+        seconds: 0,
+        lastQid: null,
+        lastScore: 0,
+        lastTotal: 0,
+        lastSeconds: 0,
+      });
+    },
+    [],
+  );
+
+  /* ---------------- 拉数据 ---------------- */
+  /* ★ 防重入：5 秒定时轮询、WS 推送、顶栏「刷新」按钮可能撞在一起。
+     没这道闸，一次点击最多叠出 10 个并发请求，而且先跑完的那次会提前把
+     「刷新中…」清掉。已经在跑就直接复用那一次的结果。 */
+  const inflight = useRef(false);
+  /* ★ 5.0.8：事件触发的刷新如果正好撞上轮询在跑，原来会被直接丢掉 ——
+     老师刚下发完，界面要等到下一个 5 秒轮询才变，看着像"没生效"。
+     现在改成"排队"：正在跑就记一笔，跑完立刻补一次。 */
+  const queued = useRef(false);
+  const loadRef = useRef<(silent?: boolean) => Promise<void>>(async () => {});
+  const load = useCallback(
+    async (silent = false) => {
+      if (inflight.current) {
+        queued.current = true;
+        return;
+      }
+      inflight.current = true;
+      if (!silent) setRefreshing(true);
+      try {
+        const [ov, st, cs, nt, ban, as] = await Promise.all([
+          teacherApi.overview(filter),
+          teacherApi.students(filter),
+          teacherApi.calls(klass || undefined),
+          teacherApi.net(),
+          teacherApi.banHelp(),
+          /* ★ 下发状态跟着 5 秒轮询一起刷：老师在讲题窗口下发后回到主界面，
+             这里不用重新进页面就能看到「下发中」，也才有地方结束它。
+             读不到不影响主界面其余数据（.catch 就地兜底）。 */
+          teacherApi.assign().catch(() => ({ assign: null as TeacherAssign | null, server_now: 0 })),
+        ]);
+        setOverview(ov);
+        setStudents(st.items ?? []);
+        setClassGoal(Number(st.goal || 0));
+        setAutoGoal(st.autoGoal !== false);
+        setUnsignedSeats(Array.isArray(st.unsignedSeats) ? st.unsignedSeats : []);
+        setCalls(cs.items ?? []);
+        setNet(nt);
+        setBanHelp(!!ban.on);
+        setAssign(as.assign && as.assign.ids.length ? as.assign : null);
+        setAssignNow(Number(as.server_now || 0));
+        setError(null);
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : "读不到教师端内核");
+      } finally {
+        inflight.current = false;
+        setLoading(false);
+        setRefreshing(false);
+        if (queued.current) {
+          queued.current = false;
+          void loadRef.current(true);       // 补跑被挤掉的那一次
+        }
+      }
+    },
+    [filter, klass],
+  );
+  loadRef.current = load;
+
+  /* ★ WS 推送（E07）：学生成绩 / 求助一进来就刷新，不用等 5 秒自动刷新。
+     轮询照旧留着 —— WS 断了靠它顶着，两端混跑也靠它。 */
+  useLiveEvents((ev) => {
+    if (ev.type === "teacher_changed") void load(true);
+    /* 分组模式 / 竞赛 / 达标线的开关类事件：增量已带数据，这里只触发一次轻量刷新，
+       保持多窗口（概览 / 分组页）状态一致；具体开关态由各页面自身 WS 订阅落本地。 */
+    else if (
+      ev.type === "group_mode" || ev.type === "race" || ev.type === "goal"
+      /* ★ 5.0.8：下发一变，「本堂达标线」和「只看未达标 N 人」都要立刻重算。
+         原来只能等 5 秒轮询，老师会以为没生效。 */
+      || ev.type === "assign"
+    ) {
+      void load(true);
+    }
+  });
+
+  /* ★ 5.0.8：切页就刷一次。
+     典型场景：在「讲题」页下发 → 切回「分组/学生」页，达标线和未达标人数
+     必须已经是新的；不然要干等下一次轮询（最多 5 秒），看着像没生效。 */
+  useEffect(() => {
+    void load(true);
+  }, [page, load]);
+
+  /* 首屏 + 自动刷新（3.x 也是 5 秒一刷） */
+  useEffect(() => {
+    void load();
+    const t = window.setInterval(() => void load(true), REFRESH_GAP * 1000);
+    return () => window.clearInterval(t);
+  }, [load]);
+
+  /* 班级 / 日期清单 */
+  useEffect(() => {
+    (async () => {
+      try {
+        const [c, d] = await Promise.all([
+          teacherApi.classes(),
+          teacherApi.days(klass || undefined),
+        ]);
+        setClasses(c.items ?? []);
+        setDays(d.items ?? []);
+      } catch {
+        /* 拿不到清单不影响主界面 */
+      }
+    })();
+  }, [klass]);
+
+  /* ---------------- 动作 ---------------- */
+  /* 上课 / 下课。
+     · 上课：先弹窗选班级（+可选节次）→ 开始本堂记录，教师端锁定到这个班；
+     · 下课：导出扣分 JSON、归档成绩，内核还会清掉下发/竞赛/分组 ——
+       前端这边把筛选也复原成"全部"，回到等下一次上课的初始状态。 */
+  const doSession = async () => {
+    if (!inClass) {
+      /* 草稿优先：填过的班级/节次/机号不被默认值覆盖，第一次才带出上堂机号 */
+      setSessionForm((f) => ({
+        klass: f.klass || klass || "",
+        label: f.label || "",
+        seats: f.seats || book.seats[0] || "",
+      }));
+      setSessionOpen(true);
+      return;
+    }
+    // ★ 2026-11-12 交互规范：归档并清空课堂态不可逆，先 Modal 拦截，
+    //   确认按钮写具体动作，不再点一下就执行。
+    setSessionEndOpen(true);
+  };
+
+  const confirmSessionEnd = async () => {
+    try {
+      const r = await teacherApi.session("end");
+      setInClass(false);
+      setSessionKlass("");
+      setKlass("");
+      setDay("");
+      setIssued(false);
+      toastApi.push({ message: r.message || "本堂课已归档并结束", tone: "ok" });
+      void load();
+    } catch (e) {
+      toastApi.push({
+        message: e instanceof ApiError ? e.message : "下课没成功，检查内核是否在运行",
+        tone: "danger",
+      });
+    }
+  };
+
+  /* 弹窗里的「开始上课」：带着班级提交，锁定筛选 */
+  const submitSessionStart = async () => {
+    const k = sessionForm.klass.trim();
+    const label = sessionForm.label.trim();
+    const seats = sessionForm.seats.trim();
+    setSessionBusy(true);
+    try {
+      const r = await teacherApi.session("start", { klass: k, label, seats });
+      /* 4.3.2：这次用的班级 / 节次进本机名单，下一堂课一键就能选。
+         内核的 session_start 也会把班级写进 flags 班级簿，双保险。
+         4.3.3 机号范围同样记住（存内核 flags + 本机名单）。 */
+      if (k) setBook((b) => pushSessionValue(b, "klasses", k, 20));
+      if (label) setBook((b) => pushSessionValue(b, "labels", label, 12));
+      if (seats) setBook((b) => pushSessionValue(b, "seats", seats, 6));
+      setInClass(true);
+      setSessionKlass(k);
+      setIssued(false);
+      if (k) setKlass(k);
+      setSessionOpen(false);
+      clearSessionDraft();     // 提交成功才清草稿；中途关掉下次接着填
+      flash(r.message);
+      void load();
+    } catch (e) {
+      flash(e instanceof ApiError ? e.message : "上课没成功，检查内核是否在运行");
+    } finally {
+      setSessionBusy(false);
+    }
+  };
+
+  /** 4.3.3 改本堂达标线；改完立刻静默刷新，学生卡角标跟着变。 */
+  const changeGoal = useCallback(
+    async (n: number | "auto") => {
+      try {
+        const r = await teacherApi.setGoal(n);
+        setClassGoal(Number(r.goal || 0));
+        setAutoGoal(!!r.auto);
+        void load(true);
+        toastApi.push({
+          message: n === "auto" ? "达标线已改为自动跟随下发题数" : `达标线已改为 ${n} 题`,
+          tone: "ok",
+        });
+      } catch (e) {
+        flash(e instanceof ApiError ? e.message : "达标线没改成功，检查内核是否在运行");
+      }
+    },
+    [load, flash],
+  );
+
+  /** 把输错的班级从候选中移除（本机隐藏 + 内核班级簿一起删） */
+  const removeKlass = (k: string) => {
+    setBook((b) => writeSessionBook({
+      ...b,
+      klasses: b.klasses.filter((x) => x !== k),
+      hidden: [...b.hidden.filter((x) => x !== k), k].slice(-60),
+    }));
+    void teacherApi.klassBook("forget", k).catch(() => { /* 离线不影响本机 */ });
+    /* 可逆操作：给撤销提示而不是确认框 */
+    toastApi.undo(`已从常用班级移除 ${k}`, () => {
+      setBook((b) => writeSessionBook({
+        ...b,
+        klasses: [...b.klasses.filter((x) => x !== k), k],
+        hidden: b.hidden.filter((x) => x !== k),
+      }));
+      void teacherApi.klassBook("add", k).catch(() => {});
+    });
+  };
+
+  /* 2026-11-12：删掉带 window.prompt 的 doArchive 死代码（全项目无调用）。
+     真实的一键归档入口已移到 设置 → 导入记录 → 归档区，走站内 Modal 确认。 */
+
+  /** 结束下发：学生端下一轮轮询就恢复普通题目列表（不用刷新页面）。
+   *  ★ 4.2.1 补：以前只有排名页/讲题窗口有入口，而且排名页只在进页面时读一次状态 ——
+   *    老师从讲题窗口下发后回到主界面，既看不到"下发中"，也没地方结束。 */
+  /** 「+1 分钟」：服务端改 deadline 并广播，前端只负责重拉 */
+  const extendTimer = async () => {
+    try {
+      await teacherApi.assignExtend(60);
+      toastApi.push({ message: "已给全班加 1 分钟", tone: "ok" });
+      void load(true);
+    } catch (e) {
+      toastApi.push({
+        message: e instanceof ApiError ? e.message : "加时失败",
+        tone: "warn",
+      });
+    }
+  };
+
+  const doUnassign = async () => {
+    setAssignBusy(true);
+    try {
+      await teacherApi.clearAssign();
+      setAssign(null);
+      flash("已结束下发，学生端题目栏恢复成普通列表（5 秒内生效）");
+      void load(true);
+    } catch (e) {
+      flash(e instanceof ApiError ? e.message : "结束下发失败，检查内核是否在运行");
+    } finally {
+      setAssignBusy(false);
+    }
+  };
+
+  const toggleBan = async () => {
+    const next = !banHelp;
+    try {
+      const r = await teacherApi.setBanHelp(next);
+      setBanHelp(!!r.on);
+      flash(r.on ? "已开启：学生端的「求指教」按钮已禁用" : "已关闭：学生端可以求指教了");
+      void load(true);
+    } catch (e) {
+      flash(e instanceof ApiError ? e.message : "设置失败");
+    }
+  };
+
+  /** 把讲题页弹成独立窗口（B01，4.2.2 前的主形态）。
+   *  双屏投影场景：老师把演示窗口拖到投影扩展屏，主窗口留在自己显示器继续看数据。
+   *  弹出的窗口与讲题页**同一个数据源**（都读教师内核 assign 表），状态永远一致。 */
+  const openTeach = async () => {
+    if (!isShell()) {
+      flash("独立窗口只能在桌面版里使用");
+      return;
+    }
+    try {
+      await invoke("teach_open");
+      flash("讲题已弹出为独立窗口：可拖到投影屏，这边随时切回来");
+    } catch (e) {
+      flash(e instanceof Error ? e.message : "独立窗口启动失败");
+    }
+  };
+
+  /* 求助未处理的人数（铃铛徽标） */
+  const helpCount = useMemo(
+    () =>
+      calls.filter((c) => c.src === "student" && c.kind === "help" && c.state === "open")
+        .length,
+    [calls],
+  );
+
+  /* 正在被呼叫的学生（点名/指导未结束） */
+  const callingCount = useMemo(
+    () =>
+      calls.filter(
+        (c) => c.src === "teacher" && (c.state === "pending" || c.state === "seen"),
+      ).length,
+    [calls],
+  );
+
+  return (
+    <div className="flex h-full w-full bg-bg text-ink">
+      {/* ------------------------------ 侧栏（C01）------------------------------ */}
+      <aside
+        className={cn(
+          "flex shrink-0 flex-col bg-nav text-[#C3CAD6] transition-[width]",
+          navCollapsed ? "w-[56px]" : "w-[200px]",
+        )}
+      >
+        <div className="flex items-center gap-2 px-4 pt-4 pb-3">
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[15px] font-semibold text-white">
+              信考讲练
+            </div>
+            {!navCollapsed ? (
+              <div className="mt-0.5 text-[12px] text-[#9AA6BB]">{appLabel("教师端")}</div>
+            ) : null}
+          </div>
+          <button
+            onClick={() => setNavCollapsed((v) => !v)}
+            title={navCollapsed ? "展开侧栏" : "收起侧栏（只剩图标）"}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[12px] text-[#9AA6BB] hover:bg-nav-hover hover:text-white"
+          >
+            <SidebarToggleIcon collapsed={navCollapsed} className="h-4 w-4" />
+          </button>
+        </div>
+
+        <nav className="mt-1 space-y-0.5 px-2">
+          {NAV.map((n) => (
+            <button
+              key={n.key}
+              onClick={() => setPage(n.key)}
+              title={navCollapsed ? n.label : undefined}
+              className={cn(
+                "flex h-9 w-full items-center gap-2.5 rounded-[8px] px-3 text-[13px] text-left",
+                n.key === page
+                  ? "bg-nav-active font-medium text-white"
+                  : "hover:bg-nav-hover",
+              )}
+            >
+              <NavIcon
+                name={n.key as NavIconName}
+                className={cn(
+                  "h-4 w-4 shrink-0",
+                  n.key === page ? "opacity-100" : "opacity-75",
+                )}
+              />
+              {!navCollapsed ? n.label : null}
+            </button>
+          ))}
+        </nav>
+
+        {/* ★ 4.2.2 讲题入口收进上面的 NAV（「讲题」页）。
+           侧栏这个独立按钮退役 —— 它开第二个窗口，而第二个窗口读的下发
+           状态曾是另一条数据链路（学生视角），两边经常对不上。 */}
+
+        {/* 网络状态（C18）*/}
+        <div className="mt-auto px-4 py-3 text-[12px] text-[#9AA6BB]">
+          <div className="flex items-center gap-1.5">
+            <span
+              className={cn(
+                "h-1.5 w-1.5 rounded-full",
+                net?.running ? "bg-[#34D399]" : "bg-danger",
+              )}
+            />
+            {net?.running ? `监听中 · ${net.port}` : "未启动"}
+          </div>
+          {!navCollapsed ? (
+            <>
+              <div className="mt-1 truncate" title={net?.ips.join("、") || ""}>
+                本机 {net?.ips?.[0] ?? "—"}
+              </div>
+              {net?.error ? (
+                <div className="mt-1 text-danger" title={net.error}>
+                  {net.error}
+                </div>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      </aside>
+
+      {/* ------------------------------ 主区 ------------------------------ */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-card px-4">
+          <div className="min-w-0">
+            <div className="truncate text-[15px] font-semibold">
+              {klassLabel(klass)}
+              {day ? ` · ${day}` : ""}
+            </div>
+            <div className="text-[12px] text-ink-faint">
+              {net?.running
+                ? `${net.port} 端口已监听`
+                : "教师端服务未启动，收不到学生端上报"}
+            </div>
+          </div>
+
+          {/* ★ 2026-11-12 加固：收卷 / 在线对账。
+              在线人数来自 seen 心跳、收卷数来自 reports 表，这是两条独立通道；
+              两者长期背离（在线一片绿、收卷一直 0）就是本次机房故障的信号。 */}
+          {inClass ? (
+            <span
+              title="在线来自学生端心跳，收卷来自成绩表。若在线很多但收卷长时间不涨，请检查学生端上报、教师机端口与时间同步。"
+              className={cn(
+                "ml-2 flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[12px] font-medium",
+                (net?.session_reports ?? 0) === 0 && students.some((s) => s.online)
+                  ? "border-warn/40 bg-warn-soft text-warn"
+                  : "border-line bg-card text-ink-sub",
+              )}
+            >
+              收卷 {net?.session_reports ?? 0} · 在线 {students.filter((s) => s.online).length}
+            </span>
+          ) : null}
+
+          {/* ★ 4.3.1 治本：课中范围由「上课时选的班级 + 上课之后的时间」
+              在内核里定死，顶栏两个历史筛选直接收起 —— 留着只会让人以
+              为换一下就能翻到别的班 / 上节课。下课归档后自动恢复。 */}
+          {inClass ? (
+            <span
+              title="上课后教师端只处理本班、只看本堂课上报的成绩；下课归档后恢复班级与日期筛选"
+              className="ml-4 flex shrink-0 items-center gap-1.5 rounded-full border border-brand/25 bg-brand-soft px-2.5 py-1 text-[12px] font-medium text-brand-dark"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-brand" />
+              {/* ★ 5.1.1：班级名左边已经显示了，这里再说一遍等于让老师读两次 */}
+              本堂锁定
+            </span>
+          ) : (
+            <div className="ml-4 flex items-center gap-2">
+              <Select
+                value={klass}
+                onChange={setKlass}
+                placeholder="全部班级"
+                options={classes.map((c) => ({ value: c, label: c }))}
+                className="w-[120px]"
+              />
+              <Select
+                value={day}
+                onChange={setDay}
+                placeholder="全部日期"
+                options={days.map((d) => ({ value: d, label: d }))}
+                className="w-[136px]"
+              />
+            </div>
+          )}
+
+          <div className="ml-auto flex items-center gap-2">
+            {helpCount > 0 ? (
+              <Badge tone="danger" title="有学生在求指教">
+                {helpCount} 人求助
+              </Badge>
+            ) : null}
+            {callingCount > 0 ? (
+              <Badge tone="warn" title="有呼叫还没结束">
+                {callingCount} 人被呼叫
+              </Badge>
+            ) : null}
+
+            {/* 下发状态（全局）：学生在做题时老师在任何页面都能看到，也能随手结束。
+                以前只有排名页/讲题窗口有"结束下发"，从讲题窗口下发后回到这里就没入口了。 */}
+            {assign ? (
+              <span
+                className="flex shrink-0 items-center gap-1.5 rounded-full border border-brand/25 bg-brand-soft px-2 py-[3px] text-[12px] text-brand-dark"
+                title={`正在下发 ${assign.ids.length} 道题${
+                  assign.klass ? `（${klassLabel(assign.klass)}）` : "（全部班级）"
+                }：学生端题目栏只显示这几道；学生各自做完各自恢复普通列表，\n全班收尾（或换下一批题前）点「结束下发」。`}
+              >
+                <span className="relative flex h-1.5 w-1.5">
+                  <span className="absolute inset-0 animate-ping rounded-full bg-brand/60" />
+                  <span className="relative h-1.5 w-1.5 rounded-full bg-brand" />
+                </span>
+                下发中 {assign.ids.length} 题
+                {/* ★ 5.1.1 计时：胶囊本身就是倒计时；到点只变红提示，不锁学生 */}
+                {assign.duration_sec && assign.deadline_ts ? (
+                  <Countdown
+                    deadline={assign.deadline_ts}
+                    serverNow={assignNow || Date.now() / 1000}
+                    total={assign.duration_sec}
+                  />
+                ) : null}
+                {assign.duration_sec && assign.deadline_ts ? (
+                  <button
+                    type="button"
+                    disabled={assignBusy}
+                    title="给全班多加 1 分钟（到点后也能加，学生端立刻跟着变）"
+                    onClick={() => void extendTimer()}
+                    className={cn(
+                      "ml-0.5 rounded-full border border-brand/30 bg-card px-1.5 py-[1px] text-[12px] font-medium text-brand-dark transition-colors dur-fast",
+                      assignBusy ? "opacity-60" : "hover:bg-brand-soft",
+                    )}
+                  >
+                    +1 分钟
+                  </button>
+                ) : null}
+                {/* 可逆的轻量操作用就近 Popconfirm，按钮写具体动作 */}
+                <Popconfirm
+                  title="确认结束下发？"
+                  description="没做完的学生也会回到普通题目列表（5 秒内生效）。"
+                  okText="结束下发"
+                  cancelText="继续下发"
+                  onConfirm={() => void doUnassign()}
+                >
+                  <button
+                    type="button"
+                    disabled={assignBusy}
+                    title="结束下发：没做完的学生也回到普通题目列表（5 秒内生效）"
+                    className={cn(
+                      "ml-0.5 rounded-full border border-brand/30 bg-card px-1.5 py-[1px] text-[12px] font-medium text-brand-dark transition-colors dur-fast",
+                      assignBusy ? "opacity-60" : "hover:bg-brand-soft",
+                    )}
+                  >
+                    {assignBusy ? "结束中…" : "结束下发"}
+                  </button>
+                </Popconfirm>
+              </span>
+            ) : null}
+
+            {/* ★ 保留手动刷新（老师从托盘唤起窗口后想要一次「立刻最新」）。
+                只调 load() 重新拉数据，绝不整页重载：重载会丢掉壳注入的入口配置，
+                早期版本正是因此被 2.5 秒兜底判成学生端。 */}
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => void load()}
+              disabled={refreshing}
+              title="重新读取全部数据"
+            >
+              {refreshing ? "刷新中…" : "刷新"}
+            </Button>
+            {/* ★ 4.2.2 只有讲题页显示：双屏投影场景把讲题弹成独立窗口。 */}
+            {page === "teach" ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void openTeach()}
+                title={
+                  "把讲题弹成独立窗口（可拖到投影扩展屏，主窗口留在本屏继续看数据）。\n" +
+                  "弹出窗口与这里的讲题页同一个数据源，下发状态永远一致。"
+                }
+              >
+                弹出独立窗口
+              </Button>
+            ) : null}
+            <Button
+              size="sm"
+              variant={inClass ? "secondary" : "primary"}
+              onClick={() => void doSession()}
+              title={
+                inClass
+                  ? "下课：本堂扣分 + 成绩归档按 时间_班级_节次_序号 存进安装目录「课堂记录」，并重置下发/小组竞赛/分组/积分"
+                  : "上课：填班级（可直接输入，用过的会记住）开始这一堂课 —— 教师端锁定到该班，下发只发给本班学生"
+              }
+            >
+              {inClass ? "下课" : "上课"}
+            </Button>
+            <Button
+              size="sm"
+              variant={banHelp ? "danger" : "outline"}
+              onClick={() => void toggleBan()}
+              title={
+                banHelp
+                  ? "已开启：学生端的「求指教」按钮是禁用的。点这里解除。"
+                  : "开启后学生端的「求指教」按钮会被禁用（状态入库，重启保持）"
+              }
+            >
+              {banHelp ? "已禁止请教" : "禁止请教"}
+            </Button>
+          </div>
+        </header>
+
+        {/* 课堂主线：与学生端步骤条同构，但讲的是**一堂课的周期**。
+            只占 38px，学生页一屏 56 张卡的布局不受影响。 */}
+        <div
+          title="一堂课的操作主线：上课选班 → 讲题下发 → 看进度讲评 → 下课归档"
+          className="flex h-[38px] shrink-0 items-center gap-2 border-b border-line bg-card px-4"
+        >
+          <span className="shrink-0 text-[11px] font-medium text-ink-faint">课堂主线</span>
+          {MAINLINE.map((x, i) => {
+            const st =
+              mainlineStep > x.n ? "done" : mainlineStep === x.n ? "current" : "todo";
+            return (
+              <div key={x.n} className="flex shrink-0 items-center gap-1.5">
+                <span
+                  className={cn(
+                    "tnum grid h-[18px] w-[18px] place-items-center rounded-full text-[11px] font-semibold",
+                    st === "done" && "bg-ok text-white",
+                    st === "current" && "bg-brand text-white",
+                    st === "todo" && "bg-line text-ink-faint",
+                  )}
+                >
+                  {st === "done" ? "✓" : x.n}
+                </span>
+                <span
+                  className={cn(
+                    "text-[12px]",
+                    st === "todo" ? "text-ink-faint" : "font-medium text-ink",
+                  )}
+                >
+                  {x.t}
+                </span>
+                {i < MAINLINE.length - 1 ? (
+                  <span className="mx-1 h-px w-5 bg-line-strong" />
+                ) : null}
+              </div>
+            );
+          })}
+          <span className="ml-auto truncate text-[12px] text-ink-sub">
+            {MAINLINE_HINT[mainlineStep]}
+          </span>
+        </div>
+
+        {/* ★ 4.2.2 讲题页全幅铺开（无内边距、不出滚动条 —— 练习界面自己管理
+           滚动）；其它页保持原来的 p-4 内容边距。 */}
+        <main
+          className={cn(
+            "thin-scroll min-h-0 flex-1",
+            page === "teach" ? "overflow-hidden p-0" : "overflow-y-auto p-4",
+          )}
+        >
+          {/* ★ 2026-11-13：单个页面渲染异常只换掉主区，侧栏/顶栏/上课状态
+             都还在，老师能切到别的页继续上课；切页时 key 变化自动重试。 */}
+          <ErrorBoundary compact label="当前页面" key={page}>
+          {error ? (
+            <div className="mb-3 rounded-[8px] border border-danger/25 bg-danger-soft px-3 py-2 text-[13px] text-danger">
+              {error}
+            </div>
+          ) : null}
+
+          {page === "overview" ? (
+            <OverviewPage
+              data={overview}
+              loading={loading}
+              students={students}
+              calls={calls}
+              klass={klass}
+              inClass={inClass}
+              sessionKlass={sessionKlass}
+              goal={classGoal}
+              autoGoal={autoGoal}
+              onOpenStudent={(s) => { setDrawerTab("档案"); setDrawer(s); }}
+              onGoWrong={() => setPage("wrong")}
+              onGoStudents={() => setPage("students")}
+              onGoTeach={(qid) => goProgressTeach(sessionKlass || klass, qid)}
+            />
+          ) : null}
+
+          {page === "students" ? (
+            <StudentsPage
+              students={students}
+              calls={calls}
+              loading={loading}
+              onOpenStudent={(s) => { setDrawerTab("档案"); setDrawer(s); }}
+              goal={classGoal}
+              autoGoal={autoGoal}
+              unsignedSeats={unsignedSeats}
+              onGoalChange={changeGoal}
+              onRefresh={() => void load(true)}
+            />
+          ) : null}
+
+          {page === "roster" ? <RosterPage klass={klass} /> : null}
+          {page === "group" ? (
+            <GroupPage
+              students={students}
+              calls={calls}
+              loading={loading}
+              onOpenStudent={(s) => { setDrawerTab("档案"); setDrawer(s); }}
+              goal={classGoal}
+              autoGoal={autoGoal}
+              unsignedSeats={unsignedSeats}
+              onGoalChange={changeGoal}
+            />
+          ) : null}
+
+          {page === "rank" ? <RankPage filter={filter} klass={klass} /> : null}
+          {page === "wrong" ? <WrongPage filter={filter} /> : null}
+          {page === "learn" ? (
+            <LearnPage filter={filter} onOpenStudent={openLearnStudent} />
+          ) : null}
+          {page === "progress" ? (
+            <ProgressPage
+              onGoTeach={goProgressTeach}
+              inClass={inClass}
+              sessionKlass={sessionKlass}
+            />
+          ) : null}
+          {page === "settings" ? <SettingsPage net={net} onGoPage={setPage} /> : null}
+
+          {/* 讲题页：复用学生端整套练习界面（mode="teach" 关掉学生专属的东西，
+              请求走 teachApi 落讲题数据目录）。顶栏在头顶 —— 下发胶囊随时可见。 */}
+          {page === "teach" ? (
+            <StudentMain
+              mode="teach"
+              progressKlass={progressKlass || filter.klass || sessionKlass || ""}
+              progressQid={progressQid}
+            />
+          ) : null}
+          </ErrorBoundary>
+        </main>
+      </div>
+
+      {/* 学生详情抽屉（C08/C09）*/}
+      {drawer ? (
+        <StudentDrawer
+          initialTab={drawerTab}
+          student={drawer}
+          call={calls.find(
+            (c) =>
+              c.student === drawer.student &&
+              (c.klass === drawer.klass || !drawer.klass),
+          )}
+          onClose={() => setDrawer(null)}
+          onChanged={() => void load()}
+          flash={flash}
+        />
+      ) : null}
+
+      {/* ★ 4.2.3 上课弹窗：选班级（+可选节次）→ 开始这一堂课 */}
+      {sessionOpen ? (
+        <Modal
+          title="开始上课"
+          subtitle="班级必须填、而且只能填数字（学生端填的是同一个数字）。上课后学生登记的班级与它不一致会被拒绝。"
+          onClose={() => setSessionOpen(false)}
+          width={440}
+        >
+          <div className="flex flex-col gap-3.5 px-5 py-4">
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[12px] text-ink-faint">
+                班级 <span className="text-danger">*</span>
+                （只能填数字，学生端填同一个数字）
+              </span>
+              <TextInput
+                value={sessionForm.klass}
+                onChange={(v) => setSessionForm((f) => ({ ...f, klass: v }))}
+                placeholder="例如：3"
+                autoFocus
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !sessionBusy) void submitSessionStart();
+                }}
+              />
+              {klassOptions.length ? (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {klassOptions.slice(0, 14).map((k) => (
+                    <span
+                      key={k}
+                      className="group inline-flex items-center gap-1 rounded-full border border-line bg-card-alt px-2 py-0.5 text-[11px] text-ink-sub"
+                    >
+                      <button
+                        type="button"
+                        title={`选用 ${k}`}
+                        className="glow-off hover:text-brand"
+                        onClick={() => setSessionForm((f) => ({ ...f, klass: k }))}
+                      >
+                        {k}
+                      </button>
+                      <button
+                        type="button"
+                        title={`从常用班级移除 ${k}`}
+                        className="glow-off opacity-0 transition-opacity group-hover:opacity-60 hover:opacity-100"
+                        onClick={() => removeKlass(k)}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+              <span className="text-[11px] leading-relaxed text-ink-faint">
+                用过的班级会自动记住，下次点一下即可。学生端只能敲数字，
+                所以这里也必须是数字 —— 否则学生登记时对不上，会被拒绝。
+              </span>
+              {!sessionForm.klass.trim() ? (
+                <span className="text-[11px] text-danger">上课前必须填班级</span>
+              ) : !/^[0-9]+$/.test(sessionForm.klass.trim()) ? (
+                <span className="text-[11px] text-danger">
+                  班级只能填数字，例如 3
+                </span>
+              ) : null}
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[12px] text-ink-faint">节次（可留空，如"第 3 节"）</span>
+              <TextInput
+                value={sessionForm.label}
+                onChange={(v) => setSessionForm((f) => ({ ...f, label: v }))}
+                placeholder="例如：周三第 3 节"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !sessionBusy) void submitSessionStart();
+                }}
+              />
+              {book.labels.length ? (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {book.labels.slice(0, 8).map((l) => (
+                    <button
+                      key={l}
+                      type="button"
+                      title={`选用 ${l}`}
+                      className="glow-off rounded-full border border-line bg-card-alt px-2 py-0.5 text-[11px] text-ink-sub hover:text-brand"
+                      onClick={() => setSessionForm((f) => ({ ...f, label: l }))}
+                    >
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            {/* 4.3.3 机号范围：未签到机位的唯一分母 */}
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[12px] text-ink-faint">
+                机号范围（可选，例如 <span className="tnum">1-56</span>）
+              </span>
+              <TextInput
+                value={sessionForm.seats}
+                onChange={(v) => setSessionForm((f) => ({ ...f, seats: v }))}
+                placeholder="留空 = 不检查未签到；也支持 01,03,05-12"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !sessionBusy) void submitSessionStart();
+                }}
+              />
+              {book.seats.length ? (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {book.seats.slice(0, 6).map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      title={`选用 ${s}`}
+                      className="glow-off rounded-full border border-line bg-card-alt px-2 py-0.5 text-[11px] text-ink-sub hover:text-brand"
+                      onClick={() => setSessionForm((f) => ({ ...f, seats: s }))}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              <span className="text-[11px] leading-relaxed text-ink-faint">
+                填了以后，教师端能标出「学生端没开 / 没登记 / 断网」的机位（灰字「未签到」），
+                不计入未达标人数；达标线默认跟随本轮下发题数，上课后可在学生页手改。
+              </span>
+            </div>
+
+            <p className="rounded-[8px] bg-bg px-3 py-2 text-[12px] leading-relaxed text-ink-faint">
+              上课后：教师端只看本班、只看本堂课的成绩，顶栏班级/日期筛选自动收起。
+              下课时<b>三份归档</b>按 时间_班级_节次_序号 命名，存进「课堂记录」：
+              「课堂扣分」和「成绩归档」两份 JSON，以及一份<b>错题清单 .txt</b>
+              （纯文本、不带姓名，可直接发给学生课后复习；本堂无错题则不生成）。
+              下发 / 小组竞赛 / 分组 / 积分全部重置，班级与机号范围会保留。
+            </p>
+          </div>
+          <div className="flex justify-end gap-2 border-t border-line bg-bg px-5 py-3">
+            <Button variant="ghost" onClick={() => setSessionOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              disabled={
+                sessionBusy ||
+                !sessionForm.klass.trim() ||
+                !/^[0-9]+$/.test(sessionForm.klass.trim())
+              }
+              onClick={() => void submitSessionStart()}
+            >
+              {sessionBusy ? "开始中…" : "开始上课"}
+            </Button>
+          </div>
+        </Modal>
+      ) : null}
+
+      {/* 下课归档不可逆：按交互规范必须 Modal 拦截，按钮写具体动作 */}
+      {sessionEndOpen ? (
+        <ConfirmDialog
+          title="归档并结束本堂课？"
+          body={
+            "下课后会把本堂成绩 / 在座名单 / 扣分归档成三份文件，并清空当前课堂数据、结束下发、重置积分与分组。\n\n" +
+            "归档文件仍可在「课堂记录」里查到，但当前成绩不再出现在统计页。"
+          }
+          okText="归档并结束本堂课"
+          cancelText="继续上课"
+          danger
+          onCancel={() => setSessionEndOpen(false)}
+          onOk={() => {
+            setSessionEndOpen(false);
+            void confirmSessionEnd();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

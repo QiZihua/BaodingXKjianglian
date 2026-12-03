@@ -1,0 +1,192 @@
+# -*- coding: utf-8 -*-
+"""学生端瘦壳的本地文件桥（5.2.0）。
+
+学生端不再有题库和判分算子，但需要把教师端下发的素材落到本机临时练习盘，
+并在评分时把答题目录差异打包成 answer_snapshot。这里只做文件搬运/比对，
+不读题库、不算分、不碰评分规则。
+"""
+import base64
+import hashlib
+import os
+import uuid
+import zipfile
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException
+
+router = APIRouter(prefix="/api/remote", tags=["remote"])
+
+
+def _q(body: dict) -> dict:
+    qid = int(body.get("qid") or 0)
+    if not qid:
+        raise ValueError("缺 qid")
+    return {
+        "id": qid,
+        "code": str(body.get("code") or qid),
+        "type": str(body.get("type") or ""),
+        "exam_dir": str(body.get("exam_dir") or ""),
+        "answer_dir": str(body.get("answer_dir") or ""),
+    }
+
+
+def _parts(rel: str):
+    p = [x for x in str(rel or "").replace("/", "\\").split("\\") if x]
+    if not p or ".." in p or ":" in p[0]:
+        raise ValueError("非法相对路径：%s" % rel)
+    return p
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+@router.post("/asset", response_model=None)
+async def open_asset(body: dict) -> dict:
+    """下载好的素材 zip → 本机临时练习盘的 Z:\\<题号>。"""
+    try:
+        from src import config, deploy, vdrive
+
+        q = _q(body)
+        raw = base64.b64decode(str(body.get("zip_b64") or ""))
+        if not raw:
+            raise ValueError("素材包为空")
+        vdrive.ensure()
+        dst = deploy.q_base(q)
+        if dst.exists() and not deploy._clear_dir(dst):
+            raise RuntimeError("答题目录被占用（Office/WPS 还开着？）：%s" % dst)
+        dst.mkdir(parents=True, exist_ok=True)
+
+        tmp = config.user_dir() / "remote" / ("%s.zip" % uuid.uuid4().hex)
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(raw)
+        try:
+            with zipfile.ZipFile(tmp) as z:
+                for name in z.namelist():
+                    target = dst / name
+                    if name.endswith("/"):
+                        target.mkdir(parents=True, exist_ok=True)
+                    else:
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(z.read(name))
+        finally:
+            tmp.unlink(missing_ok=True)
+
+        # ★ 空目录兜底：题库里没随包下来的初始对象，按内容包里的 hints 补齐。
+        hints = body.get("deploy_hints") or {}
+        for rel in hints.get("rule_dirs") or []:
+            (dst.joinpath(*_parts(rel))).mkdir(parents=True, exist_ok=True)
+        for obj in hints.get("initial_objects") or []:
+            rel = obj.get("path") if isinstance(obj, dict) else obj
+            kind = (obj.get("kind") if isinstance(obj, dict) else "file") or "file"
+            if not rel:
+                continue
+            p = dst.joinpath(*_parts(rel))
+            if p.exists():
+                continue
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.mkdir(parents=True, exist_ok=True) if kind == "dir" else p.write_bytes(b"")
+
+        if q.get("type") == "net" and q.get("answer_dir"):
+            (dst / q["answer_dir"]).mkdir(parents=True, exist_ok=True)
+
+        target = ""
+        if body.get("target"):
+            target = str(dst / body.get("exam_dir", "") / body["target"])
+        return {
+            "ok": True,
+            "qid": q["id"],
+            "root": str(dst),
+            "target": target,
+            "message": "素材已送到练习盘",
+        }
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, "%s: %s" % (type(e).__name__, e))
+
+
+@router.post("/reset", response_model=None)
+async def reset_asset(body: dict) -> dict:
+    try:
+        from src import deploy, vdrive
+        q = _q(body)
+        vdrive.ensure()
+        dst = deploy.q_base(q)
+        if dst.exists():
+            if not deploy._clear_dir(dst):
+                raise RuntimeError("目录被占用，无法重置：%s" % dst)
+        return {"ok": True, "message": "本题已重置"}
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, "%s: %s" % (type(e).__name__, e))
+
+
+@router.post("/snapshot", response_model=None)
+async def snapshot(body: dict) -> dict:
+    """按基准清单比对当前答题目录，生成 answer_snapshot。"""
+    try:
+        from src import deploy, vdrive
+
+        q = _q(body)
+        vdrive.ensure()
+        root = deploy.q_base(q)
+        if not root.exists():
+            raise RuntimeError("还没有打开本题：%s" % root)
+
+        baseline = body.get("baseline") or {}
+        base_files = {
+            str(x.get("path", "")).replace("\\", "/"): str(x.get("sha256") or "")
+            for x in (baseline.get("files") or [])
+        }
+        base_dirs = {
+            str(x.get("path", "")).replace("\\", "/")
+            for x in (baseline.get("dirs") or [])
+        }
+
+        locks = [p.name for p in root.rglob("*") if p.is_file() and p.name.startswith("~$")]
+        if locks:
+            raise RuntimeError("请先保存并关闭文档（检测到锁文件：%s）" % ", ".join(locks[:3]))
+
+        files = []
+        dirs = []
+        current_files = {}
+        for p in sorted(root.rglob("*"), key=lambda x: str(x)):
+            if p.is_dir():
+                rel = p.relative_to(root).as_posix()
+                if rel not in base_dirs:
+                    dirs.append({"path": rel, "op": "add"})
+                continue
+            if not p.is_file():
+                continue
+            rel = p.relative_to(root).as_posix()
+            data = p.read_bytes()
+            digest = _sha(data)
+            current_files[rel] = digest
+            op = "modify" if base_files.get(rel) and base_files[rel] != digest else (
+                "" if rel in base_files else "add")
+            if op:
+                files.append({
+                    "path": rel,
+                    "op": op,
+                    "sha256": digest,
+                    "size": len(data),
+                    "content_b64": base64.b64encode(data).decode("ascii"),
+                })
+
+        for rel, digest in base_files.items():
+            if rel not in current_files:
+                files.append({"path": rel, "op": "delete", "sha256": digest,
+                              "size": 0, "content_b64": ""})
+        for rel in base_dirs:
+            if not (root / rel).is_dir():
+                dirs.append({"path": rel, "op": "delete"})
+
+        return {
+            "attempt_id": uuid.uuid4().hex,
+            "qid": q["id"],
+            "bank_version": str(body.get("bank_version") or ""),
+            "root": str(root),
+            "files": files,
+            "dirs": dirs,
+            "client_ts": __import__("time").time(),
+        }
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, "%s: %s" % (type(e).__name__, e))
