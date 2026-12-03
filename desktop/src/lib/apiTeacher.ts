@@ -571,6 +571,13 @@ export type ContentStatus = {
   };
   versions: string[];
   error: string;
+  /** 8.1 后台自动构建进度（顶栏状态徽标读这里） */
+  build: {
+    active: boolean;
+    stage: string;
+    version: string;
+    error: string;
+  };
 };
 
 /** 内容版本信息 */

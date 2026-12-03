@@ -19,8 +19,10 @@ import sys
 import threading
 import time
 import urllib.request
+from pathlib import Path
 
-ROOT = r"D:\WorkBuddy工作区\信考操作练习软件(1)\信考操作练习软件"
+# ★ 5.2.0 独立分支：一律以脚本所在仓库为根，绝不指向已回退到 5.1.4 的原目录
+ROOT = str(Path(__file__).resolve().parent.parent)
 sys.path.insert(0, ROOT)
 os.chdir(ROOT)
 

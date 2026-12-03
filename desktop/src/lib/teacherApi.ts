@@ -413,4 +413,6 @@ export const teacherApi = {
   /** 设置开放远程判分的题型 */
   contentEnabledTypes: (types: string[]) =>
     post<ContentStatus>("/api/teacher/content/enabled-types", { types }),
+  /** 手动重试题库内容自动构建（顶栏失败态按钮） */
+  contentRebuild: () => post<ContentStatus>("/api/teacher/content/rebuild", {}),
 };

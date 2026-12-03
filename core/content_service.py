@@ -53,6 +53,10 @@ class _State:
     server = None
     thread = None
     error: str = ""
+    # 8.1：后台自动构建的进度状态（前端「正在准备题库内容…」读这里）
+    build: dict = field(default_factory=lambda: {
+        "active": False, "stage": "", "version": "", "error": "",
+    })
     _lock: threading.RLock = field(default_factory=threading.RLock)
 
 
@@ -103,6 +107,7 @@ def status() -> dict:
             },
             "versions": versions(),
             "error": STATE.error,
+            "build": dict(STATE.build),
         }
 
 
@@ -361,6 +366,12 @@ def _make_app() -> FastAPI:
         queued = teacher_grade.enqueue(body)
         return {"ok": True, "attempt_id": aid, "queued": queued}
 
+    @app.post("/content/rebuild")
+    async def rebuild():
+        """手动触发重建（失败态「重试构建」按钮）。后台进行，立即返回状态。"""
+        ensure_built(force=True)
+        return status()
+
     @app.get("/content/grade/status")
     async def grade_status(attempt_id: str = ""):
         d = _db()
@@ -440,35 +451,88 @@ def stop() -> None:
             pass
 
 
+def _local_signature() -> tuple:
+    """当前本机题库 + 规则的签名 (source_hash, rule_patch_version)。
+
+    ★ 必须与 content_builder 生成 manifest 时的口径**完全一致**：
+      · source_hash        = mdbload.file_hash(mdb)  → "哈希前16位-字节数"
+      · rule_patch_version = rule_patch.py 的 sha256 前 12 位
+    任何一个对不上，都要重建内容包（8.1 匹配规则）。
+    """
+    from src import config, mdbload
+    from src import content_builder
+    bank = config.current_bank()
+    if not bank:
+        return ("", "")
+    mdb = mdbload.mdb_path(bank)
+    if not mdb.is_file():
+        return ("", "")
+    return (mdbload.file_hash(mdb), content_builder._rule_patch_version())
+
+
+def _manifest_matches(manifest: dict) -> bool:
+    """manifest 是否对应当前本机题库 + 规则（8.1 匹配规则）。"""
+    if not manifest:
+        return False
+    src_hash, patch_ver = _local_signature()
+    if not src_hash or not patch_ver:
+        return False
+    return (str(manifest.get("source_hash") or "") == src_hash
+            and str(manifest.get("rule_patch_version") or "") == patch_ver)
+
+
+def ensure_built(force: bool = False) -> None:
+    """确保有一个匹配当前题库/规则的内容版本；不匹配则后台静默重建（8.1）。
+
+    · 已激活版本与本机题库+规则匹配 → 直接跳过（日常启动零开销）；
+    · 首次安装 / 换了题库 / 改了 rule_patch.py → 后台构建 + 自动激活；
+    · `force=True` 用于校验失败的兜底（内容坏了也重建）。
+    构建在后台线程，不阻塞教师端启动；进度写 STATE.build 供前端展示。
+    """
+    with STATE._lock:
+        # 已有构建在跑，不重复起线程
+        if STATE.build.get("active"):
+            return
+        if not force and _manifest_matches(STATE.manifest):
+            return
+        STATE.build = {"active": True, "stage": "正在读取本机题库",
+                       "version": "", "error": ""}
+    t = threading.Thread(target=_build_thread, name="xk-content-build", daemon=True)
+    t.start()
+
+
 def _build_thread() -> None:
-    """后台线程：从当前题库自动构建内容包并激活。"""
+    """后台线程：从当前题库自动构建内容包并激活（失败不拖垮教师端）。"""
+    import logging
+    log = logging.getLogger("xk.content")
     try:
-        import logging
-        log = logging.getLogger("xk.content")
-        from pathlib import Path
         from src import config
-        from tools import make_content_pack
+        from src import content_builder
         bank = config.current_bank()
         if not bank:
-            STATE.error = "没有可用题库，无法自动构建内容包"
-            log.warning(STATE.error)
-            return
+            raise RuntimeError("没有可用题库，无法自动构建内容包")
         log.info("开始自动构建内容包：题库=%s", bank)
-        target = make_content_pack.build(bank, STATE.root, force=False, all_types=False)
+        STATE.build["stage"] = "正在生成内容包（题目 / 素材打包）"
+        # all_types：跟随教师端已配置的题型开关；没配过就按 manifest 的灰度，
+        # 与既有内容包保持一致（正式发布的全题型包重建后仍全开）。
+        configured = _flag("content_enabled_types")
+        try:
+            all_types = len(json.loads(configured)) > 2 if configured else \
+                len(STATE.manifest.get("enabled_remote_types") or []) > 2
+        except Exception:  # noqa: BLE001
+            all_types = False
+        target = content_builder.build(bank, STATE.root, force=True, all_types=all_types)
         version = target.name
+        STATE.build["stage"] = "正在激活内容版本"
         log.info("内容包构建完成：%s，正在激活...", version)
         activate(version)
+        STATE.build["stage"] = "完成"
+        STATE.build["version"] = version
         log.info("内容包已激活：%s", version)
     except Exception as e:  # noqa: BLE001
         STATE.error = "自动构建失败：%s: %s" % (type(e).__name__, e)
-        import logging
-        logging.getLogger("xk.content").warning(STATE.error)
-
-
-def ensure_built() -> None:
-    """若当前无内容版本，在后台线程中自动从题库构建。"""
-    with STATE._lock:
-        if STATE.version or STATE.error:
-            return
-    t = threading.Thread(target=_build_thread, name="xk-content-build", daemon=True)
-    t.start()
+        STATE.build["error"] = STATE.error
+        STATE.build["stage"] = "失败"
+        log.warning(STATE.error)
+    finally:
+        STATE.build["active"] = False

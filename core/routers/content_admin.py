@@ -52,6 +52,15 @@ async def rollback():
         raise HTTPException(400, str(e))
 
 
+@router.post("/rebuild", response_model=None)
+async def rebuild():
+    """手动重试自动构建（教师端顶栏失败态「重试构建」按钮）。"""
+    _guard()
+    from .. import content_service as cs
+    cs.ensure_built(force=True)
+    return cs.status()
+
+
 @router.post("/enabled-types", response_model=None)
 async def enabled_types(types: list[str] = Body(..., embed=True)):
     _guard()

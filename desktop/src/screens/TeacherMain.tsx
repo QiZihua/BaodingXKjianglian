@@ -15,6 +15,7 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { Popconfirm, useDraft, useToast } from "@/components/ui/feedback";
 import Countdown from "@/components/Countdown";
+import ContentBadge, { ContentDetailBar } from "@/components/ContentBadge";
 import { cn } from "@/lib/cn";
 import { klassLabel } from "@/lib/format";
 import { ApiError } from "@/lib/api";
@@ -732,6 +733,8 @@ export default function TeacherMain() {
           )}
 
           <div className="ml-auto flex items-center gap-2">
+            {/* ★ 5.2.0 / 8.1：题库内容就绪状态（自动构建可视化） */}
+            <ContentBadge />
             {helpCount > 0 ? (
               <Badge tone="danger" title="有学生在求指教">
                 {helpCount} 人求助
@@ -854,6 +857,9 @@ export default function TeacherMain() {
             </Button>
           </div>
         </header>
+
+        {/* ★ 5.2.0 / 8.1：构建中 / 失败时展开详情条；就绪时不占高度 */}
+        <ContentDetailBar onGoSettings={() => setPage("settings")} />
 
         {/* 课堂主线：与学生端步骤条同构，但讲的是**一堂课的周期**。
             只占 38px，学生页一屏 56 张卡的布局不受影响。 */}
