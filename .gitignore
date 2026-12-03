@@ -17,6 +17,10 @@ dist/
 build/
 build_teacher/
 *.spec
+# ★ 5.2.0 冻结内核 spec 是手写构建配置，不是 PyInstaller 临时产物：
+#   换机/克隆后必须能复现两端 sidecar，所以显式纳入版本控制。
+!core/core.spec
+!core/core.student.spec
 
 # 构建期派生的默认题库压缩包（由 tools/make_bank_zip.py 从 题库/ 生成）
 data/default_bank.zip
