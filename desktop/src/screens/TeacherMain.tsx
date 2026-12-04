@@ -70,6 +70,10 @@ const NAV_GROUPS: { title: string; keys: PageKey[] }[] = [
 const NAV_BOTTOM: PageKey[] = ["settings"];
 const navLabel = (k: PageKey) => NAV_ITEMS.find((n) => n.key === k)?.label ?? k;
 
+/* ★ 5.2.1：这几个页面还在快速打磨期，标签上标 Beta，老师一眼知道
+   「功能可用，但版本还可能变」。不要在页面里再放一遍说明，标签就够了。 */
+const BETA_PAGES = new Set<PageKey>(["reward", "wrong", "learn", "progress"]);
+
 /** 侧栏单个导航项：选中态在左侧加 3px 品牌竖条（本次改造新增）。 */
 function NavButton({
   pageKey,
@@ -84,10 +88,12 @@ function NavButton({
   collapsed: boolean;
   onSelect: (k: PageKey) => void;
 }) {
+  const beta = BETA_PAGES.has(pageKey);
   return (
     <button
       onClick={() => onSelect(pageKey)}
-      title={collapsed ? label : undefined}
+      title={collapsed ? `${label}${beta ? " · Beta" : ""}` : beta ? `${label} · Beta 功能` : undefined}
+      aria-label={beta ? `${label} Beta` : label}
       className={cn(
         "relative flex h-9 w-full items-center gap-2.5 rounded-[8px] px-3 text-[13px] text-left transition-colors",
         active ? "bg-nav-active font-medium text-white" : "hover:bg-nav-hover",
@@ -103,7 +109,28 @@ function NavButton({
         name={pageKey as NavIconName}
         className={cn("h-4 w-4 shrink-0", active ? "opacity-100" : "opacity-75")}
       />
-      {!collapsed ? label : null}
+      {!collapsed ? (
+        <>
+          <span className="min-w-0 truncate">{label}</span>
+          {beta ? (
+            <span
+              className={cn(
+                "ml-auto shrink-0 rounded-[4px] border px-1 py-[1px] text-[10px] font-semibold leading-none tracking-[0.02em]",
+                active
+                  ? "border-white/25 bg-white/10 text-white/85"
+                  : "border-brand/35 bg-brand/10 text-brand-soft",
+              )}
+            >
+              Beta
+            </span>
+          ) : null}
+        </>
+      ) : beta ? (
+        <span
+          aria-hidden
+          className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-brand ring-2 ring-brand/25"
+        />
+      ) : null}
     </button>
   );
 }
