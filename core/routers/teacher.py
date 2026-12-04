@@ -1053,6 +1053,7 @@ def wrong_export(body: dict) -> dict:
     mode = str(body.get("mode") or "class").strip()
     if mode not in ("class", "each", "both"):
         return _fail("BAD_MODE", "mode 只能是 class / each / both。")
+    hotspot = str(body.get("hotspot") or "").strip()
     d = db()
     info = d.session()
     sk, since = d.classroom_scope()
@@ -1076,7 +1077,13 @@ def wrong_export(body: dict) -> dict:
     seq = _next_classroom_seq(folder, stem)
     stamp = "%s_%02d" % (stem, seq)
     try:
-        snap = _wrong_snapshot(_filter(None, None, False))
+        if hotspot:
+            # 从学情页带热点来导出时，导出的内容必须和页面看到的筛选一致，
+            # 不能悄悄退回「全班全部错题」。
+            f = _filter(body.get("klass"), body.get("day"), bool(body.get("demo")))
+            snap = _wrong_snapshot(f, hotspot=hotspot)
+        else:
+            snap = _wrong_snapshot(_filter(None, None, False))
         files, nc, ne = _write_wrong_txt(
             snap, mode, folder=folder, stamp=stamp,
             klass=session_klass, label=label,

@@ -139,8 +139,14 @@ export const teacherApi = {
 
   /** 导出本堂错题清单（纯 TXT、不带姓名）。mode: class 全班讲义 /
    *  each 每人一份（按机号）/ both 两份都要。下课时还会自动生成一份全班讲义。 */
-  exportWrong: (mode: "class" | "each" | "both") =>
-    post<TeacherWrongExport>("/api/teacher/wrong/export", { mode }),
+  exportWrong: (mode: "class" | "each" | "both", f: TeacherFilter = {}) =>
+    post<TeacherWrongExport>("/api/teacher/wrong/export", {
+      mode,
+      hotspot: f.hotspot,
+      klass: f.klass,
+      day: f.day,
+      demo: f.demo,
+    }),
 
   /** 改本堂达标线；"auto" = 回到自动跟随下发题数 */
   setGoal: (goal: number | "auto") =>

@@ -157,7 +157,7 @@ export default function WrongPage({
     setExportOpen(false);
     setBusy(true);
     try {
-      const r = await teacherApi.exportWrong(mode);
+      const r = await teacherApi.exportWrong(mode, filter);
       // 导出是可逆操作：给成功 Toast + 产物位置，不弹结果 Modal、不需要二次确认
       flash(r.message || "已导出错题清单", "ok", r.folder);
     } catch (e) {
