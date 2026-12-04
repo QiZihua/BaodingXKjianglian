@@ -77,66 +77,66 @@ export default function SettingsPage({
   );
 }
 
+/* kv 行：左 92px 标签 + 右值（网络/数据/帮助/关于 共用，与原型一致） */
+function KV({ k, children }: { k: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[92px_1fr] items-baseline gap-2 text-[12.5px]">
+      <span className="text-ink-faint">{k}</span>
+      <span className="min-w-0">{children}</span>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ 网络与连接 */
+/* 版式与原型一致：一张「连接」卡 + kv 行 + 一条排查提示。
+   端口是只读的（由启动参数决定），不再放输入框假装能改。 */
 function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null }) {
-  const port = String(net?.port ?? 19100);
   const ips = net?.ips ?? [];
-  const used = net?.port;
+  const used = net?.port ?? 19100;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       <Card className="px-4 py-3">
-        <div className="mb-3 text-[13px] font-semibold">连接</div>
+        <div className="mb-2.5 flex items-center gap-2">
+          <h3 className="text-[13px] font-semibold">连接</h3>
+          <span className="text-[11.5px] text-ink-faint">学生机要连的就是这些地址</span>
+          <span className="flex-1" />
+          {net?.error ? <Badge tone="danger">服务异常</Badge> : <Badge tone="ok">监听中</Badge>}
+        </div>
 
-        <div className="space-y-3">
-          <div className="flex items-center gap-3">
-            <span className="w-[92px] shrink-0 text-[13px]">服务端口</span>
-            <TextInput value={port} onChange={() => {}} className="w-[110px]" disabled />
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled
-              title="端口由教师端启动参数决定，不能在界面里在线修改"
-            >
-              端口由启动参数决定
-            </Button>
-            {used !== undefined && Number(port) !== used ? (
-              <Badge tone="warn">当前在用 {used}</Badge>
-            ) : null}
-          </div>
-
-          <Alert tone="info" title="如何修改监听端口">
-            当前端口由启动参数 <code>--teacher-port</code> 或环境变量{" "}
-            <code>XK_TEACHER_PORT</code> 决定，改完需重启教师端服务；这里只用于查看与核对。
-            学生端也要填同一个端口才能上报成绩。
-          </Alert>
-
-          <div className="border-t border-line pt-3">
-            <div className="mb-1.5 text-[13px]">本机 IP</div>
-            <div className="text-[12px] text-ink-sub">
-              学生机要连的就是这些地址（连不上时让学生填教师端的这个 IP）。
-            </div>
-            <div className="mt-2 space-y-1">
-              {ips.length === 0 ? (
-                <div className="text-[12px] text-ink-faint">
-                  没有检测到局域网 IP。可能是没接网线或没连 Wi-Fi。
-                </div>
-              ) : (
-                ips.map((ip) => (
-                  <div key={ip} className="flex items-center gap-2">
-                    <code className="rounded-[8px] bg-card-alt px-2 py-0.5 text-[12px]">{ip}</code>
-                    <span className="text-[11px] text-ink-faint">
-                      {ip.startsWith("192.168.") || ip.startsWith("10.") ? "局域网地址" : "其他"}
-                    </span>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-
-          <div className="border-t border-line pt-3">
-            <div className="mb-1.5 text-[13px]">收发统计</div>
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-ink-sub">
+        <div className="space-y-1.5">
+          <KV k="服务端口">
+            <code className="rounded bg-card-alt px-1.5 py-0.5 text-[12px]">{used}</code>
+            <span className="ml-2 text-[11.5px] text-ink-faint">
+              由启动参数 <code>--teacher-port</code> / 环境变量 <code>XK_TEACHER_PORT</code> 决定，界面只读
+            </span>
+          </KV>
+          <KV k="内容服务">
+            <code className="rounded bg-card-alt px-1.5 py-0.5 text-[12px]">19101</code>
+            <span className="ml-2 text-[11.5px] text-ink-faint">
+              学生端从这里拉题面、传作答快照（防火墙要和 19100 一起放行）
+            </span>
+          </KV>
+          <KV k="本机 IP">
+            {ips.length === 0 ? (
+              <span className="text-[12px] text-ink-faint">
+                没有检测到局域网 IP。可能是没接网线或没连 Wi-Fi。
+              </span>
+            ) : (
+              <span className="flex flex-wrap items-center gap-1.5">
+                {ips.map((ip) => (
+                  <code key={ip} className="rounded-[8px] bg-card-alt px-2 py-0.5 text-[12px]">
+                    {ip}
+                  </code>
+                ))}
+                <span className="text-[11.5px] text-ink-faint">
+                  （连不上时让学生填这个 IP）
+                </span>
+              </span>
+            )}
+          </KV>
+          <KV k="收发统计">
+            <span className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-ink-sub">
               <span>
                 收到成绩 <b className="tnum">{net?.stats?.reports ?? 0}</b>
               </span>
@@ -149,34 +149,32 @@ function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null
               <span>
                 广播发现 <b className="tnum">{net?.stats?.discover ?? 0}</b>
               </span>
-              {net?.error ? <span className="text-danger">服务异常：{net.error}</span> : null}
-            </div>
-            {(net?.stats?.discover ?? 0) === 0 ? (
-              <div className="mt-2 rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[12px] text-warn">
-                还没有学生机的广播探测到达。★ 学生机连不上教师端时，先查防火墙与网段是否一致。
-              </div>
-            ) : null}
-          </div>
-
-          <div className="border-t border-line pt-3">
-            <div className="mb-1 text-[13px]">内容服务</div>
-            <div className="text-[12px] text-ink-sub">
-              学生端从这里拉题面与上传作答快照。防火墙要和 19100 一起放行：
-              <code className="ml-1 rounded bg-card-alt px-1.5 py-0.5">19101</code>
-            </div>
-          </div>
-
-          <div className="border-t border-line pt-3">
-            <div className="mb-1 text-[13px]">归档目录</div>
-            <div className="text-[12px] text-ink-sub break-all">{info.archiveDir || "（未设置）"}</div>
-          </div>
+            </span>
+          </KV>
+          <KV k="归档目录">
+            <span className="break-all text-[12px] text-ink-sub">
+              {info.archiveDir || "（未设置）"}
+            </span>
+          </KV>
         </div>
+
+        {(net?.stats?.discover ?? 0) === 0 ? (
+          <div className="mt-2.5 rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[11.5px] leading-[1.7] text-[#8a4b04]">
+            还没有学生机的广播探测到达。<b>学生机连不上时：</b>先确认与教师机同网段，
+            再查教师机防火墙是否放行 19100 与 19101。
+          </div>
+        ) : (
+          <div className="mt-2.5 rounded-[8px] border border-brand/25 bg-brand-soft px-3 py-2 text-[11.5px] leading-[1.7] text-[#1e40af]">
+            学生机连不上时：先确认与教师机同网段，再查教师机防火墙是否放行 19100 与 19101。
+          </div>
+        )}
       </Card>
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ 数据与归档 */
+/* 版式与原型一致：一张 kv 卡（归档目录/归档记录）+ 一张导入卡。 */
 function DataPanel({ info }: { info: TeacherSettings }) {
   const [path, setPath] = useState("");
   const [mode, setMode] = useState<"merge" | "replace">("merge");
@@ -248,14 +246,69 @@ function DataPanel({ info }: { info: TeacherSettings }) {
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       <Card className="px-4 py-3">
-        <div className="mb-3 text-[13px] font-semibold">导入成绩包</div>
-        <div className="text-[12px] text-ink-sub">教师机之间换机器、把归档导回来时用。</div>
+        <div className="mb-2.5 flex items-center gap-2">
+          <h3 className="text-[13px] font-semibold">成绩与归档</h3>
+          <span className="text-[11.5px] text-ink-faint">换机、清库前先看这里</span>
+        </div>
+        <div className="space-y-1.5">
+          <KV k="归档目录">
+            <span className="break-all text-[12px] text-ink-sub">
+              {info.archiveDir || "（未设置）"}
+            </span>
+          </KV>
+          <KV k="归档记录">
+            {archives ? (
+              <span className="text-[12px] text-ink-sub">
+                归档过 <b className="tnum">{archives.count}</b> 次 · 累计{" "}
+                <b className="tnum">{archives.totalReports}</b> 条成绩 · 最近一次{" "}
+                {archives.lastTs
+                  ? new Date(archives.lastTs * 1000).toLocaleString("zh-CN")
+                  : "—"}
+              </span>
+            ) : (
+              <span className="text-[12px] text-ink-faint">读取中…</span>
+            )}
+          </KV>
+          <KV k="一键归档">
+            <span className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={busy}
+                onClick={() => setArchiveOpen(true)}
+              >
+                归档并清空当前库
+              </Button>
+              <span className="text-[11.5px] text-ink-faint">
+                会先打包存档再清空；操作前会再确认一次
+              </span>
+            </span>
+          </KV>
+        </div>
+        {archiveMsg ? (
+          <Alert
+            tone="ok"
+            className="mt-2"
+            action={{ label: "关闭", onClick: () => setArchiveMsg(null) }}
+          >
+            {archiveMsg}
+          </Alert>
+        ) : null}
+      </Card>
 
-        <div className="mt-3 space-y-3">
-          <div className="flex items-center gap-3">
-            <span className="w-[92px] shrink-0 text-[13px]">成绩包</span>
+      <Card className="px-4 py-3">
+        <div className="mb-2.5 flex items-center gap-2">
+          <h3 className="text-[13px] font-semibold">导入成绩包</h3>
+          <span className="text-[11.5px] text-ink-faint">
+            教师机之间换机器、把归档导回来时用（.json）
+          </span>
+        </div>
+
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-2">
+            <span className="w-[92px] shrink-0 text-[12.5px] text-ink-faint">成绩包</span>
             <TextInput
               value={path}
               onChange={setPath}
@@ -278,8 +331,8 @@ function DataPanel({ info }: { info: TeacherSettings }) {
             </Button>
           </div>
 
-          <div className="flex items-center gap-3">
-            <span className="w-[92px] shrink-0 text-[13px]">导入方式</span>
+          <div className="flex items-center gap-2">
+            <span className="w-[92px] shrink-0 text-[12.5px] text-ink-faint">导入方式</span>
             <span className="flex gap-1.5">
               {[
                 { v: "merge" as const, l: "追加（保留现有记录）" },
@@ -321,46 +374,6 @@ function DataPanel({ info }: { info: TeacherSettings }) {
           <Button size="sm" variant="primary" loading={busy} onClick={() => void doImport()}>
             导入
           </Button>
-        </div>
-      </Card>
-
-      <Card className="px-4 py-3">
-        <div className="mb-2 text-[13px] font-semibold">归档</div>
-        {archives ? (
-          <div className="space-y-1 text-[12px] text-ink-sub">
-            <div>
-              归档过 <b className="tnum">{archives.count}</b> 次
-            </div>
-            <div>
-              累计归档 <b className="tnum">{archives.totalReports}</b> 条成绩
-            </div>
-            <div>
-              最近一次：
-              {archives.lastTs ? new Date(archives.lastTs * 1000).toLocaleString("zh-CN") : "—"}
-            </div>
-          </div>
-        ) : (
-          <div className="text-[12px] text-ink-faint">读取中…</div>
-        )}
-        <div className="mt-2 break-all text-[12px] text-ink-faint">
-          目录：{info.archiveDir || "（未设置）"}
-        </div>
-        {archiveMsg ? (
-          <Alert
-            tone="ok"
-            className="mt-2"
-            action={{ label: "关闭", onClick: () => setArchiveMsg(null) }}
-          >
-            {archiveMsg}
-          </Alert>
-        ) : null}
-        <div className="mt-3 flex items-center gap-2">
-          <Button size="sm" variant="danger" disabled={busy} onClick={() => setArchiveOpen(true)}>
-            归档并清空当前库
-          </Button>
-          <span className="text-[12px] text-ink-faint">
-            会先打包存档再清空；操作前会再确认一次
-          </span>
         </div>
       </Card>
 
@@ -410,29 +423,32 @@ function HelpPanel({
   onGoNet: () => void;
 }) {
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       <Card className="px-4 py-3">
-        <div className="mb-2 text-[13px] font-semibold">出问题时先看这里</div>
-        <div className="space-y-1.5 text-[12px]">
-          <div className="grid grid-cols-[92px_1fr] gap-2">
-            <span className="text-ink-faint">运行日志</span>
+        <div className="mb-2.5 flex items-center gap-2">
+          <h3 className="text-[13px] font-semibold">出问题时先看这里</h3>
+          <span className="text-[11.5px] text-ink-faint">三件事能定位绝大多数故障</span>
+        </div>
+        <div className="space-y-1.5">
+          <KV k="运行日志">
             <code className="break-all text-[11.5px]">%TEMP%\xk-shell.log</code>
-          </div>
-          <div className="grid grid-cols-[92px_1fr] gap-2">
-            <span className="text-ink-faint">判分异常</span>
-            <span className="text-ink-sub">
+            <span className="ml-2 text-[11.5px] text-ink-faint">
+              壳与内核的启动/报错都写在这里
+            </span>
+          </KV>
+          <KV k="判分异常">
+            <span className="text-[12px] text-ink-sub">
               先在「题库与判分」核对当前版本与题型开关 —— 题型没开，学生交卷会判分失败。
             </span>
-          </div>
-          <div className="grid grid-cols-[92px_1fr] gap-2">
-            <span className="text-ink-faint">学生连不上</span>
-            <span className="text-ink-sub">
+          </KV>
+          <KV k="学生连不上">
+            <span className="text-[12px] text-ink-sub">
               先看本机 IP 与收发统计，再查防火墙是否放行 19100/19101。
               <button className="ml-1 text-brand-dark underline" onClick={onGoNet}>
                 去网络设置
               </button>
             </span>
-          </div>
+          </KV>
         </div>
       </Card>
 
@@ -443,33 +459,41 @@ function HelpPanel({
 
 /* ------------------------------------------------------------------ 关于 */
 function AboutPanel({ info }: { info: TeacherSettings }) {
-  const [open, setOpen] = useState<"thanks" | "disclaimer" | null>(null);
+  const [open, setOpen] = useState<"thanks" | "disclaimer" | "features" | null>(null);
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       <Card className="px-4 py-3">
-        <div className="mb-2 text-[13px] font-semibold">版本信息</div>
-        <div className="space-y-1.5 text-[12.5px]">
-          <div className="grid grid-cols-[92px_1fr] gap-2">
-            <span className="text-ink-faint">教师端</span>
-            <span>
+        <div className="mb-2.5 flex items-center gap-2">
+          <h3 className="text-[13px] font-semibold">版本信息</h3>
+          <span className="text-[11.5px] text-ink-faint">换机排查时先核对这里</span>
+        </div>
+        <div className="space-y-1.5">
+          <KV k="教师端">
+            <span className="text-[12.5px]">
               {info.app ?? "信考讲练教师端"}　v{info.version ?? "—"}
             </span>
-          </div>
-          <div className="grid grid-cols-[92px_1fr] gap-2">
-            <span className="text-ink-faint">配套学生端</span>
-            <span>{info.student ?? "—"}</span>
-          </div>
-          <div className="grid grid-cols-[92px_1fr] gap-2">
-            <span className="text-ink-faint">运行环境</span>
-            <span>{info.office ?? "—"}</span>
-          </div>
+          </KV>
+          <KV k="配套学生端">
+            <span className="text-[12.5px]">{info.student ?? "—"}</span>
+          </KV>
+          <KV k="运行环境">
+            <span className="text-[12.5px]">{info.office ?? "—"}</span>
+          </KV>
         </div>
+
         {info.features ? (
-          <div className="mt-3 border-t border-line pt-2.5">
-            <div className="mb-1 text-[12px] text-ink-faint">功能说明</div>
-            <pre className="whitespace-pre-wrap break-words font-sans text-[12.5px] leading-[1.7]">
-              {info.features}
-            </pre>
+          <div className="mt-2.5 border-t border-line pt-2">
+            <button
+              className="text-[11.5px] text-brand-dark"
+              onClick={() => setOpen(open === "features" ? null : "features")}
+            >
+              {open === "features" ? "▾" : "▸"} 功能说明
+            </button>
+            {open === "features" ? (
+              <pre className="mt-1.5 whitespace-pre-wrap break-words font-sans text-[12px] leading-[1.7]">
+                {info.features}
+              </pre>
+            ) : null}
           </div>
         ) : null}
       </Card>
@@ -491,7 +515,7 @@ function AboutPanel({ info }: { info: TeacherSettings }) {
             免责声明
           </Button>
         </div>
-        {open ? (
+        {open === "thanks" || open === "disclaimer" ? (
           <pre className="mt-2.5 whitespace-pre-wrap break-words border-t border-line pt-2.5 font-sans text-[12.5px] leading-[1.75]">
             {(open === "thanks" ? info.thanks : info.disclaimer) ?? ""}
           </pre>

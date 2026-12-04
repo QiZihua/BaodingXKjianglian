@@ -38,7 +38,15 @@ function fmtTime(s: string): string {
   if (!s) return "—";
   const d = new Date(s);
   if (Number.isNaN(d.getTime())) return s;
-  return d.toLocaleString("zh-CN", { hour12: false }).replace(/\//g, "-");
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const now = new Date();
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86400000);
+  if (diff === 0) return `今天 ${hm}`;
+  if (diff === 1) return `昨天 ${hm}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate(),
+  ).padStart(2, "0")} ${hm}`;
 }
 
 function shortVer(v: string): string {
@@ -246,8 +254,17 @@ export default function ContentPanel() {
             {failed ? "重试构建" : "重新构建"}
           </Button>
         ) : (
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void load()}>
-            刷新
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={busy}
+            title="重新读取本机内容版本；本机未配置远程更新源时不会下载"
+            onClick={() => {
+              void load();
+              setMsg("已是最新（本机未配置远程更新源，更新请用下方「导入更新补丁」）");
+            }}
+          >
+            检查更新
           </Button>
         )}
       </div>
