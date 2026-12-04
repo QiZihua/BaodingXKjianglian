@@ -164,10 +164,13 @@ def _patch_copy_para(q, bd, wrong_rel, right_rel):
 
 
 def _patch_0610001(q, bd):
-    # 1.将EXAM9-1的"数据.xlsx"复制到EXAM9-2 → 应判 EXAM9-2\数据.xlsx 存在
-    #   注：第2小题会把它重命名为"统计.xlsx"，届时由 _fs_widematch 认下
-    #   （同目录下的另一个 select 候选），所以做对仍能满分。
-    _patch_copy_para(q, bd, r"WINKT\EXAM9-1\数据.xlsx", r"WINKT\EXAM9-2\数据.xlsx")
+    # 1.将EXAM9-1的"数据.xlsx"复制到EXAM9-2，2.再重命名为"统计.xlsx"。
+    #   两步是连续的：复制后**必须**重命名，最终 EXAM9-2 里只应有"统计.xlsx"，
+    #   "数据.xlsx"只是中间态，不应单独计分——否则学生只复制不重命名
+    #   （EXAM9-2\数据.xlsx 存在）也会白得第 1 小题的 5 分。
+    #   所以第 1 小题（复制）的判分点直接指向最终成果"统计.xlsx"存在，
+    #   与第 2 小题（重命名）一致：做对（复制+重命名）才满分，只复制得 0 分。
+    _patch_copy_para(q, bd, r"WINKT\EXAM9-1\数据.xlsx", r"WINKT\EXAM9-2\统计.xlsx")
 
 
 def _patch_0612001(q, bd):
