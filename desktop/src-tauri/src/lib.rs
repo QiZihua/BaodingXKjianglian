@@ -479,6 +479,11 @@ fn bank_root() -> Option<String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let entry = entry_kind();
+    log(&format!(
+        "[shell] ===== run() 开始 entry={entry} v{} =====",
+        env!("XK_APP_VERSION")
+    ));
+    log("[shell] 注册插件 / Builder 开始");
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
@@ -505,14 +510,18 @@ pub fn run() {
             teach_open, pick_file
         ])
         .setup(move |app| {
+            log("[shell] setup 进入（build() 已返回，窗口已创建）");
             if let Some(st) = app.try_state::<ShellState>() {
                 st.boot.lock().unwrap().entry = entry.to_string();
             }
+            log("[shell] 状态已初始化，准备托盘/标题");
             // ★ C19 托盘保活（**教师端才有**）：
             //   3.x 的教师端关窗口 = 缩到托盘继续收成绩 —— 一节课中间老师误关
             //   窗口，学生成绩就断了。学生端不做托盘（误关就该关）。
             if entry == "teacher" {
+                log("[shell] 开始建托盘…");
                 setup_tray(app.handle());
+                log("[shell] 托盘函数返回");
             }
             if let Some(win) = app.get_webview_window("main") {
                 // 标题跟着入口走：任务栏里能一眼分清学生端/教师端
@@ -526,6 +535,7 @@ pub fn run() {
             }
 
             let handle = app.handle().clone();
+            log("[shell] 准备 spawn boot_core");
             tauri::async_runtime::spawn(async move {
                 // 先起 sidecar，注入循环同时覆盖「sidecar 就绪」前后的两个阶段
                 let h2 = handle.clone();
