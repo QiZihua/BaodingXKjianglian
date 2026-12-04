@@ -65,11 +65,8 @@ def read(path: str | Path) -> dict:
 
 
 # --------------------------------------------------------------------------- 叠加
-def apply_to(base_dir: Path, patch: dict, dst: Path) -> None:
-    """把 base_dir 完整复制到 dst，再叠加补丁的文件、删除 removes。"""
-    if dst.exists():
-        shutil.rmtree(dst, ignore_errors=True)
-    shutil.copytree(base_dir, dst)
+def overlay(dst: Path, patch: dict) -> None:
+    """把一个补丁叠加到已经存在的目录上（不复制基线，供链式补齐连续调用）。"""
     for rel, data in patch["files"].items():
         target = dst / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -88,6 +85,14 @@ def apply_to(base_dir: Path, patch: dict, dst: Path) -> None:
             p.unlink()
         except OSError:
             pass
+
+
+def apply_to(base_dir: Path, patch: dict, dst: Path) -> None:
+    """把 base_dir 完整复制到 dst，再叠加补丁的文件、删除 removes。"""
+    if dst.exists():
+        shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(base_dir, dst)
+    overlay(dst, patch)
 
 
 # --------------------------------------------------------------------------- 差异
@@ -181,6 +186,18 @@ _FIELD_LABEL = {
 _TRUNC = 160
 
 
+def _title_of(item: dict) -> str:
+    """列表里给人看的「题名」：优先题干，其次 title。
+
+    题库里 title 经常是「单项选择题」这类类型标签，用它做明细标题
+    老师根本认不出是哪道题。
+    """
+    stem = _short(item.get("stem"))
+    if stem:
+        return stem
+    return _short(item.get("title")) or "（无题干）"
+
+
 def _short(value) -> str:
     if isinstance(value, (list, tuple)):
         parts = []
@@ -218,7 +235,7 @@ def diff_dirs(old_root: Path, new_root: Path, limit: int = 200) -> dict:
         items.append({
             "qid": int(qid), "code": it.get("no") or it.get("code"),
             "type": it.get("type"), "qtype": it.get("qtype"),
-            "title": it.get("title") or _short(it.get("stem")),
+            "title": _title_of(it),
             "change": "add", "fields": [],
             "scores": [{"op": "plus", "text": d, "from": "", "to": "%.1f 分" % s}
                        for _, d, s, _sig in steps],
@@ -230,7 +247,7 @@ def diff_dirs(old_root: Path, new_root: Path, limit: int = 200) -> dict:
         items.append({
             "qid": int(qid), "code": it.get("no") or it.get("code"),
             "type": it.get("type"), "qtype": it.get("qtype"),
-            "title": it.get("title") or _short(it.get("stem")),
+            "title": _title_of(it),
             "change": "del", "fields": [],
             "scores": [{"op": "minus", "text": d, "from": "%.1f 分" % s, "to": ""}
                        for _, d, s, _sig in steps],
@@ -301,7 +318,7 @@ def diff_dirs(old_root: Path, new_root: Path, limit: int = 200) -> dict:
             "qid": int(qid),
             "code": b.get("no") or b.get("code"),
             "type": b.get("type"), "qtype": b.get("qtype"),
-            "title": b.get("title") or _short(b.get("stem")),
+            "title": _title_of(b),
             "change": change, "fields": fields, "scores": scores,
         })
 

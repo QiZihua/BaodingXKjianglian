@@ -50,6 +50,9 @@ def main() -> int:
     ap.add_argument("--new", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--note", default="")
+    ap.add_argument("--lineage", default="",
+                    help="逗号分隔的版本链（如 v1,v2,v3）。留空则默认 [base, target]。"
+                         "用来声明这个补丁是从哪条链一路叠出来的，便于链式补齐校验。")
     args = ap.parse_args()
 
     base, new, out = Path(args.base), Path(args.new), Path(args.out)
@@ -82,11 +85,22 @@ def main() -> int:
         print("× 新目录缺内容文件：%s" % ", ".join(sorted(missing)))
         return 2
 
+    if args.lineage.strip():
+        lineage = [x.strip() for x in args.lineage.split(",") if x.strip()]
+        if not lineage or lineage[0] != base_v or lineage[-1] != target_v:
+            print("× --lineage 必须从基线开始、到目标结束：%s … %s" % (base_v, target_v))
+            return 2
+    else:
+        lineage = [base_v, target_v]
+
     desc = {
         "format": "xk-xkpack/2",
         "kind": "patch",
         "base_version": base_v,
         "target_version": target_v,
+        # lineage：有序版本链，从最早基线到目标。链式补齐时用它判断
+        # 「这个补丁接在哪一版后面」，也便于人工核对。
+        "lineage": lineage,
         "created_at": nm.get("created_at") or time.strftime("%Y-%m-%dT%H:%M:%S"),
         "note": args.note or "",
         "removes": sorted(removed),
@@ -101,6 +115,7 @@ def main() -> int:
     size = out.stat().st_size
     print("✓ 已生成 %s（%.1f KB）" % (out, size / 1024))
     print("  基线 %s → 目标 %s" % (base_v, target_v))
+    print("  lineage %d 步：%s" % (len(lineage), " → ".join(v[-8:] for v in lineage)))
     print("  变更文件 %d 个，删除 %d 个" % (len(changed), len(removed)))
     for rel in changed[:12]:
         print("    ~ %s" % rel)

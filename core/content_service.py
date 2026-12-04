@@ -340,11 +340,54 @@ def preview_patch(path: str) -> dict:
     return cpatch.preview(path, STATE.root / STATE.version)
 
 
+def _find_chain(start: str, goal: str, max_steps: int = 6) -> list:
+    """在本机补丁库里找 start → goal 的连续补丁链（按 base→target 串联）。
+
+    返回 [(补丁文件, 该步目标版本), …]；找不到返回 []。
+    只读 patch.json，不解压内容，几十个补丁也是毫秒级。
+    """
+    from . import content_patch as cpatch
+    edges: dict = {}
+    try:
+        files = sorted(patches_dir().glob("*.xkpack"))
+    except Exception:  # noqa: BLE001
+        files = []
+    for f in files:
+        try:
+            d = cpatch.read(f)["descriptor"]
+        except Exception:  # noqa: BLE001
+            continue
+        b = str(d.get("base_version") or "")
+        t = str(d.get("target_version") or "")
+        if b and t and b != t:
+            edges.setdefault(b, []).append((t, f))
+    if not edges:
+        return []
+
+    from collections import deque
+    q = deque([(start, [])])
+    seen = {start}
+    while q:
+        cur, path = q.popleft()
+        if cur == goal:
+            return path
+        if len(path) >= max_steps:
+            continue
+        for t, f in edges.get(cur, []):
+            if t in seen:
+                continue
+            seen.add(t)
+            q.append((t, path + [(f, t)]))
+    return []
+
+
 def import_patch(path: str, now: bool = False) -> dict:
     """导入增量补丁：校验 → 落成新版本目录 → （下课后）生效。
 
-    · now=True 或当前没有课在上 → 立即切换；
-    · 否则记为待生效，等「下课」时由 apply_pending() 切换。
+    · 当前版本不等于补丁基线时，**自动链式补齐**：从本机补丁库找一条
+      当前 → 基线的连续补丁链，逐个叠加到同一份 staging，
+      最后一次性落成目标版本（不产生中间版本，也不会被 cleanup 清掉）。
+    · now=True 或当前没有课在上 → 立即切换；否则记为待生效，下课后切换。
     """
     from . import content_patch as cpatch
     src = Path(str(path or ""))
@@ -355,17 +398,30 @@ def import_patch(path: str, now: bool = False) -> dict:
 
     if not STATE.version:
         raise RuntimeError("当前还没有可用的内容版本，无法应用补丁")
-    if base_version != STATE.version:
-        raise ValueError(
-            "补丁基线不匹配：当前是 %s，补丁要求 %s。请先导入对应的前置补丁。"
-            % (STATE.version, base_version))
     if target in versions():
         raise ValueError("目标版本 %s 已存在（这个补丁可能已经装过）" % target)
 
+    current = STATE.version
+    chain: list = []
+    if base_version != current:
+        chain = _find_chain(current, base_version)
+        if not chain:
+            raise ValueError(
+                "补丁基线不匹配：当前是 %s，补丁要求 %s；本机补丁库里也没有可补齐的中间补丁。"
+                "请先导入中间版本的补丁，或改用针对当前版本生成的补丁。"
+                % (current, base_version))
+
     STATE.root.mkdir(parents=True, exist_ok=True)
     staging = STATE.root / (".staging-" + uuid.uuid4().hex)
+    applied = [current]
     try:
-        cpatch.apply_to(STATE.root / base_version, patch, staging)
+        shutil.copytree(STATE.root / current, staging)
+        for f, step_target in chain:
+            cpatch.overlay(staging, cpatch.read(f))
+            applied.append(str(step_target))
+        cpatch.overlay(staging, patch)
+        applied.append(target)
+
         manifest = contentpack.load_json(staging / "manifest.json")
         if str(manifest.get("bank_version") or "") != target:
             raise ValueError("补丁 manifest 的 bank_version 与 patch.json 的 target_version 不一致")
@@ -392,14 +448,26 @@ def import_patch(path: str, now: bool = False) -> dict:
     except OSError:
         _size = 0
     _write_source(target, "patch", src.name, base_version=base_version, size=_size)
+    # 记录补齐链（换机后能看出「这一版是叠了几步上来的」）
+    try:
+        contentpack.write_json(STATE.root / target / "source.json", {
+            "kind": "patch", "name": src.name,
+            "base_version": base_version, "size": int(_size or 0),
+            "lineage": applied,
+            "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        })
+    except Exception:  # noqa: BLE001
+        pass
 
     if now or not _session_on():
         st = activate(target)
         st["applied_now"] = True
+        st["chain"] = applied
         return st
     _flag("content_pending_version", target)
     st = status()
     st["applied_now"] = False
+    st["chain"] = applied
     return st
 
 

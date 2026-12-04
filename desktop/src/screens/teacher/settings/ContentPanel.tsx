@@ -148,10 +148,12 @@ export default function ContentPanel() {
       setPreview(null);
       setPatchPath("");
       await load();
+      const steps = Math.max(0, (r.chain?.length ?? 0) - 2);
+      const suffix = steps > 0 ? `（自动补齐了 ${steps} 个中间版本）` : "";
       setMsg(
         r.pending_version
-          ? "补丁已保存到本机补丁库，本节课下课后自动生效"
-          : "补丁已生效（当前没有课在上）",
+          ? `补丁已保存到本机补丁库，本节课下课后自动生效${suffix}`
+          : `补丁已生效（当前没有课在上）${suffix}`,
       );
       setStatus(r);
     } catch (e) {

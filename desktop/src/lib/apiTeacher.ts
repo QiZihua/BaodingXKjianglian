@@ -587,6 +587,8 @@ export type ContentStatus = {
   versions: string[];
   /** 待生效版本（导了补丁但还没到下课/没切换）—— 空串表示没有 */
   pending_version?: string;
+  /** 本次导入实际走过的版本链（含自动链式补齐的中间版本） */
+  chain?: string[];
   error: string;
   /** 8.1 后台自动构建进度（顶栏状态徽标读这里） */
   build: {
