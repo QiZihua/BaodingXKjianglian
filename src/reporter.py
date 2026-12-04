@@ -561,15 +561,16 @@ def _me(kind):
             "host": host_name(), "ts": int(time.time())}
 
 
-def start_call_watch(on_calls, on_help=None, on_assign=None, on_ban=None):
+def start_call_watch(on_calls, on_help=None, on_assign=None, on_ban=None,
+                     on_content=None):
     """启动后台轮询：老师有没有点我的名 / 有没有给我发指导 / 有没有下发题目。
 
     学生端**只做出站短连接**（见 netproto 模块注释），所以这里不需要开端口、
     也不需要教师端能反向连过来。老师点了名，学生端在 :data:`netproto.POLL_GAP`
     秒内收到并回调。
 
-    ``on_calls`` / ``on_help`` / ``on_assign`` / ``on_ban`` 都在**后台线程**里
-    被调用，界面层自己负责切回主线程（Qt 用信号、Tk 用 ``root.after(0, ...)``）。
+    ``on_calls`` / ``on_help`` / ``on_assign`` / ``on_ban`` / ``on_content``
+    都在**后台线程**里被调用，界面层自己负责切回主线程。
     回调抛异常不影响轮询继续。
 
     ``on_assign(assign)`` 的 ``assign`` 是老师下发的题目：
@@ -577,6 +578,10 @@ def start_call_watch(on_calls, on_help=None, on_assign=None, on_ban=None):
     （或这批题已经全部满分做完了 —— 此时学生端恢复普通题目列表）。
 
     ``on_ban(on)``：老师是否开了「禁止请教」（此时求指教按钮应禁用）。
+
+    ``on_content(version)``：教师端内容包版本**变了**才回调（题库热更新）。
+    学生端据此重拉索引 —— 否则新加的题、删掉的题在已运行的学生端上永远
+    看不到（学生机常整节课不关机）。
 
     轮询用 ``resolve()``（读缓存）而不是 ``force=True``：地址由
     :func:`start_auto` 那个线程负责找，这里只是搭车，别重复广播。
@@ -633,6 +638,16 @@ def start_call_watch(on_calls, on_help=None, on_assign=None, on_ban=None):
                                 _ban_help = ban
                                 if on_ban:
                                     on_ban(ban)
+                            # 内容包版本：每次都交给上层判断（它自己比对，
+                            # 相同就零成本返回）。不能只在"变了"时回调 ——
+                            # 上一次重拉如果因为教师端正在构建而失败，就再也
+                            # 没有第二次机会了。
+                            cv = str(rep.get("content_version") or "")
+                            if cv and on_content:
+                                try:
+                                    on_content(cv)
+                                except Exception:
+                                    pass
             except Exception:
                 pass
             time.sleep(netproto.POLL_GAP)

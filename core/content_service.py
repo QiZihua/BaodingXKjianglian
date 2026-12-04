@@ -84,10 +84,32 @@ def _clear_flag(name: str) -> None:
 
 
 def token() -> str:
-    if not STATE.token:
-        STATE.token = (os.environ.get("XK_CONTENT_TOKEN") or "").strip() \
-            or secrets.token_urlsafe(24)
-    return STATE.token
+    """内容服务 token。
+
+    ★ 必须**跨重启保持稳定**：学生端在启动时 ping 一次拿到 token 并一直用，
+      如果教师端每次启动都随机换 token，那么教师端一重启（关机、崩溃重启、
+      装补丁后重启）全部学生端立刻 401 —— 拉不到题面、传不了快照，
+      而学生端并不知道要重新 ping。首次生成后落进教师端库，重启沿用。
+    """
+    if STATE.token:
+        return STATE.token
+    env = (os.environ.get("XK_CONTENT_TOKEN") or "").strip()
+    if env:
+        STATE.token = env
+        return env
+    saved = ""
+    try:
+        saved = _flag("content_token")
+    except Exception:  # noqa: BLE001  （库还没就绪时退回随机值，不阻断启动）
+        saved = ""
+    if not saved:
+        saved = secrets.token_urlsafe(24)
+        try:
+            _flag("content_token", saved)
+        except Exception:  # noqa: BLE001
+            pass
+    STATE.token = saved
+    return saved
 
 
 def port() -> int:

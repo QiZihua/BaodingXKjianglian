@@ -83,6 +83,19 @@ def _on_assign(assign, server_now=None) -> None:
         pass
 
 
+def _on_content_version(version: str) -> None:
+    """教师端换了内容包版本（题库/规则热更新）→ 重拉远程索引。
+
+    学生端**软件本体不更新**的前提：题库换了学生端要能自己跟上。
+    重拉完成后 remote_bank 会推 ``{"type":"bank"}`` 事件，前端据此重画题目栏。
+    """
+    try:
+        from .. import remote_bank as rb
+        rb.note_version(version)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def start_watch() -> None:
     """启动教室呼叫轮询。
 
@@ -115,7 +128,8 @@ def start_watch() -> None:
         # ★ on_assign 之前是 None —— 老师「下发本题给全班」后学生端压根不领取，
         #   题目栏还是普通列表。现在接回去了（3.x 同一口径）。
         reporter.start_call_watch(call_router.on_calls, on_help=_on_help,
-                                 on_assign=_on_assign, on_ban=_on_ban)
+                                 on_assign=_on_assign, on_ban=_on_ban,
+                                 on_content=_on_content_version)
     except Exception:
         # 兜住一切，但**要说出来**：静默失败会让人以为"老师那边没发"
         import logging

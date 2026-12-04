@@ -88,5 +88,5 @@ desktop/src-tauri/binaries/*.exe
 .tmp-test/
 
 # 原型/验证截图与本地调试页不入库
- desktop/prototype/_*.png
+desktop/prototype/_*.png
 desktop/public/_seed.html

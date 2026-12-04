@@ -140,9 +140,14 @@ def open_asset_impl(body: dict) -> dict:
 
 @router.get("/status", response_model=None)
 async def remote_status() -> dict:
-    """学生端顶栏读它：教师端在不在、用的哪个内容版本。"""
+    """学生端顶栏读它：教师端在不在、用的哪个内容版本。
+
+    ★ 统一 {ok, data} 信封：前端 ``request()`` 只取 ``body.data``，
+      之前直接返回扁平 dict，于是「已连接教师端 · N 题」那条状态栏
+      从来没显示过（读到的永远是 undefined）。
+    """
     from ..services import remote_exam
-    return remote_exam.status()
+    return {"ok": True, "data": remote_exam.status()}
 
 
 @router.post("/asset", response_model=None)

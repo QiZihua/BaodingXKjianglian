@@ -493,6 +493,11 @@ export default function StudentMain({ mode = "student", offline = false, progres
     } else if (ev.type === "assign") {
       // 老师下发了题（或这批题做完了）→ 立刻刷新题目栏
       void loadAssign();
+    } else if (ev.type === "bank") {
+      /* 教师端换了内容包版本（题库/规则热更新）→ 重拉目录。
+         老师在设置里装了补丁、下课后切换版本，学生端软件不用更新，
+         但题目栏必须跟着刷新，否则新加的题刷不出来、删掉的题还挂着。 */
+      kernel.reload();
     } else if (ev.type === "race") {
       // 老师开 / 关竞赛：增量直达，学生端右栏零延迟出现 / 收起（再补一次全量拿榜单数据）
       void loadRace();

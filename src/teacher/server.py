@@ -29,6 +29,25 @@ import time
 from .. import netproto, diaglog
 from . import db
 
+def _content_version() -> str:
+    """教师端当前内容包版本（供学生端感知题库热更新）。
+
+    ★ 为什么放在 poll_ack 里：学生端启动时只拉一次索引，之后不再刷新。
+      教师端下课后切了带新题 / 删了题的版本，已经在跑的学生端会一直显示
+      旧列表（机房学生机常常整节课不关机）。轮询每 2.5 秒一次，顺手带一个
+      十几字节的版本号，学生端发现变了就自己重拉索引。
+
+    延迟导入：core 与 src 互相依赖，模块加载期不能直接 import core。
+    学生端内核里没有 core.content_service（spec 已排除），导入失败返回空串
+    即可 —— 学生端自己不会走到这里。
+    """
+    try:
+        from core import content_service as cs
+        return str(cs.STATE.version or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _own_ips():
     """本机的全部 IP（回环 + 各网卡局域网地址 + 主机名解析结果）。
 
@@ -500,6 +519,8 @@ class TeacherServer:
         return {"type": "poll_ack", "magic": netproto.MAGIC,
                 "calls": calls, "help": help_state, "assign": assign,
                 "ban_help": ban_help, "race": race, "points": points,
+                # 内容包版本：学生端据此判断要不要重拉索引（题库热更新）
+                "content_version": _content_version(),
                 "server_now": time.time()}
 
     async def _on_help(self, msg, ip):
