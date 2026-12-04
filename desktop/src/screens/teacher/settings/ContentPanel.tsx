@@ -153,6 +153,25 @@ export default function ContentPanel() {
     }
   };
 
+  /* 从本机补丁库 / 历史行打开某条补丁的逐题明细 */
+  const openPatchDetail = async (path?: string) => {
+    if (!path) {
+      setErr("这条补丁在本机补丁库里找不到文件，无法重新查看明细。");
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    try {
+      const pv = await teacherApi.contentPatchPreview(path);
+      setPatchPath(path);
+      setPreview(pv);
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "读取补丁明细失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   /* ---------------- 渲染 ---------------- */
   const build = status?.build;
   const building = !!build?.active;
@@ -359,40 +378,70 @@ export default function ContentPanel() {
                 ，升级/重装都不会丢。
               </div>
             ) : (
-              <div className="overflow-hidden rounded-[8px] border border-line">
-                <table className="w-full text-[12px]">
-                  <thead className="bg-card-alt text-[11px] text-ink-faint">
-                    <tr>
-                      <th className="px-2 py-1.5 text-left font-normal">补丁</th>
-                      <th className="px-2 py-1.5 text-left font-normal">题量</th>
-                      <th className="px-2 py-1.5 text-left font-normal">导入时间</th>
-                      <th className="px-2 py-1.5 text-left font-normal">状态</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(history?.items ?? [])
-                      .filter((i) => i.source === "patch")
-                      .map((i) => (
-                        <tr key={i.version} className="border-t border-line">
-                          <td className="px-2 py-1.5">
-                            <code className="text-[11.5px]">{i.source_name || shortVer(i.version)}</code>
-                          </td>
-                          <td className="px-2 py-1.5 tnum">{i.questions}</td>
-                          <td className="px-2 py-1.5 tnum">{fmtTime(i.created_at)}</td>
-                          <td className="px-2 py-1.5">
-                            {i.current ? (
-                              <Badge tone="ok">已生效</Badge>
-                            ) : i.pending ? (
-                              <Badge tone="brand">待生效</Badge>
-                            ) : (
-                              <Badge tone="muted">历史版本</Badge>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <div className="overflow-hidden rounded-[8px] border border-line">
+                  <table className="w-full text-[12px]">
+                    <thead className="bg-card-alt text-[11px] text-ink-faint">
+                      <tr>
+                        <th className="px-2 py-1.5 text-left font-normal">补丁</th>
+                        <th className="px-2 py-1.5 text-left font-normal">基线 → 目标</th>
+                        <th className="px-2 py-1.5 text-left font-normal">大小</th>
+                        <th className="px-2 py-1.5 text-left font-normal">导入时间</th>
+                        <th className="px-2 py-1.5 text-left font-normal">状态</th>
+                        <th className="px-2 py-1.5" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(history?.items ?? [])
+                        .filter((i) => i.source === "patch")
+                        .map((i) => (
+                          <tr key={i.version} className="border-t border-line">
+                            <td className="max-w-[190px] truncate px-2 py-1.5">
+                              <code className="text-[11.5px]" title={i.source_name || i.version}>
+                                {i.source_name || shortVer(i.version)}
+                              </code>
+                            </td>
+                            <td className="px-2 py-1.5 text-[11.5px] text-ink-sub">
+                              {i.source_base ? shortVer(i.source_base) : "—"} →{" "}
+                              {shortVer(i.version)}
+                            </td>
+                            <td className="px-2 py-1.5 tnum text-ink-sub">
+                              {i.source_size ? `${(i.source_size / 1024).toFixed(0)} KB` : "—"}
+                            </td>
+                            <td className="px-2 py-1.5 tnum text-ink-sub">{fmtTime(i.created_at)}</td>
+                            <td className="px-2 py-1.5">
+                              {i.current ? (
+                                <Badge tone="ok">已生效</Badge>
+                              ) : i.pending ? (
+                                <Badge tone="brand">待生效</Badge>
+                              ) : (
+                                <Badge tone="muted">历史版本</Badge>
+                              )}
+                            </td>
+                            <td className="px-2 py-1.5 text-right">
+                              {i.pending || i.current ? (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={busy}
+                                  onClick={() => void openPatchDetail(i.patch_path)}
+                                >
+                                  查看明细
+                                </Button>
+                              ) : (
+                                <span className="text-[11.5px] text-ink-faint">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="mt-1.5 break-all text-[11.5px] text-ink-faint">
+                  保存位置：<code className="rounded bg-card px-1">%LOCALAPPDATA%\XKTeacher\content\patches\</code>
+                  （不在安装目录，升级/重装不丢）
+                </div>
+              </>
             )}
           </div>
         </details>
@@ -503,6 +552,15 @@ export default function ContentPanel() {
                       <td className="px-2 py-1.5 text-right">
                         {i.current ? (
                           <span className="text-ink-faint">—</span>
+                        ) : i.pending ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={busy}
+                            onClick={() => void openPatchDetail(i.patch_path)}
+                          >
+                            明细
+                          </Button>
                         ) : (
                           <Button
                             size="sm"

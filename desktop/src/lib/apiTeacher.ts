@@ -655,6 +655,12 @@ export type ContentHistoryItem = {
   /** built=安装包内置/自动构建 patch=增量补丁 */
   source: "built" | "patch" | string;
   source_name: string;
+  /** 补丁的基线版本（built 为空） */
+  source_base?: string;
+  /** 补丁文件大小（字节） */
+  source_size?: number;
+  /** 补丁文件在本机补丁库里的绝对路径（用于「查看明细」） */
+  patch_path?: string;
   current: boolean;
   pending: boolean;
 };

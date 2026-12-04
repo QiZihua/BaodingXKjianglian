@@ -320,10 +320,12 @@ def _session_on() -> bool:
         return False
 
 
-def _write_source(version: str, kind: str, name: str = "") -> None:
+def _write_source(version: str, kind: str, name: str = "",
+                  base_version: str = "", size: int = 0) -> None:
     try:
         contentpack.write_json(STATE.root / version / "source.json", {
             "kind": kind, "name": name,
+            "base_version": base_version, "size": int(size or 0),
             "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         })
     except Exception:  # noqa: BLE001
@@ -385,7 +387,11 @@ def import_patch(path: str, now: bool = False) -> dict:
             shutil.copy2(src, saved)
     except Exception:  # noqa: BLE001
         pass
-    _write_source(target, "patch", src.name)
+    try:
+        _size = src.stat().st_size
+    except OSError:
+        _size = 0
+    _write_source(target, "patch", src.name, base_version=base_version, size=_size)
 
     if now or not _session_on():
         st = activate(target)
@@ -442,6 +448,15 @@ def history() -> dict:
                                         time.localtime((root / "manifest.json").stat().st_mtime))
             except OSError:
                 created = ""
+        patch_name = str(source.get("name") or "")
+        patch_path = ""
+        if patch_name:
+            try:
+                cand = patches_dir() / patch_name
+                if cand.is_file():
+                    patch_path = str(cand)
+            except Exception:  # noqa: BLE001
+                patch_path = ""
         items.append({
             "version": v,
             "questions": total,
@@ -450,7 +465,10 @@ def history() -> dict:
             "grader_engine_version": m.get("grader_engine_version") or "",
             "created_at": created,
             "source": source.get("kind") or "built",
-            "source_name": source.get("name") or "",
+            "source_name": patch_name,
+            "source_base": str(source.get("base_version") or ""),
+            "source_size": int(source.get("size") or 0),
+            "patch_path": patch_path,
             "current": v == STATE.version,
             "pending": v == pending,
         })
