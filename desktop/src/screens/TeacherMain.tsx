@@ -44,28 +44,67 @@ import { appLabel } from "@/lib/version";
 
 export type PageKey = "overview" | "students" | "roster" | "group" | "rank" | "wrong" | "teach" | "settings" | "learn" | "progress";
 
-const NAV: { key: PageKey; label: string }[] = [
+/* 导航分组（5.2.1 · 前端改造）：
+   概览置顶 → 「上课」组（课堂进行时的高频操作：看学生 / 分组 / 讲题下发 / 错题讲评）
+   → 「数据」组（课前课后查看：名单 / 排名 / 学情 / 进度）→ 设置置底。
+   原来的 10 项扁平列表在这里拆成两级，组内顺序按实际动线排。 */
+const NAV_ITEMS: { key: PageKey; label: string }[] = [
   { key: "overview", label: "概览" },
   { key: "students", label: "学生" },
-  /* ★ 5.0.5 学生名单：导入/维护花名册，学生端登记时对账。 */
-  { key: "roster", label: "名单" },
-  /* ★ 4.3.3 分组从「学生页的一个 tab」提升为独立页（含分组模式总开关 + 开始竞赛）。
-     学生页自身只剩 网格 / 列表。 */
   { key: "group", label: "分组" },
-  { key: "rank", label: "排名" },
-  { key: "wrong", label: "错题" },
-  /* ★ 4.3.4 学情追踪诊断：班级×模块热力图 + 后进生分层 + 映射维护。
-     长期跨课堂追踪同一学生（身份校正层）+ 考点→能力模块归因。 */
-  { key: "learn", label: "学情" },
-  /* ★ 5.0.1 授课进度：按班记住「讲到哪」，换班不迷路。 */
-  { key: "progress", label: "进度" },
-  /* ★ 4.2.2 讲题从「侧栏独立按钮开第二个窗口」改为**主界面里的一个页**：
-     与其它页同一个窗口、同一个顶栏 —— 讲题时顶栏的「下发中 N 题」胶囊
-     天然可见可点，两个窗口状态不对一的问题从根上消失。
-     要投影到扩展屏的老师，进讲题页后点顶栏「弹出独立窗口」（teach_open）。 */
   { key: "teach", label: "讲题" },
+  { key: "wrong", label: "错题" },
+  { key: "roster", label: "名单" },
+  { key: "rank", label: "排名" },
+  { key: "learn", label: "学情" },
+  { key: "progress", label: "进度" },
   { key: "settings", label: "设置" },
 ];
+const NAV_TOP: PageKey[] = ["overview"];
+const NAV_GROUPS: { title: string; keys: PageKey[] }[] = [
+  { title: "上课", keys: ["students", "group", "teach", "wrong"] },
+  { title: "数据", keys: ["roster", "rank", "learn", "progress"] },
+];
+const NAV_BOTTOM: PageKey[] = ["settings"];
+const navLabel = (k: PageKey) => NAV_ITEMS.find((n) => n.key === k)?.label ?? k;
+
+/** 侧栏单个导航项：选中态在左侧加 3px 品牌竖条（本次改造新增）。 */
+function NavButton({
+  pageKey,
+  label,
+  active,
+  collapsed,
+  onSelect,
+}: {
+  pageKey: PageKey;
+  label: string;
+  active: boolean;
+  collapsed: boolean;
+  onSelect: (k: PageKey) => void;
+}) {
+  return (
+    <button
+      onClick={() => onSelect(pageKey)}
+      title={collapsed ? label : undefined}
+      className={cn(
+        "relative flex h-9 w-full items-center gap-2.5 rounded-[8px] px-3 text-[13px] text-left transition-colors",
+        active ? "bg-nav-active font-medium text-white" : "hover:bg-nav-hover",
+      )}
+    >
+      {active ? (
+        <span
+          aria-hidden
+          className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r-[3px] bg-brand shadow-[0_0_10px_rgba(59,130,246,.6)]"
+        />
+      ) : null}
+      <NavIcon
+        name={pageKey as NavIconName}
+        className={cn("h-4 w-4 shrink-0", active ? "opacity-100" : "opacity-75")}
+      />
+      {!collapsed ? label : null}
+    </button>
+  );
+}
 
 /** 3.x 的自动刷新间隔（秒） */
 const REFRESH_GAP = 5;
@@ -172,7 +211,7 @@ export default function TeacherMain() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const v = new URLSearchParams(window.location.search).get("page");
-    if (v && NAV.some((n) => n.key === v)) setPage(v as PageKey);
+    if (v && NAV_ITEMS.some((n) => n.key === v)) setPage(v as PageKey);
   }, []);
 
   /* ---------------- 顶栏筛选 ---------------- */
@@ -614,29 +653,59 @@ export default function TeacherMain() {
           </button>
         </div>
 
-        <nav className="mt-1 space-y-0.5 px-2">
-          {NAV.map((n) => (
-            <button
-              key={n.key}
-              onClick={() => setPage(n.key)}
-              title={navCollapsed ? n.label : undefined}
-              className={cn(
-                "flex h-9 w-full items-center gap-2.5 rounded-[8px] px-3 text-[13px] text-left",
-                n.key === page
-                  ? "bg-nav-active font-medium text-white"
-                  : "hover:bg-nav-hover",
-              )}
-            >
-              <NavIcon
-                name={n.key as NavIconName}
-                className={cn(
-                  "h-4 w-4 shrink-0",
-                  n.key === page ? "opacity-100" : "opacity-75",
-                )}
+        <nav className="mt-1 flex-1 overflow-y-auto px-2">
+          {/* 概览：置顶，不归组 */}
+          <div className="space-y-0.5">
+            {NAV_TOP.map((k) => (
+              <NavButton
+                key={k}
+                pageKey={k}
+                label={navLabel(k)}
+                active={k === page}
+                collapsed={navCollapsed}
+                onSelect={setPage}
               />
-              {!navCollapsed ? n.label : null}
-            </button>
+            ))}
+          </div>
+
+          {/* 两个语义分组：上课（进行时）/ 数据（沉淀查看） */}
+          {NAV_GROUPS.map((g) => (
+            <div key={g.title} className="mt-3">
+              {navCollapsed ? (
+                <div className="mx-2 mb-1.5 border-t border-white/[0.08]" />
+              ) : (
+                <div className="px-3 pb-1.5 text-[10px] font-semibold tracking-[0.14em] text-white/35">
+                  {g.title}
+                </div>
+              )}
+              <div className="space-y-0.5">
+                {g.keys.map((k) => (
+                  <NavButton
+                    key={k}
+                    pageKey={k}
+                    label={navLabel(k)}
+                    active={k === page}
+                    collapsed={navCollapsed}
+                    onSelect={setPage}
+                  />
+                ))}
+              </div>
+            </div>
           ))}
+
+          {/* 设置：置底，与网络状态同区 */}
+          <div className="mt-3 space-y-0.5 border-t border-white/[0.08] pt-2">
+            {NAV_BOTTOM.map((k) => (
+              <NavButton
+                key={k}
+                pageKey={k}
+                label={navLabel(k)}
+                active={k === page}
+                collapsed={navCollapsed}
+                onSelect={setPage}
+              />
+            ))}
+          </div>
         </nav>
 
         {/* ★ 4.2.2 讲题入口收进上面的 NAV（「讲题」页）。

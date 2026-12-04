@@ -31,7 +31,8 @@ import {
 import { invoke, isShell, isTeachWindow, type FloatQuestion } from "@/lib/tauri";
 import { awaitTask, teachApi } from "@/lib/api";
 import { teacherApi } from "@/lib/teacherApi";
-import Countdown, { fmtClock } from "@/components/Countdown";
+import { fmtClock } from "@/components/Countdown";
+import CountdownFloat from "@/components/CountdownFloat";
 import type { AssignState } from "@/lib/api";
 import { useLiveEvents } from "@/lib/live";
 import { MOCK_REPORT, mockQuestion } from "@/lib/mock";
@@ -1457,23 +1458,15 @@ export default function StudentMain({ mode = "student", offline = false, progres
 
         {/* 右：题面 */}
         <div className="flex min-w-0 flex-1 flex-col gap-4">
-          {/* ★ 5.1.1 下发计时：老师设了时长，学生一眼能看到还剩多久（题面卡顶部，视线最近）。
+          {/* ★ 5.2.1 下发计时改为「置顶浮窗」（可自由拖动、位置记忆）：
+              浮窗到点自己切「时间截止」并保留 5 秒后淡出，不再另弹 toast（避免双重打扰）。
               到点只提示、不锁作答（on_expire=none 是默认口径）。 */}
           {!isTeach && assign.duration_sec && assign.deadline_ts ? (
-            <Card className="shrink-0 px-4 py-2.5">
-              <Countdown
-                shape="bar"
-                deadline={assign.deadline_ts}
-                serverNow={assign.server_now || Date.now() / 1000}
-                total={assign.duration_sec}
-                onExpire={() => {
-                  toastApi.push({
-                    message: "本轮时间到，计时已停止（还可以继续做完再提交）",
-                    tone: "warn",
-                  });
-                }}
-              />
-            </Card>
+            <CountdownFloat
+              deadline={assign.deadline_ts}
+              serverNow={assign.server_now || Date.now() / 1000}
+              total={assign.duration_sec}
+            />
           ) : null}
           <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="flex items-center gap-2 border-b border-line px-4 py-3">

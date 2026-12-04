@@ -167,6 +167,31 @@ body {
   }
 }
 
+/* 学生卡片 · 下发批次色条从 0 涨起（5.2.1）
+   只在新一批下发、卡片首次进入「下发中」时播一次；只动 transform（GPU）。 */
+@keyframes xk-bar-rise {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+
+/* 下发计时浮窗 · 即将结束（≤60s）的呼吸（5.2.1 前端改造）
+   只动 box-shadow，不占布局、不触发重排；reduced-motion 由下方通配符压成静态。 */
+@keyframes xk-cd-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 1px 2px rgba(27, 34, 51, 0.06),
+      0 10px 28px rgba(27, 34, 51, 0.14),
+      0 0 0 0 rgba(220, 38, 38, 0);
+  }
+  50% {
+    box-shadow:
+      0 1px 2px rgba(27, 34, 51, 0.06),
+      0 10px 28px rgba(27, 34, 51, 0.14),
+      0 0 0 5px rgba(220, 38, 38, 0.08);
+  }
+}
+
 /* 抽屉：从右侧滑入 240ms、遮罩淡入；关闭退场 180ms（定稿 T03）
    位移只给 24px 而不是整块滑过屏幕 —— 面板本来就贴着右边缘，
    一点位移就够表达"从边上推出来"，滑太远反而慢。 */

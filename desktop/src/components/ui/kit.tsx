@@ -13,6 +13,8 @@ type ButtonProps = {
   variant?: "primary" | "secondary" | "ghost" | "danger" | "outline" | "warn" | "ok";
   size?: "sm" | "md" | "lg";
   disabled?: boolean;
+  /** 加载中：文字前显示 spinner、点击互斥、宽度不变（不会因图标出现而跳动） */
+  loading?: boolean;
   className?: string;
   /** 禁用时**必须**用它说明原因（矩阵里的"禁用 + tooltip"规范） */
   title?: string;
@@ -24,6 +26,7 @@ export function Button({
   variant = "secondary",
   size = "md",
   disabled,
+  loading,
   className,
   title,
   onClick,
@@ -34,7 +37,7 @@ export function Button({
     // 「打开本题」变成「打开 / 本题」——截图里就是这么坏的。
     "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] font-medium "
     + "transition-[background-color,border-color,color,box-shadow,transform] duration-[120ms] "
-    + "ease-[cubic-bezier(.2,0,0,1)] select-none "
+    + "ease-[cubic-bezier(.2,0,0,1)] select-none active:scale-[0.985] "
     // ★ 5.1.0 键盘可达：以前只有鼠标 hover，Tab 走查时看不出焦点在哪
     + "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-1";
   const sizes = {
@@ -65,17 +68,25 @@ export function Button({
       /* ★ 显式 type：默认 type="submit"，按钮一旦被放进 <form> 就会提交表单、
          整页导航到自身 —— 在壳里表现为"主界面重启"。所有按钮都只该触发 onClick。 */
       type="button"
-      disabled={disabled}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       title={title}
       onClick={onClick}
       className={cn(
         base,
         sizes[size],
         variants[variant],
-        disabled && "opacity-50 cursor-not-allowed",
+        disabled && !loading && "opacity-50 cursor-not-allowed",
+        loading && "cursor-wait",
         className,
       )}
     >
+      {loading ? (
+        <span
+          aria-hidden
+          className="inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent"
+        />
+      ) : null}
       {children}
     </button>
   );

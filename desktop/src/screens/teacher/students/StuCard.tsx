@@ -285,6 +285,8 @@ export function StuCard({
           <div
             className={cn(
               "h-full rounded-full transition-[width] dur-data",
+              /* 新一批下发：色条从 0 涨起（origin-left + scaleX）。尺寸不变，只动 transform。 */
+              inAssign && "origin-left animate-[xk-bar-rise_var(--motion-data)_var(--ease-standard)]",
               inAssign ? "bg-brand" : full ? "bg-ok" : "bg-viz-2",
             )}
             style={{ width: `${inAssign ? assignPct : pct}%` }}
