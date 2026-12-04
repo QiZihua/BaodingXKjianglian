@@ -1,124 +1,273 @@
-/* 学情追踪诊断 · 教师端「学情」页（5.0.2 重构）
+/* 学情追踪诊断 · 教师端「学情」页（5.2.1 重设计）
  *
- * 一屏三件事：**这个班什么水平 / 哪里最差 / 谁要管**。
+ * 这版按设计稿把一条“能力热点图”拆成四层，解决两个问题：
+ *   1. 能力热点最多 151 个，不能全铺成列。主视图固定 6 个能力域；
+ *      热点降为「薄弱热点排行」，默认 12 条，矩阵只放老师勾选的 ≤8 个。
+ *   2. “这个班什么水平 / 哪里最差 / 谁要管”同屏。诊断带后面直接跟本班帮扶名单，
+ *      再往下才是域、热点、矩阵。
  *
- * 相比 5.0.1 的改动（都来自实测，不是口味）：
- *   1. **热力图列数不再随题量增长**：主视图换成「能力域」（按题库科目分组，
- *      ≤6 列）。原来一列一个考点，一个班一学期必然几十上百列 —— 实测 59 列、
- *      表格实宽 3456px 塞进 1132px 的卡片，横着只有 1/3 可见。考点明细降为
- *      二级视图（点域进入），默认只显示最差的 12 个，可展开。
- *   2. **KPI 口径统一**：原来「后进生（红层）」读 overview.summary（纯掌握度）
- *      显示 0，而旁边 Tab 读 laggards（多信号）显示 35，同屏两个数打架。
- *      现在整条诊断带的数字**全部来自 laggards**。
- *   3. **后进生 Tab 取消**，红层名单直接常驻右栏 —— "哪里差"和"谁要管"同屏。
- *   4. 术语降级：「近因加权」「顽固点」只在 tooltip/说明里出现。
- *
- * 数据全部来自内核 /api/teacher/diagnosis/*，前端只做呈现，不自己算掌握度。
- * ★ 默认按 klass 跨课堂聚合（绕过课中本堂锁定）—— 学情追踪要的就是跨课堂。
+ * 数据仍全部来自 /api/teacher/diagnosis/*；前端只做筛选与呈现。
+ * ★ 切换班级必须按请求序号丢弃旧响应：否则 A 班请求晚到时会把数据写进 B 班，
+ *   最长要等 15 秒轮询才恢复。
  */
-
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, TextInput } from "@/components/ui/kit";
-import { Tooltip } from "@/components/ui/feedback";
+import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
 import { klassLabel } from "@/lib/format";
 import { ApiError } from "@/lib/api";
 import { teacherApi, type TeacherFilter } from "@/lib/teacherApi";
 import type {
-  DiagnosisOverview,
+  DiagnosisKpoints,
   DiagnosisLaggards,
+  DiagnosisOverview,
   IdentityPending,
+  KpointItem,
 } from "@/lib/apiTeacher";
 import Empty from "@/components/ui/Empty";
 import KpointMapDialog from "@/components/KpointMapDialog";
 import IdentityMergeDialog from "@/components/IdentityMergeDialog";
 
 const REFRESH_GAP = 15000;
-/** 考点明细默认只显示"最差的 N 个"，其余折叠 */
-const MODULE_PAGE = 12;
+const HOTSPOT_LIMIT = 12;
+const MATRIX_LIMIT = 8;
 
-/* 掌握度 → 语义色（5.0.3：改用 viz 令牌，不再自造 hex。
-   原来这里写 #DC2626 / #D97706 / #10B981，跟 tokens 里的语义色是两套红橙绿，
-   同一屏上"未达标"的徽标和热力图的格子颜色不一样，看着像两个产品。） */
-function cellStyle(rate: number | null | undefined): { bg: string; fg: string } {
-  if (rate == null) return { bg: "bg-viz-0", fg: "text-ink-faint" };
+const VIZ = {
+  red: "#ef4444",
+  redSoft: "#fca5a5",
+  amber: "#f59e0b",
+  amberSoft: "#fcd34d",
+  greenSoft: "#a7e8c4",
+  green: "#10b981",
+  none: "#eef2f8",
+  faint: "#8a93a5",
+  redInk: "#7a1010",
+  amberInk: "#7a5800",
+  greenInk: "#0f6e56",
+} as const;
+
+type DomainRow = {
+  name: string;
+  hotspotCount: number;
+  coverage: number;
+  rate: number | null;
+  below70: number;
+  status: "untrained" | "insufficient" | "priority" | "watch" | "stable";
+};
+
+type HotspotRow = {
+  label: string;
+  domain: string;
+  coverage: number;
+  rate: number;
+  below70: number;
+  priority: number;
+  topError: string;
+};
+
+type SupportRow = DiagnosisLaggards["red"][number] & {
+  weak: { domain: string; rate: number } | null;
+};
+
+function pct(v: number | null | undefined, digits = 0): string {
+  if (v == null || Number.isNaN(v)) return "—";
+  return `${(v * 100).toFixed(digits)}%`;
+}
+
+function fmtClock(ts: number | null): string {
+  if (!ts) return "—";
+  const d = new Date(ts);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function cellStyle(rate: number | null | undefined): { background: string; color: string } {
+  if (rate == null) return { background: VIZ.none, color: VIZ.faint };
   if (rate < 0.5) {
     return rate < 0.4
-      ? { bg: "bg-viz-1", fg: "text-white" }
-      : { bg: "bg-viz-2", fg: "text-[#7A1010]" };
+      ? { background: VIZ.red, color: "#fff" }
+      : { background: VIZ.redSoft, color: VIZ.redInk };
   }
   if (rate < 0.8) {
     return rate < 0.65
-      ? { bg: "bg-viz-3", fg: "text-white" }
-      : { bg: "bg-viz-4", fg: "text-[#7A5800]" };
+      ? { background: VIZ.amber, color: "#fff" }
+      : { background: VIZ.amberSoft, color: VIZ.amberInk };
   }
   return rate >= 0.9
-    ? { bg: "bg-ok", fg: "text-white" }
-    : { bg: "bg-viz-5", fg: "text-[#0F6E56]" };
+    ? { background: VIZ.green, color: "#fff" }
+    : { background: VIZ.greenSoft, color: VIZ.greenInk };
 }
 
-const levelDot: Record<string, string> = {
-  red: "bg-danger",
-  amber: "bg-warn",
-  green: "bg-ok",
-  muted: "bg-[#C2CAD6]",
+const DOMAIN_SHORT: Record<string, string> = {
+  "Word 文字处理": "Word",
+  "Excel 电子表格": "Excel",
+  "PPT 演示文稿": "PPT",
+  "Windows 操作": "Windows",
+  "因特网应用": "因特网",
+  "选择判断": "选择判断",
 };
+
+function shortDomain(d: string): string {
+  return DOMAIN_SHORT[d] || d;
+}
+
+/** 考点 label 偶尔是 `文件 WINKT\EXAM6-2\...` 这类路径；
+ *  表格里必须说人话，不能把一整条路径当“主要错误”。 */
+function readableError(s: string): string {
+  const t = (s || "").trim();
+  if (!t || t === "—") return "—";
+  if (/[\\/]/.test(t)) return "文件路径/操作";
+  return t.length > 16 ? `${t.slice(0, 15)}…` : t;
+}
+
+const LEVEL_TEXT: Record<string, string> = { red: "红", amber: "黄", green: "绿" };
+const LEVEL_COLOR: Record<string, string> = {
+  red: VIZ.red,
+  amber: VIZ.amber,
+  green: VIZ.green,
+  muted: VIZ.faint,
+};
+
+function levelRank(level: string | undefined): number {
+  return level === "red" ? 0 : level === "amber" ? 1 : 2;
+}
+
+function weakestDomainOf(
+  m: Record<string, number> | undefined,
+): { domain: string; rate: number } | null {
+  if (!m) return null;
+  let best: { domain: string; rate: number } | null = null;
+  for (const [domain, rate] of Object.entries(m)) {
+    if (rate == null) continue;
+    if (!best || rate < best.rate) best = { domain, rate };
+  }
+  return best;
+}
+
+function domainStatusClass(status: DomainRow["status"]): string {
+  if (status === "priority") return "border-warn/30 bg-warn-soft text-warn";
+  if (status === "watch") return "border-warn/25 bg-warn-soft text-warn";
+  if (status === "stable") return "border-ok/30 bg-ok-soft text-ok";
+  return "border-line-strong bg-card-alt text-ink-faint";
+}
+
+function domainStatusText(status: DomainRow["status"]): string {
+  return status === "untrained"
+    ? "未练"
+    : status === "insufficient"
+      ? "样本不足"
+      : status === "priority"
+        ? "优先讲"
+        : status === "watch"
+          ? "关注"
+          : "稳";
+}
+
+function domainStatusColor(status: DomainRow["status"]): string {
+  if (status === "priority") return VIZ.red;
+  if (status === "watch") return VIZ.amber;
+  if (status === "stable") return VIZ.green;
+  return VIZ.faint;
+}
+
+function domainBadgeClass(domain: string): string {
+  const d = shortDomain(domain);
+  if (d === "Excel") return "border-ok/25 bg-ok-soft text-ok";
+  if (d === "Word") return "border-brand/25 bg-brand-soft text-brand-dark";
+  if (d === "PPT") return "border-warn/25 bg-warn-soft text-warn";
+  if (d === "因特网") return "border-purple-200 bg-purple-50 text-purple-700";
+  return "border-line bg-card-alt text-ink-sub";
+}
 
 export default function LearnPage({
   filter,
   onOpenStudent,
+  onOpenWrong,
 }: {
   filter: TeacherFilter;
   onOpenStudent: (klass: string, student: string) => void;
+  /** 热点行「看错题」：打开本班错题页（暂不带热点过滤） */
+  onOpenWrong: () => void;
 }) {
   const klass = filter.klass || "";
+  const toast = useToast();
 
   const [overview, setOverview] = useState<DiagnosisOverview | null>(null);
   const [laggards, setLaggards] = useState<DiagnosisLaggards | null>(null);
   const [identity, setIdentity] = useState<IdentityPending>([]);
+  const [identityUnknown, setIdentityUnknown] = useState(false);
+  const [kpoints, setKpoints] = useState<KpointItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<number | null>(null);
+
   const [query, setQuery] = useState("");
+  const [sortKey, setSortKey] = useState<"priority" | "mastery" | "impact">("priority");
+  const [minCoverage, setMinCoverage] = useState(true);
+  const [onlyWeak, setOnlyWeak] = useState(true);
+  const [selected, setSelected] = useState<string[]>([]);
+  const selectedInit = useRef(false);
+
   const [mapOpen, setMapOpen] = useState(false);
   const [idOpen, setIdOpen] = useState(false);
-  /** 视图：能力域（主）/ 考点明细（二级） */
-  const [view, setView] = useState<"domain" | "module">("domain");
-  /** 考点明细里锁定的能力域（空 = 全部考点） */
-  const [domain, setDomain] = useState("");
-  const [showAllModules, setShowAllModules] = useState(false);
+  const rankingRef = useRef<HTMLDivElement | null>(null);
 
-  /* 15 秒轮询 + 手动刷新 + 对话框 onChanged 会叠请求 → 防重入闸 */
-  const inflight = useRef(false);
+  const requestSeq = useRef(0);
   const loadAll = useCallback(
     async (silent = false) => {
       if (!klass) {
         setLoading(false);
         return;
       }
-      if (inflight.current) return;
-      inflight.current = true;
+      const seq = ++requestSeq.current;
       if (!silent) setLoading(true);
       try {
-        const [ov, lg, idp] = await Promise.all([
+        const [ov, lg, idp, kp] = await Promise.all([
           teacherApi.diagnosisOverview(klass),
           teacherApi.diagnosisLaggards(klass),
-          teacherApi.diagnosisIdentity().catch(() => [] as IdentityPending),
+          teacherApi.diagnosisIdentity().catch(() => null),
+          teacherApi.diagnosisKpoints(klass).catch(
+            () => ({ items: [], modules: [] }) as DiagnosisKpoints,
+          ),
         ]);
+        if (seq !== requestSeq.current) return;
         setOverview(ov);
         setLaggards(lg);
-        /* 后端曾把 identity 包成 {items:[...]}，前端当数组 .find() → 白屏。
-           这里运行时归一化，接口再漂移也带不崩整页。 */
-        setIdentity(Array.isArray(idp) ? idp : []);
+        if (idp === null) {
+          setIdentity([]);
+          setIdentityUnknown(true);
+        } else {
+          setIdentity(Array.isArray(idp) ? idp : []);
+          setIdentityUnknown(false);
+        }
+        setKpoints(kp.items ?? []);
         setErr(null);
+        setLastUpdated(Date.now());
       } catch (e) {
-        if (!silent) setErr(e instanceof ApiError ? e.message : "读不到学情数据");
+        if (seq !== requestSeq.current) return;
+        setErr(e instanceof ApiError ? e.message : "读不到学情数据");
       } finally {
-        inflight.current = false;
-        setLoading(false);
+        if (seq === requestSeq.current) setLoading(false);
       }
     },
     [klass],
   );
+
+  useEffect(() => {
+    requestSeq.current += 1;
+    setOverview(null);
+    setLaggards(null);
+    setIdentity([]);
+    setIdentityUnknown(false);
+    setKpoints([]);
+    setErr(null);
+    setLastUpdated(null);
+    setSelected([]);
+    selectedInit.current = false;
+    setQuery("");
+    /* 切班瞬间先把 loading 拉起来：否则 overview 已清空、loading 还是 false，
+       会闪一下「读不到学情数据」再变骨架屏。 */
+    setLoading(!!klass);
+  }, [klass]);
 
   useEffect(() => {
     void loadAll();
@@ -126,12 +275,12 @@ export default function LearnPage({
     return () => window.clearInterval(t);
   }, [loadAll]);
 
-  /* 换班时回到能力域视图 */
-  useEffect(() => {
-    setView("domain");
-    setDomain("");
-    setShowAllModules(false);
-  }, [klass]);
+  const students = overview?.students ?? [];
+  const domains = overview?.domains ?? [];
+  const domainMatrix = overview?.domain_matrix ?? {};
+  const modulesOfDomain = overview?.modules_of_domain ?? {};
+  const modDomain = overview?.mod_domain ?? {};
+  const classMatrix = overview?.class_matrix ?? {};
 
   const pendingKlass = useMemo(
     () => (Array.isArray(identity)
@@ -141,520 +290,425 @@ export default function LearnPage({
   );
   const pendingCount = pendingKlass.length;
 
-  const domains = overview?.domains ?? [];
-  const domainMatrix = overview?.domain_matrix ?? {};
-  const modDomain = overview?.mod_domain ?? {};
+  const studentByName = useMemo(
+    () => new Map(students.map((s) => [s.student, s])),
+    [students],
+  );
 
-  /* 诊断带：结论句 + 三个数（全部来自 laggards，与右栏同源） */
-  const diag = useMemo(() => {
-    if (!overview) return null;
-    const vals = domains
-      .map((d) => domainMatrix[d])
-      .filter((v): v is number => v != null);
-    const avg = vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : null;
-    /* 最短的板：域均值最低的那个 */
-    let worst = "";
-    let worstRate: number | null = null;
-    for (const d of domains) {
-      const v = domainMatrix[d];
-      if (v == null) continue;
-      if (worstRate == null || v < worstRate) {
-        worst = d;
-        worstRate = v;
-      }
+  const levelByName = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const p of [...(laggards?.red ?? []), ...(laggards?.amber ?? []), ...(laggards?.green ?? [])]) {
+      m.set(p.student, p.level);
     }
-    const lowInWorst = worst
-      ? (overview.students ?? []).filter(
-          (s) => (s.domains?.[worst] ?? 1) < 0.7,
-        ).length
-      : 0;
-    const red = laggards?.summary?.red ?? 0;
-    const amber = laggards?.summary?.amber ?? 0;
-    const green = laggards?.summary?.green ?? 0;
-    const stubborn = (laggards?.red ?? []).filter(
-      (p) => (p.stubborn_count ?? 0) > 0,
-    ).length;
-    return { avg, worst, worstRate, lowInWorst, red, amber, green, stubborn };
-  }, [overview, domains, domainMatrix, laggards]);
-
-  /* 学生行过滤 */
-  const rows = useMemo(() => {
-    if (!overview) return [];
-    const kw = query.trim().toLowerCase();
-    return (overview.students ?? []).filter(
-      (s) => !kw || String(s?.student ?? "").toLowerCase().includes(kw),
-    );
-  }, [overview, query]);
-
-  /* 考点明细的列：锁定域 → 该域考点；全部 → 全班最差的 N 个 */
-  const moduleCols = useMemo(() => {
-    if (!overview) return [] as string[];
-    const all = overview.modules ?? [];
-    const scoped = domain
-      ? all.filter((m) => (modDomain[m] || "其它") === domain)
-      : all;
-    if (showAllModules || scoped.length <= MODULE_PAGE) return scoped;
-    const cm = overview.class_matrix ?? {};
-    return [...scoped]
-      .sort((a, b) => (cm[a] ?? 2) - (cm[b] ?? 2))
-      .slice(0, MODULE_PAGE);
-  }, [overview, domain, modDomain, showAllModules]);
-
-  const moduleTotal = useMemo(() => {
-    if (!overview) return 0;
-    const all = overview.modules ?? [];
-    return domain ? all.filter((m) => (modDomain[m] || "其它") === domain).length : all.length;
-  }, [overview, domain, modDomain]);
-
-  /* 全班最薄弱的 5 个考点（点一个 → 进考点明细并锁定所属域） */
-  const weakPoints = useMemo(() => {
-    if (!overview) return [];
-    const cm = overview.class_matrix ?? {};
-    return Object.entries(cm)
-      .filter(([, v]) => v != null)
-      .map(([m, v]) => ({ m, v: v as number, d: modDomain[m] || "其它" }))
-      .sort((a, b) => a.v - b.v)
-      .slice(0, 5);
-  }, [overview, modDomain]);
-
-  /* 右栏：红层（没有红层时退回黄层头几个） */
-  const rail = useMemo(() => {
-    const red = laggards?.red ?? [];
-    if (red.length > 0) return { list: red, tone: "red" as const, total: red.length };
-    const amber = laggards?.amber ?? [];
-    return { list: amber.slice(0, 12), tone: "amber" as const, total: amber.length };
+    return m;
   }, [laggards]);
+
+  const classOverall = useMemo(() => {
+    const vals = students.map((s) => s.overall).filter((v): v is number => v != null);
+    return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+  }, [students]);
+
+  const domainRows = useMemo<DomainRow[]>(() => {
+    const base = domains.map((name) => {
+      const vals = students
+        .map((s) => s.domains?.[name])
+        .filter((v): v is number => v != null);
+      const rate = domainMatrix[name] ?? (vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null);
+      return {
+        name,
+        hotspotCount: (modulesOfDomain[name] ?? []).length,
+        coverage: vals.length,
+        rate,
+        below70: vals.filter((v) => v < 0.7).length,
+      };
+    });
+    const ranked = base
+      .filter((r) => r.coverage >= 5 && r.rate != null)
+      .sort((a, b) => (a.rate ?? 1) - (b.rate ?? 1));
+    return base.map((r) => {
+      let status: DomainRow["status"] = "stable";
+      if (r.coverage === 0) status = "untrained";
+      else if (r.coverage < 5) status = "insufficient";
+      else {
+        const rank = ranked.findIndex((x) => x.name === r.name);
+        if (rank === 0 && (r.rate ?? 1) < 0.9) status = "priority";
+        else if (rank === 1 && (r.rate ?? 1) < 0.9) status = "watch";
+      }
+      return { ...r, status };
+    });
+  }, [domains, students, domainMatrix, modulesOfDomain]);
+
+  const rankedDomains = useMemo(
+    () => domainRows
+      .filter((r) => r.coverage >= 5 && r.rate != null)
+      .sort((a, b) => (a.rate ?? 1) - (b.rate ?? 1)),
+    [domainRows],
+  );
+  /* 只有低于 90% 的域才值得在结论句里点成“最该先讲”；
+     像 26 班 Excel 98.6% 这种全绿班级，不能硬挑一个“短板”。 */
+  const headlineDomain = rankedDomains.find((r) => (r.rate ?? 1) < 0.9) ?? null;
+  const lowInWorst = headlineDomain
+    ? students.filter((s) => {
+        const v = s.domains?.[headlineDomain.name];
+        return v != null && v < 0.7;
+      }).length
+    : 0;
+
+  const redCount = laggards?.summary.red ?? 0;
+  const amberCount = laggards?.summary.amber ?? 0;
+  const greenCount = laggards?.summary.green ?? 0;
+
+  const supportAll = useMemo<SupportRow[]>(() => {
+    const red = laggards?.red ?? [];
+    const amber = laggards?.amber ?? [];
+    /* 有红层：红层按严重度在前，黄层随后；无红层：按综合掌握度升序，
+       与名单上方“按掌握度升序”的文案一致。 */
+    const list = red.length
+      ? [...red, ...amber]
+      : [...amber].sort((a, b) => (a.overall ?? 1) - (b.overall ?? 1));
+    return list.map((p) => ({
+      ...p,
+      weak: weakestDomainOf(studentByName.get(p.student)?.domains),
+    }));
+  }, [laggards, studentByName]);
+  const supportRows = supportAll.slice(0, 6);
+
+  const topErrorByModule = useMemo(() => {
+    const byModule = new Map<string, Map<string, number>>();
+    for (const item of kpoints) {
+      const mod = (item.module || item.label || "").trim();
+      const label = (item.label || "").trim();
+      if (!mod || !label) continue;
+      const m = byModule.get(mod) ?? new Map<string, number>();
+      m.set(label, (m.get(label) ?? 0) + (item.count || 0));
+      byModule.set(mod, m);
+    }
+    const out = new Map<string, string>();
+    for (const [mod, labels] of byModule) {
+      const best = [...labels.entries()].sort((a, b) => b[1] - a[1])[0];
+      if (best) out.set(mod, best[0]);
+    }
+    return out;
+  }, [kpoints]);
+
+  const rawHotspots = useMemo<HotspotRow[]>(() => {
+    const modules = overview?.modules ?? [];
+    return modules.map((label) => {
+      const vals = students
+        .map((s) => s.mastery?.[label])
+        .filter((v): v is number => v != null);
+      const rate = classMatrix[label] ?? (vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0);
+      const below70 = vals.filter((v) => v < 0.7).length;
+      return {
+        label,
+        domain: modDomain[label] || "其它",
+        coverage: vals.length,
+        rate,
+        below70,
+        priority: (1 - rate) * vals.length * Math.max(below70, 1),
+        topError: readableError(topErrorByModule.get(label) || "—"),
+      };
+    });
+  }, [overview, students, classMatrix, modDomain, topErrorByModule]);
+
+  const weakHotspots = useMemo(
+    () => rawHotspots.filter((r) => r.coverage >= 5 && r.rate < 0.8),
+    [rawHotspots],
+  );
+
+  const filteredHotspots = useMemo(() => {
+    const kw = query.trim().toLowerCase();
+    const rows = rawHotspots.filter((r) =>
+      (!minCoverage || r.coverage >= 5) &&
+      (!onlyWeak || r.rate < 0.8) &&
+      (!kw || r.label.toLowerCase().includes(kw) || r.domain.toLowerCase().includes(kw) || r.topError.toLowerCase().includes(kw)),
+    );
+    rows.sort((a, b) =>
+      sortKey === "mastery"
+        ? a.rate - b.rate
+        : sortKey === "impact"
+          ? b.coverage - a.coverage || b.below70 - a.below70
+          : b.priority - a.priority,
+    );
+    return rows;
+  }, [rawHotspots, minCoverage, onlyWeak, query, sortKey]);
+
+  const priorityHotspots = useMemo(
+    () => [...weakHotspots].sort((a, b) => b.priority - a.priority).slice(0, 3),
+    [weakHotspots],
+  );
+
+  const selectedHotspots = useMemo(
+    () => selected
+      .map((label) => rawHotspots.find((r) => r.label === label))
+      .filter((r): r is HotspotRow => !!r),
+    [selected, rawHotspots],
+  );
+
+  const matrixStudents = useMemo(
+    () => [...students].sort((a, b) => {
+      const la = levelRank(levelByName.get(a.student) ?? a.level);
+      const lb = levelRank(levelByName.get(b.student) ?? b.level);
+      return la - lb || (a.overall ?? 1) - (b.overall ?? 1) || a.student.localeCompare(b.student, "zh");
+    }),
+    [students, levelByName],
+  );
+
+  useEffect(() => {
+    if (!overview || selectedInit.current) return;
+    selectedInit.current = true;
+    const initial = [...weakHotspots]
+      .sort((a, b) => b.priority - a.priority)
+      .slice(0, 4)
+      .map((r) => r.label);
+    setSelected(initial);
+  }, [overview, weakHotspots]);
+
+  const toggleSelected = (label: string) => {
+    setSelected((prev) => {
+      if (prev.includes(label)) return prev.filter((x) => x !== label);
+      if (prev.length >= MATRIX_LIMIT) {
+        toast.push({ message: `对比矩阵最多 ${MATRIX_LIMIT} 个热点，请先移除一个。`, tone: "warn" });
+        return prev;
+      }
+      return [...prev, label];
+    });
+  };
+
+  const exportSupport = () => {
+    if (!supportAll.length) {
+      toast.push({ message: "本班暂无红层或临界学生，无需导出。", tone: "info" });
+      return;
+    }
+    const head = ["班级", "姓名", "分层", "主要依据", "依据掌握度", "顽固点数", "近30天低分次数"];
+    const lines = supportAll.map((p) => {
+      const useWeak = !!(p.weak && p.weak.rate < 0.85);
+      return [
+        klassLabel(klass),
+        p.student,
+        LEVEL_TEXT[p.level] ?? p.level,
+        useWeak ? p.weak!.domain : "综合",
+        useWeak ? pct(p.weak!.rate) : pct(p.overall),
+        String(p.stubborn_count ?? 0),
+        String(p.recent_below ?? 0),
+      ].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",");
+    });
+    const blob = new Blob(["\ufeff" + [head.join(","), ...lines].join("\r\n")], {
+      type: "text/csv;charset=utf-8",
+    });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `学情帮扶名单_${klassLabel(klass)}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast.push({ message: `已导出 ${supportAll.length} 人帮扶名单。`, tone: "ok" });
+  };
 
   if (!klass) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
         <div className="text-[13px] font-medium text-ink">学情追踪诊断</div>
         <div className="max-w-[420px] text-[13px] leading-relaxed text-ink-faint">
-          请先在顶栏选择班级。学情按班级跨课堂聚合（绕过课中本堂锁定），
-          选好班级后会给出能力域掌握度、最薄弱的考点，以及现在最该管的几个人。
+          请先在顶栏选择班级。学情按班级跨课堂聚合，选好班级后会给出能力域、薄弱热点和本班帮扶名单。
         </div>
       </div>
     );
   }
 
   if (loading && !overview) {
+    return <LearnSkeleton />;
+  }
+
+  if (!overview) {
     return (
-      <div className="py-16 text-center text-[13px] text-ink-faint">正在读取学情…</div>
+      <div className="rounded-[10px] border border-danger/25 bg-danger-soft px-4 py-5 text-[13px] text-danger">
+        <div>{err ?? "读不到学情数据"}</div>
+        <Button size="sm" variant="outline" className="mt-3" onClick={() => void loadAll()}>
+          重试
+        </Button>
+      </div>
     );
   }
 
-  const empty = (overview?.summary?.total ?? 0) === 0;
+  const empty = (overview.summary?.total ?? 0) === 0;
+  const lessonCount = overview.summary?.lesson_count ?? 0;
+  const totalStudents = students.length;
 
   return (
     <>
-      {err ? (
-        <div className="mb-3 rounded-[8px] border border-danger/25 bg-danger-soft px-3 py-2 text-[13px] text-danger">
-          {err}
-        </div>
-      ) : null}
-
-      {/* ---------------- 顶部工具条 ---------------- */}
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="flex overflow-hidden rounded-[8px] border border-line bg-card-alt p-0.5">
-          {(
-            [
-              ["domain", "能力域"],
-              ["module", "考点明细"],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setView(k)}
-              className={cn(
-                "rounded-[8px] px-3 py-1 text-[12px] font-medium transition-colors dur-fast",
-                view === k
-                  ? "bg-card text-brand-dark shadow-[0_1px_2px_rgba(27,34,51,.10)]"
-                  : "text-ink-sub hover:text-ink",
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <Badge
-          tone="brand"
-          title={`跨 ${overview?.summary?.lesson_count ?? 0} 堂课聚合（含本堂尚未归档的数据）`}
-        >
-          {(overview?.summary?.lesson_count ?? 0) > 0
-            ? `${overview?.summary?.lesson_count} 堂课 · ${klassLabel(klass)}`
-            : `暂无历史 · ${klassLabel(klass)}`}
-        </Badge>
-
-        {pendingCount > 0 ? (
+        <h1 className="text-[15px] font-semibold text-ink">学情</h1>
+        <span className="text-[12px] text-ink-sub">{klassLabel(klass)}</span>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Badge tone="ok">{lessonCount} 堂课 · {totalStudents} 人</Badge>
           <button
             type="button"
-            onClick={() => setIdOpen(true)}
-            title="有姓名还没核验 / 合并，确认后跨课堂数据才归到同一人"
-            className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-warn/25 bg-warn-soft px-2 py-0.5 text-[12px] font-medium text-warn"
+            onClick={() => void loadAll()}
+            title="点击刷新学情"
+            className="rounded-full border border-line bg-card px-2.5 py-1 text-[10.5px] text-ink-sub transition-colors hover:bg-card-alt hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
           >
-            {pendingCount} 个姓名待确认
+            更新于 {fmtClock(lastUpdated)}
           </button>
-        ) : (
-          <Badge tone="ok">姓名已核验</Badge>
-        )}
-
-        <span className="ml-auto flex items-center gap-2">
-          {/* ★ TextInput 自带 w-full，直接传 w-[150px] 会被它压回去（Tailwind
-              里两个 width 工具类的先后由生成顺序决定，不按 class 书写顺序）。
-              所以用定宽外壳把宽度锁死。 */}
-          <span className="block w-[150px]">
-            <TextInput
-              value={query}
-              onChange={setQuery}
-              placeholder="搜索学生…"
-              className="h-8 text-[12px]"
-            />
-          </span>
-          <Button size="sm" variant="outline" onClick={() => setIdOpen(true)}>
-            身份核验
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setMapOpen(true)}>
-            映射维护
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => void loadAll()}>
-            刷新
-          </Button>
-        </span>
+          {pendingCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => setIdOpen(true)}
+              title="有姓名还没核验 / 合并，确认后跨课堂数据才归到同一人"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-warn/25 bg-warn-soft px-2.5 py-1 text-[10.5px] font-medium text-warn transition-colors hover:bg-warn/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warn/30"
+            >
+              {pendingCount} 个姓名待核验
+            </button>
+          ) : identityUnknown ? (
+            <Badge tone="muted">身份状态未知</Badge>
+          ) : (
+            <Badge tone="ok">姓名已核验</Badge>
+          )}
+        </div>
       </div>
+
+      {err ? (
+        <div className="mb-3 flex items-center gap-3 rounded-[8px] border border-danger/25 bg-danger-soft px-3 py-2 text-[12px] text-danger">
+          <span className="min-w-0 flex-1">{err}</span>
+          <button type="button" className="shrink-0 underline" onClick={() => void loadAll()}>
+            重试
+          </button>
+        </div>
+      ) : null}
 
       {empty ? (
         <div className="rounded-[12px] border border-line bg-card">
           <Empty
             title="这个班还没有成绩"
-            hint="学生做完题点「评分上报」后，这里会给出能力域掌握度与分层"
+            hint="学生做完题点「评分上报」后，这里会给出能力域、薄弱热点和帮扶名单"
+            action={<Button size="sm" variant="outline" onClick={() => void loadAll()}>刷新</Button>}
           />
         </div>
       ) : (
         <>
-          {/* ---------------- 诊断带（替代 4 张 KPI 卡） ---------------- */}
-          {diag ? (
-            <div className="mb-3 grid items-center gap-3 rounded-[12px] border border-line bg-card px-4 py-3 sm:grid-cols-[1fr_auto_auto_auto]">
-              <div className="min-w-0">
-                <div className="text-[13px] leading-6">
-                  这个班 <b className="tnum">综合 {fmtPct(diag.avg)}</b>
-                  {diag.worst ? (
-                    <>
-                      {"，"}
-                      <b className={toneText(diag.worstRate)}>
-                        {shortDomain(diag.worst)} 是最短的一块板（{fmtPct(diag.worstRate)}）
-                      </b>
-                    </>
-                  ) : null}
-                </div>
-                <div className="mt-0.5 text-[12px] text-ink-sub">
-                  {diag.worst && diag.lowInWorst > 0
-                    ? `${diag.lowInWorst} 人 ${shortDomain(diag.worst)} 低于 70%`
-                    : "各域相对均衡"}
-                  {diag.stubborn > 0 ? `，其中 ${diag.stubborn} 人跨 2 堂课以上反复错` : ""}
-                </div>
-              </div>
-              <DiagNum v={diag.red} k="红层待帮扶" tone="danger" />
-              <DiagNum v={diag.amber} k="临界关注" tone="warn" />
-              <DiagNum v={diag.green} k="扎实" tone="ok" />
-            </div>
-          ) : null}
-
-          {/* ---------------- 主体：热力图 + 红层常驻栏 ---------------- */}
-          <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1fr_290px]">
-            <div className="min-w-0">
-              <div className="rounded-[12px] border border-line bg-card">
-                <div className="flex flex-wrap items-center gap-2 border-b border-line px-3.5 py-2.5">
-                  <div className="text-[13px] font-semibold">
-                    {view === "domain" ? "能力域掌握度" : "考点明细"}
-                  </div>
-                  {view === "module" && domain ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDomain("");
-                        setShowAllModules(false);
-                      }}
-                      className="rounded-full border border-line bg-card-alt px-2 py-0.5 text-[12px] text-ink-sub hover:text-ink"
-                      title="回到全部考点"
-                    >
-                      {domain} ✕
-                    </button>
-                  ) : null}
-                  <div className="ml-auto flex items-center gap-2.5 text-[11px] text-ink-faint">
-                    <Legend color="var(--color-viz-1)" label="薄弱 <50" />
-                    <Legend color="var(--color-viz-3)" label="临界 50–79" />
-                    <Legend color="var(--color-ok)" label="达标 ≥80" />
-                    <Legend color="var(--color-viz-0)" label="无数据" />
-                  </div>
-                </div>
-
-                {/* 矩阵自己滚：表头 + 学生列双向吸附，一屏看完全班，
-                    不用整页上下找（原来 37 行会把下面"薄弱考点"顶到看不见） */}
-                <div className="max-h-[calc(100vh-306px)] overflow-auto">
-                  <table className="w-full border-collapse text-[11px]">
-                    <thead>
-                      <tr className="bg-card-alt text-ink-faint">
-                        <th className="sticky left-0 top-0 z-30 bg-card-alt px-2.5 py-2 text-left font-medium">
-                          学生
-                        </th>
-                        {view === "domain"
-                          ? domains.map((d) => (
-                              <th key={d} className="px-1 py-2 text-center font-medium">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setDomain(d);
-                                    setView("module");
-                                    setShowAllModules(false);
-                                  }}
-                                  className="w-full whitespace-nowrap rounded-[4px] px-1 py-0.5 hover:bg-brand-soft hover:text-brand-dark"
-                                  title={`点开看 ${d} 下的 ${(overview?.modules_of_domain?.[d] ?? []).length} 个考点`}
-                                >
-                                  {shortDomain(d)}
-                                </button>
-                              </th>
-                            ))
-                          : moduleCols.map((m) => (
-                              <th
-                                key={m}
-                                className="whitespace-nowrap px-1.5 py-2 text-center font-medium"
-                                title={m}
-                              >
-                                {m}
-                              </th>
-                            ))}
-                        <th className="px-1.5 py-2 text-center font-medium">综合</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((s) => (
-                        <tr
-                          key={s.student}
-                          onClick={() => onOpenStudent(klass, s.student)}
-                          className="cursor-pointer border-t border-line/60 hover:bg-card-alt/60"
-                          title="点开看该生个人纵向学情"
-                        >
-                          <td className="sticky left-0 z-10 bg-card px-2.5 py-1.5 text-left">
-                            <span className="flex items-center gap-1.5">
-                              <span
-                                className={cn(
-                                  "h-2 w-2 shrink-0 rounded-full",
-                                  levelDot[s.level],
-                                )}
-                              />
-                              <span className="max-w-[92px] truncate font-medium">
-                                {s.student}
-                              </span>
-                            </span>
-                          </td>
-                          {(view === "domain" ? domains : moduleCols).map((k) => {
-                            const v =
-                              view === "domain"
-                                ? s.domains?.[k]
-                                : s.mastery?.[k];
-                            const st = cellStyle(v);
-                            return (
-                              <td key={k} className="px-1 py-1 text-center">
-                                <span
-                                  className={cn(
-                                    "inline-block h-[22px] w-[44px] rounded-[4px] leading-[22px]",
-                                    st.bg,
-                                    st.fg,
-                                  )}
-                                >
-                                  {v == null ? "—" : Math.round(v * 100)}
-                                </span>
-                              </td>
-                            );
-                          })}
-                          <td className="px-1 py-1 text-center">
-                            <span
-                              className={cn(
-                                "inline-block h-[22px] w-[44px] rounded-[4px] leading-[22px]",
-                                cellStyle(s.overall).bg,
-                                cellStyle(s.overall).fg,
-                              )}
-                            >
-                              {s.overall == null ? "—" : Math.round(s.overall * 100)}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                      {/* 班级汇总行 */}
-                      <tr className="border-t-2 border-line bg-card-alt/70 font-semibold">
-                        <td className="sticky left-0 z-10 bg-card-alt px-2.5 py-1.5 text-left text-ink-sub">
-                          全班
-                        </td>
-                        {(view === "domain" ? domains : moduleCols).map((k) => {
-                          const v =
-                            view === "domain"
-                              ? domainMatrix[k]
-                              : (overview?.class_matrix ?? {})[k];
-                          const st = cellStyle(v);
-                          return (
-                            <td key={k} className="px-1 py-1 text-center">
-                              <span
-                                className={cn(
-                                  "inline-block h-[22px] w-[44px] rounded-[4px] leading-[22px]",
-                                  st.bg,
-                                  st.fg,
-                                )}
-                              >
-                                {v == null ? "—" : Math.round(v * 100)}
-                              </span>
-                            </td>
-                          );
-                        })}
-                        <td className="px-1 py-1 text-center text-[11px] text-ink-faint">
-                          —
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 border-t border-line px-3.5 py-1.5 text-[11px] text-ink-faint">
-                  <span>
-                    {view === "domain"
-                      ? "单元格＝该生该能力域的跨课掌握度(%)；点域表头可下钻到该域的考点明细。"
-                      : `共 ${moduleTotal} 个考点${moduleTotal > moduleCols.length && !showAllModules ? `，当前按掌握度升序显示最差的 ${moduleCols.length} 个` : ""}。`}
-                  </span>
-                  {view === "module" && moduleTotal > MODULE_PAGE ? (
-                    <button
-                      type="button"
-                      onClick={() => setShowAllModules((v) => !v)}
-                      className="text-brand-dark hover:underline"
-                    >
-                      {showAllModules ? "只看最差的 12 个" : `展开全部 ${moduleTotal} 个`}
-                    </button>
-                  ) : null}
-                  <span className="ml-auto">点任意学生下钻个人报告</span>
-                </div>
-              </div>
-
-              {/* 全班最薄弱的考点 */}
-              {weakPoints.length > 0 ? (
-                <div className="mt-3 rounded-[12px] border border-line bg-card px-3.5 py-2.5">
-                  <div className="mb-1.5 flex items-center gap-2">
-                    <span className="text-[13px] font-semibold">全班最薄弱的考点</span>
-                    <span className="text-[11px] text-ink-faint">
-                      点一个看该考点下的错题
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {weakPoints.map((w) => (
-                      <button
-                        key={w.m}
-                        type="button"
-                        onClick={() => {
-                          setDomain(w.d);
-                          setView("module");
-                          setShowAllModules(true);
-                        }}
-                        className={cn(
-                          "rounded-full px-2 py-0.5 text-[12px]",
-                          w.v < 0.5
-                            ? "bg-danger-soft text-danger"
-                            : "bg-warn-soft text-warn",
-                        )}
-                        title={`${w.d} · 全班均值 ${fmtPct(w.v)}`}
-                      >
-                        {w.m} {fmtPct(w.v)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-
-            {/* ---------------- 红层常驻栏（原「后进生」Tab） ---------------- */}
-            <div className="self-start rounded-[12px] border border-line bg-card xl:sticky xl:top-0">
-              <div className="flex items-center gap-2 border-b border-line px-3 py-2">
-                <span className="text-[13px] font-semibold">
-                  {rail.tone === "red" ? "现在最该管的" : "临界关注"}
-                </span>
-                <Badge tone={rail.tone === "red" ? "danger" : "warn"}>
-                  {rail.total} 人
-                </Badge>
-              </div>
-              <div className="thin-scroll max-h-[420px] overflow-y-auto p-1.5">
-                {rail.list.length === 0 ? (
-                  <div className="py-8 text-center text-[12px] text-ink-faint">
-                    这一层暂时没有人。
-                  </div>
+          <div className="mb-3 grid grid-cols-2 gap-3 rounded-[10px] border border-line bg-card-alt px-4 py-3 min-[1100px]:grid-cols-[minmax(0,1fr)_repeat(4,auto)] min-[1100px]:items-center">
+            <div className="col-span-2 min-w-0 min-[1100px]:col-span-1">
+              <div className="text-[13px] leading-6">
+                这个班 <b className="tnum">{pct(classOverall, 1)}</b>
+                {headlineDomain ? (
+                  <>
+                    {"，"}
+                    <b className={cn(
+                      "font-semibold",
+                      (headlineDomain.rate ?? 1) < 0.5 ? "text-danger" : (headlineDomain.rate ?? 1) < 0.8 ? "text-warn" : "text-ok",
+                    )}>
+                      {shortDomain(headlineDomain.name)} 是最该先讲的一块（{pct(headlineDomain.rate, 1)}）
+                    </b>
+                  </>
+                ) : rankedDomains.length ? (
+                  "，各能力域相对均衡"
                 ) : (
-                  rail.list.map((p) => {
-                    const worst = worstDomainOf(
-                      overview?.students?.find((x) => x.student === p.student)
-                        ?.domains,
-                    );
-                    return (
-                      <button
-                        key={p.student}
-                        type="button"
-                        onClick={() => onOpenStudent(klass, p.student)}
-                        className="flex w-full items-center gap-2 rounded-[8px] px-1.5 py-1.5 text-left hover:bg-card-alt"
-                        title="看个人学情"
-                      >
-                        <span
-                          className={cn(
-                            "h-2 w-2 shrink-0 rounded-full",
-                            levelDot[p.level] ?? levelDot.muted,
-                          )}
-                        />
-                        <span className="min-w-0 flex-1 truncate text-[12px] font-medium">
-                          {p.student}
-                        </span>
-                        {/* ★ 5.0.3：原来"最差科目"和"顽固数"是两个标签 + 一个"看"，
-                            290px 宽的右栏里挤成两行。并成一个标签：
-                            「PPT 40 · 顽固 6」，一眼读完，也不再需要"看"字（整行本来就是按钮）。 */}
-                        {worst || p.stubborn_count > 0 ? (
-                          <Tooltip
-                            text={
-                              (worst
-                                ? `最差能力域：${worst.domain} ${Math.round(worst.rate * 100)}%`
-                                : "") +
-                              (p.stubborn_count > 0
-                                ? `　跨 2 堂课以上仍错的考点 ${p.stubborn_count} 个`
-                                : "")
-                            }
-                          >
-                            <span
-                              className={cn(
-                                "shrink-0 whitespace-nowrap rounded-[4px] px-1.5 py-0.5 text-[11px]",
-                                worst && worst.rate < 0.5
-                                  ? "bg-danger-soft text-danger"
-                                  : "bg-warn-soft text-warn",
-                              )}
-                            >
-                              {worst ? (
-                                <>
-                                  {shortDomain(worst.domain)}{" "}
-                                  <b className="tnum font-semibold">
-                                    {Math.round(worst.rate * 100)}
-                                  </b>
-                                </>
-                              ) : null}
-                              {p.stubborn_count > 0 ? (
-                                <span className="text-ink-sub">
-                                  {worst ? " · " : ""}顽固 {p.stubborn_count}
-                                </span>
-                              ) : null}
-                            </span>
-                          </Tooltip>
-                        ) : null}
-                      </button>
-                    );
-                  })
+                  "，暂无足够的能力域数据"
                 )}
               </div>
-              <div className="border-t border-line px-3 py-1.5 text-[11px] text-ink-faint">
-                分层＝掌握度 + 跨堂顽固点 + 近 30 天低分堂次，与诊断带同源。
+              <div className="mt-0.5 text-[11.5px] text-ink-sub">
+                {totalStudents} 人 · {lessonCount} 堂课 · {domains.length} 个能力域 · {priorityHotspots.length} 个热点优先处理
+                {headlineDomain && lowInWorst > 0 ? `；${lowInWorst} 人 ${shortDomain(headlineDomain.name)} 低于 70%` : ""}
+                ；综合＝学生 overall 均值
+              </div>
+            </div>
+            <Stat n={greenCount} label="扎实" tone="ok" />
+            <Stat n={amberCount} label="临界关注" tone="warn" />
+            <Stat n={redCount} label="红层待帮扶" tone={redCount > 0 ? "danger" : "muted"} />
+            <Stat n={Math.min(3, priorityHotspots.length)} label="优先热点" tone="danger" />
+          </div>
+
+          <SupportBand
+            klass={klass}
+            rows={supportRows}
+            total={supportAll.length}
+            redCount={redCount}
+            amberCount={amberCount}
+            onExport={exportSupport}
+            onOpenStudent={onOpenStudent}
+          />
+
+          <div className="grid grid-cols-1 gap-3 min-[1501px]:grid-cols-[minmax(0,1fr)_300px] min-[1501px]:items-start">
+            <div className="min-w-0">
+              <DomainHealth rows={domainRows} />
+              <HotspotTable
+                rows={filteredHotspots.slice(0, HOTSPOT_LIMIT)}
+                total={filteredHotspots.length}
+                query={query}
+                setQuery={setQuery}
+                sortKey={sortKey}
+                setSortKey={setSortKey}
+                minCoverage={minCoverage}
+                setMinCoverage={setMinCoverage}
+                onlyWeak={onlyWeak}
+                setOnlyWeak={setOnlyWeak}
+                selected={selected}
+                toggleSelected={toggleSelected}
+                onOpenWrong={onOpenWrong}
+                onOpenMap={() => setMapOpen(true)}
+                onRelax={() => {
+                  setOnlyWeak(false);
+                  setMinCoverage(false);
+                  if (selected.length === 0) {
+                    setSelected(
+                      [...rawHotspots]
+                        .sort((a, b) => b.priority - a.priority)
+                        .slice(0, 4)
+                        .map((r) => r.label),
+                    );
+                  }
+                }}
+                cardRef={rankingRef}
+              />
+            </div>
+
+            <div className="min-w-0 rounded-[10px] border border-line bg-card">
+              <div className="border-b border-line px-3 py-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-[12px] font-semibold">先处理这 3 个</span>
+                  <span className="text-[10.5px] text-ink-faint">按影响人数</span>
+                </div>
+                {priorityHotspots.length === 0 ? (
+                  <div className="mt-2 text-[11px] leading-5 text-ink-faint">本班暂无低于 80% 的热点，先保持当前节奏。</div>
+                ) : (
+                  priorityHotspots.map((h, i) => (
+                    <button
+                      key={h.label}
+                      type="button"
+                      onClick={onOpenWrong}
+                      className="flex w-full items-start gap-2 border-b border-dashed border-line py-2 text-left last:border-b-0 hover:bg-card-alt"
+                    >
+                      <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-danger-soft text-[10px] font-semibold text-danger">
+                        {i + 1}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[11.5px] font-semibold">{h.label}</span>
+                        <span className="mt-0.5 block truncate text-[10.5px] text-ink-sub">
+                          {h.coverage} 人练过 · {h.below70} 人低于 70%
+                        </span>
+                      </span>
+                      <span className="shrink-0 pt-0.5 text-[10.5px] text-brand-dark">看错题 →</span>
+                    </button>
+                  ))
+                )}
+              </div>
+
+              <BubbleChart rows={domainRows} totalStudents={totalStudents} />
+
+              <div className="border-t border-line px-3 py-2 text-[10.5px] leading-5 text-ink-faint">
+                综合＝学生 overall 均值；域掌握度＝该域全部计分点的加权均值；样本不足的域不判班级短板。
               </div>
             </div>
           </div>
+
+          <MatrixCard
+            selected={selectedHotspots}
+            students={matrixStudents}
+            levelByName={levelByName}
+            onRemove={toggleSelected}
+            onOpenStudent={onOpenStudent}
+            klass={klass}
+            onScrollToRanking={() => rankingRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
+          />
         </>
       )}
 
@@ -676,23 +730,504 @@ export default function LearnPage({
   );
 }
 
-/* ------------------------------------------------------------------ 小件 */
-
-function DiagNum({
-  v,
-  k,
+function Stat({
+  n,
+  label,
   tone,
 }: {
-  v: number;
-  k: string;
-  tone: "danger" | "warn" | "ok";
+  n: number;
+  label: string;
+  tone: "ok" | "warn" | "danger" | "muted";
 }) {
-  const color =
-    tone === "danger" ? "text-danger" : tone === "warn" ? "text-warn" : "text-ok";
+  const color = tone === "danger" ? "text-danger" : tone === "warn" ? "text-warn" : tone === "ok" ? "text-ok" : "text-ink-sub";
   return (
-    <div className="min-w-[76px] border-l border-line pl-3 text-center">
-      <div className={cn("tnum text-[20px] font-semibold leading-tight", color)}>{v}</div>
-      <div className="text-[11px] text-ink-faint">{k}</div>
+    <div className="min-w-[74px] border-line pl-3 text-center min-[1100px]:border-l">
+      <div className={cn("tnum text-[20px] font-semibold leading-tight", color)}>{n}</div>
+      <div className="text-[10.5px] text-ink-faint">{label}</div>
+    </div>
+  );
+}
+
+function SupportBand({
+  klass,
+  rows,
+  total,
+  redCount,
+  amberCount,
+  onExport,
+  onOpenStudent,
+}: {
+  klass: string;
+  rows: SupportRow[];
+  total: number;
+  redCount: number;
+  amberCount: number;
+  onExport: () => void;
+  onOpenStudent: (klass: string, student: string) => void;
+}) {
+  return (
+    <div className="mb-3 overflow-hidden rounded-[10px] border border-line bg-card">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-card-alt px-3.5 py-2.5">
+        <b className="text-[12.5px] font-semibold">{klassLabel(klass)} · 帮扶名单</b>
+        <span className="text-[10.5px] text-ink-sub">红层 {redCount} · 临界 {amberCount} · 每班独立</span>
+        {redCount > 0 ? (
+          <span className="rounded-[6px] border border-warn/20 bg-warn-soft px-1.5 py-0.5 text-[10px] text-warn">
+            红层优先；先看带「顽固」标记的
+          </span>
+        ) : (
+          <span className="rounded-[6px] border border-ok/20 bg-ok-soft px-1.5 py-0.5 text-[10px] text-ok">
+            本班暂无红层，以下为临界关注，按掌握度升序
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={onExport}
+          className="ml-auto text-[10.5px] text-brand-dark underline-offset-2 hover:underline disabled:opacity-50"
+          disabled={total === 0}
+        >
+          导出名单
+        </button>
+      </div>
+      {rows.length === 0 ? (
+        <div className="px-3.5 py-4 text-[11px] text-ink-faint">本班暂无红层或临界学生。</div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2 px-3 py-2.5 min-[1100px]:grid-cols-3 min-[1501px]:grid-cols-6">
+          {rows.map((p) => (
+            <button
+              key={p.student}
+              type="button"
+              onClick={() => onOpenStudent(klass, p.student)}
+              className="min-w-0 rounded-[8px] border border-line bg-card-alt px-2 py-1.5 text-left transition-[background-color,border-color,transform] duration-[120ms] hover:-translate-y-[0.5px] hover:border-brand/35 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+              title={`打开 ${p.student} 的学情`}
+            >
+              <span className="flex items-center gap-1.5">
+                <span
+                  aria-hidden
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ background: LEVEL_COLOR[p.level] ?? VIZ.faint }}
+                />
+                <span className="truncate text-[10.5px] font-semibold">{p.student}</span>
+              </span>
+              <span className="mt-1 block truncate text-[9.5px] text-ink-sub">
+                {/* 最差域也 >=85% 时不再硬说它“弱”，改显示分层用的综合值，
+                    避免出现「临界关注 · Excel 96%」这种自相矛盾的卡片。 */}
+                {p.weak && p.weak.rate < 0.85
+                  ? `${shortDomain(p.weak.domain)} ${pct(p.weak.rate)}`
+                  : p.overall != null
+                    ? `综合 ${pct(p.overall)}`
+                    : "尚无能力域数据"}
+                {p.stubborn_count > 0 ? ` · 顽固 ${p.stubborn_count}` : ""}
+              </span>
+              <span className="mt-1 flex flex-wrap gap-1">
+                {p.recent_below > 0 ? (
+                  <span className="rounded-[3px] bg-warn-soft px-1 py-[1px] text-[8.5px] text-warn">
+                    低分 {p.recent_below} 次
+                  </span>
+                ) : null}
+                {p.stubborn_count > 0 ? (
+                  <span className="rounded-[3px] bg-danger-soft px-1 py-[1px] text-[8.5px] text-danger">
+                    顽固 {p.stubborn_count}
+                  </span>
+                ) : null}
+              </span>
+              <span className="mt-1 block text-[9.5px] text-brand-dark">看学情 →</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DomainHealth({ rows }: { rows: DomainRow[] }) {
+  return (
+    <div className="mb-3 overflow-hidden rounded-[10px] border border-line bg-card">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-card-alt px-3.5 py-2.5">
+        <b className="text-[12.5px] font-semibold">能力域健康</b>
+        <span className="text-[10.5px] text-ink-faint">6 个域固定，不随热点数增长</span>
+        <span className="ml-auto text-[10.5px] text-ink-faint">固定域顺序 · 状态标出优先级</span>
+      </div>
+      <div className="px-3.5">
+        {rows.length === 0 ? (
+          <div className="py-6 text-center text-[11px] text-ink-faint">暂无可用的能力域数据。</div>
+        ) : (
+          rows.map((r) => (
+            <div
+              key={r.name}
+              className="grid grid-cols-[minmax(110px,154px)_minmax(70px,1fr)_58px_78px_70px] items-center gap-2.5 border-b border-line py-2 last:border-b-0"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-[12px] font-semibold">
+                  <span
+                    aria-hidden
+                    className="h-[7px] w-[7px] shrink-0 rounded-full"
+                    style={{ background: domainStatusColor(r.status) }}
+                  />
+                  <span className="truncate">{r.name}</span>
+                </div>
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10.5px] text-ink-faint">{r.hotspotCount} 个热点</div>
+                <div className="mt-1 h-[7px] overflow-hidden rounded-full bg-[#eef2f8]">
+                  <i
+                    className="block h-full rounded-full transition-[width] duration-300"
+                    style={{
+                      width: `${Math.max(0, Math.min(1, r.rate ?? 0)) * 100}%`,
+                      background: domainStatusColor(r.status),
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="text-right text-[12px] font-semibold tabular-nums">
+                {pct(r.rate, 1)}
+                <span className="ml-1 text-[10px] font-normal text-ink-faint">/ {r.coverage}人</span>
+              </div>
+              <div className={cn("rounded-[5px] border px-1.5 py-1 text-center text-[10px] whitespace-nowrap", domainStatusClass(r.status))}>
+                {domainStatusText(r.status)}
+              </div>
+              <div className="text-right text-[10.5px] text-ink-sub">
+                {r.below70 > 0 ? `${r.below70} 人 <70%` : "—"}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+function HotspotTable({
+  rows,
+  total,
+  query,
+  setQuery,
+  sortKey,
+  setSortKey,
+  minCoverage,
+  setMinCoverage,
+  onlyWeak,
+  setOnlyWeak,
+  selected,
+  toggleSelected,
+  onOpenWrong,
+  onOpenMap,
+  onRelax,
+  cardRef,
+}: {
+  rows: HotspotRow[];
+  total: number;
+  query: string;
+  setQuery: (v: string) => void;
+  sortKey: "priority" | "mastery" | "impact";
+  setSortKey: (v: "priority" | "mastery" | "impact") => void;
+  minCoverage: boolean;
+  setMinCoverage: (v: boolean) => void;
+  onlyWeak: boolean;
+  setOnlyWeak: (v: boolean) => void;
+  selected: string[];
+  toggleSelected: (label: string) => void;
+  onOpenWrong: () => void;
+  onOpenMap: () => void;
+  onRelax: () => void;
+  cardRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  return (
+    <div ref={cardRef} className="overflow-hidden rounded-[10px] border border-line bg-card">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-card-alt px-3.5 py-2.5">
+        <b className="text-[12.5px] font-semibold">薄弱热点排行</b>
+        <span className="text-[10.5px] text-ink-faint">默认 12 条，这里预览 {Math.min(12, total)} 条；不铺 151 列</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-card-alt px-3.5 py-2">
+        <div className="flex gap-0.5 rounded-[7px] border border-line bg-card p-0.5">
+          {([
+            ["priority", "按优先级"],
+            ["mastery", "按掌握度"],
+            ["impact", "按影响人数"],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setSortKey(key)}
+              className={cn(
+                "rounded-[5px] px-2 py-1 text-[10.5px] transition-colors",
+                sortKey === key ? "bg-brand font-semibold text-white" : "text-ink-sub hover:text-ink",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <label className="flex items-center gap-1.5 text-[10.5px] text-ink-sub">
+          <input type="checkbox" checked={minCoverage} onChange={(e) => setMinCoverage(e.target.checked)} className="accent-brand" />
+          只看练过 ≥ 5 人
+        </label>
+        <label className="flex items-center gap-1.5 text-[10.5px] text-ink-sub">
+          <input type="checkbox" checked={onlyWeak} onChange={(e) => setOnlyWeak(e.target.checked)} className="accent-brand" />
+          只看 &lt; 80%
+        </label>
+        <span className="block w-[150px]">
+          <TextInput
+            value={query}
+            onChange={setQuery}
+            placeholder="搜索热点 / 考点"
+            className="h-7 rounded-[7px] px-2 text-[11px]"
+          />
+        </span>
+        <span className="ml-auto text-[10.5px] text-ink-faint">已选 {selected.length} / 最多 {MATRIX_LIMIT} 个</span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[760px] border-collapse text-[11px]">
+          <thead>
+            <tr className="bg-card-alt text-left text-[10px] text-ink-faint">
+              <th className="w-6 px-2 py-2 font-medium" />
+              <th className="px-2 py-2 font-medium">热点</th>
+              <th className="px-2 py-2 font-medium">所属域</th>
+              <th className="px-2 py-2 text-right font-medium">练过</th>
+              <th className="px-2 py-2 font-medium">掌握度</th>
+              <th className="px-2 py-2 text-right font-medium">低于70%</th>
+              <th className="px-2 py-2 font-medium">主要错误</th>
+              <th className="px-2 py-2 text-right font-medium">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={8}>
+                  <Empty
+                    compact
+                    title="没有符合筛选条件的热点"
+                    hint="本班没有低于 80% 的热点时，可以显示全部热点再按掌握度查看"
+                    action={<Button size="sm" variant="outline" onClick={onRelax}>显示全部热点</Button>}
+                  />
+                </td>
+              </tr>
+            ) : rows.map((h, i) => {
+              const on = selected.includes(h.label);
+              const st = cellStyle(h.rate);
+              return (
+                <tr key={h.label} className="border-t border-line hover:bg-card-alt">
+                  <td className="px-2 py-1.5">
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() => toggleSelected(h.label)}
+                      aria-label={`把${h.label}加入对比`}
+                      className="accent-brand"
+                    />
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[5px] bg-card-alt text-[9.5px] font-semibold text-ink-faint">
+                        {i + 1}
+                      </span>
+                      <span className="max-w-[160px] truncate font-semibold" title={h.label}>{h.label}</span>
+                    </div>
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <span className={cn("rounded-[4px] border px-1.5 py-0.5 text-[9.5px] whitespace-nowrap", domainBadgeClass(h.domain))}>
+                      {shortDomain(h.domain)}
+                    </span>
+                  </td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{h.coverage}</td>
+                  <td className="px-2 py-1.5">
+                    <div className="flex min-w-[92px] items-center gap-1.5">
+                      <span className="h-[6px] w-[48px] shrink-0 overflow-hidden rounded-full bg-[#eef2f8]">
+                        <i className="block h-full rounded-full" style={{ width: `${Math.max(0, Math.min(1, h.rate)) * 100}%`, background: st.background }} />
+                      </span>
+                      <b className="w-8 text-right text-[10.5px] tabular-nums">{pct(h.rate)}</b>
+                    </div>
+                  </td>
+                  <td className={cn("px-2 py-1.5 text-right font-semibold tabular-nums", h.below70 === 0 ? "text-ok" : "text-danger")}>
+                    {h.below70}
+                  </td>
+                  <td className="max-w-[130px] truncate px-2 py-1.5 text-[10.5px] text-ink-sub" title={h.topError}>
+                    {h.topError}
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                      <button type="button" onClick={onOpenWrong} className="text-[10.5px] text-brand-dark hover:underline">
+                        看错题
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleSelected(h.label)}
+                        className={cn(
+                          "rounded-[5px] border px-1.5 py-0.5 text-[10px] transition-colors",
+                          on ? "border-brand bg-brand-soft font-semibold text-brand-dark" : "border-line-strong text-ink-sub hover:border-brand/40",
+                        )}
+                      >
+                        {on ? "已加入" : "加入对比"}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-t border-line px-3.5 py-1.5 text-[10.5px] text-ink-faint">
+        <span>默认按低掌握度 × 覆盖人数 × 低于 70% 人数排序；共 {total} 个符合条件的热点。</span>
+        <button type="button" onClick={onOpenMap} className="text-brand-dark hover:underline">
+          考点映射
+        </button>
+        <span className="ml-auto">练过人数 &lt; 5 的热点不参与班级短板结论</span>
+      </div>
+    </div>
+  );
+}
+
+function BubbleChart({ rows, totalStudents }: { rows: DomainRow[]; totalStudents: number }) {
+  const points = rows.filter((r) => r.coverage > 0 && r.rate != null);
+  const maxCoverage = Math.max(totalStudents, ...rows.map((r) => r.coverage), 1);
+  return (
+    <div className="px-3 py-2">
+      <div className="flex items-center gap-2">
+        <span className="text-[12px] font-semibold">覆盖度 × 掌握度</span>
+        <span className="text-[10px] text-ink-faint">先看证据够不够</span>
+      </div>
+      <div
+        className="relative mt-2 h-[190px] overflow-hidden rounded-[8px] border border-dashed border-line-strong"
+        style={{
+          background:
+            "linear-gradient(to right, rgba(59,130,246,.04), transparent 50%, rgba(59,130,246,.04)), linear-gradient(to bottom, rgba(59,130,246,.04), transparent 50%, rgba(59,130,246,.04))",
+        }}
+      >
+        <span className="absolute left-1.5 top-1.5 text-[9px] leading-4 text-ink-faint">低覆盖 / 高掌握<br />先观察</span>
+        <span className="absolute right-1.5 top-1.5 text-right text-[9px] leading-4 text-ink-faint">高覆盖 / 高掌握<br />保持</span>
+        <span className="absolute bottom-1.5 left-1.5 text-[9px] leading-4 text-ink-faint">低覆盖 / 低掌握<br />样本不足</span>
+        <span className="absolute bottom-1.5 right-1.5 text-right text-[9px] leading-4 text-ink-faint">高覆盖 / 低掌握<br />优先讲</span>
+        <span className="absolute left-1/2 top-0 bottom-0 w-px bg-line" />
+        <span className="absolute left-0 right-0 top-1/2 h-px bg-line" />
+        {points.map((r) => {
+          const size = Math.min(34, Math.max(24, 24 + r.below70 * 0.8));
+          const left = 10 + (r.coverage / maxCoverage) * 74;
+          const top = 8 + (1 - (r.rate ?? 0)) * 74;
+          const color = r.coverage < 5 ? VIZ.faint : (r.rate ?? 0) < 0.6 ? VIZ.red : (r.rate ?? 0) < 0.8 ? VIZ.amber : VIZ.green;
+          return (
+            <span
+              key={r.name}
+              title={`${r.name}：${r.coverage} 人练过，掌握度 ${pct(r.rate, 1)}，${r.below70} 人低于 70%`}
+              className="absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-[9px] font-semibold text-white shadow-[0_2px_6px_rgba(20,30,50,.15)] transition-transform duration-150 hover:scale-110"
+              style={{
+                left: `${left}%`,
+                top: `${top}%`,
+                width: size,
+                height: size,
+                background: color,
+              }}
+            >
+              {shortDomain(r.name).slice(0, 4)}
+            </span>
+          );
+        })}
+      </div>
+      <div className="mt-1.5 text-[9.5px] text-ink-faint">横轴：练过人数；纵轴：掌握度；气泡大小：低于 70% 人数。</div>
+      <div className="mt-0.5 text-[9.5px] text-ink-faint">样本不足的域只做位置提示，不判班级短板。</div>
+    </div>
+  );
+}
+
+function MatrixCard({
+  selected,
+  students,
+  levelByName,
+  onRemove,
+  onOpenStudent,
+  klass,
+  onScrollToRanking,
+}: {
+  selected: HotspotRow[];
+  students: DiagnosisOverview["students"];
+  levelByName: Map<string, string>;
+  onRemove: (label: string) => void;
+  onOpenStudent: (klass: string, student: string) => void;
+  klass: string;
+  onScrollToRanking: () => void;
+}) {
+  return (
+    <div className="mt-3 overflow-hidden rounded-[10px] border border-line bg-card">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-card-alt px-3.5 py-2.5">
+        <b className="text-[12.5px] font-semibold">对比矩阵</b>
+        <span className="text-[10.5px] text-ink-faint">只显示老师勾选的热点，最多 {MATRIX_LIMIT} 列</span>
+        <span className="ml-auto text-[10.5px] text-ink-faint">已选 {selected.length} 个热点 · {students.length} 名学生</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-card-alt px-3.5 py-2">
+        {selected.map((h) => (
+          <span key={h.label} className="inline-flex items-center gap-1 rounded-full border border-brand/25 bg-brand-soft px-2 py-0.5 text-[10.5px] text-brand-dark">
+            {h.label}
+            <button type="button" onClick={() => onRemove(h.label)} aria-label={`移除${h.label}`} className="text-[10px] opacity-65 hover:opacity-100">×</button>
+          </span>
+        ))}
+        <button type="button" onClick={onScrollToRanking} className="rounded-[5px] border border-line-strong bg-card px-1.5 py-0.5 text-[10px] text-ink-sub hover:border-brand/40">
+          从排行继续添加
+        </button>
+        <span className="ml-auto text-[10px] text-ink-faint">点单元格查看该生该热点的学情</span>
+      </div>
+      {selected.length === 0 ? (
+        <div className="px-3.5 py-8 text-center text-[11px] text-ink-faint">先在「薄弱热点排行」里勾选 1–8 个热点。</div>
+      ) : (
+        <div className="max-h-[300px] overflow-auto">
+          <table className="w-full border-collapse text-[11px]">
+            <thead>
+              <tr className="bg-card-alt text-left text-[10px] text-ink-faint">
+                <th className="sticky left-0 top-0 z-30 min-w-[98px] bg-card-alt px-2.5 py-2 font-medium">学生</th>
+                {selected.map((h) => (
+                  <th key={h.label} className="sticky top-0 z-20 min-w-[96px] whitespace-nowrap bg-card-alt px-2 py-2 text-center font-medium" title={h.label}>
+                    {h.label}
+                  </th>
+                ))}
+                <th className="sticky right-0 top-0 z-30 min-w-[54px] bg-card-alt px-2 py-2 text-center font-medium">综合</th>
+              </tr>
+            </thead>
+            <tbody>
+              {students.map((s) => {
+                const level = levelByName.get(s.student) ?? s.level;
+                return (
+                  <tr key={s.student} className="border-t border-line hover:bg-card-alt/60">
+                    <td className="sticky left-0 z-10 bg-card px-2.5 py-1.5">
+                      <span className="flex items-center gap-1.5">
+                        <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: LEVEL_COLOR[level] ?? VIZ.faint }} />
+                        <span className="max-w-[74px] truncate font-medium" title={s.student}>{s.student}</span>
+                        <span className="text-[9.5px] text-ink-faint">{LEVEL_TEXT[level] ?? ""}</span>
+                      </span>
+                    </td>
+                    {selected.map((h) => {
+                      const v = s.mastery?.[h.label];
+                      const st = cellStyle(v);
+                      return (
+                        <td key={h.label} className="px-1 py-1 text-center">
+                          <button
+                            type="button"
+                            onClick={() => onOpenStudent(klass, s.student)}
+                            title={`${s.student} · ${h.label}：${pct(v, 1)}`}
+                            className="inline-block min-w-[39px] rounded-[4px] px-1.5 py-1 text-[10.5px] font-semibold transition-transform duration-[120ms] hover:scale-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+                            style={st}
+                          >
+                            {v == null ? "—" : Math.round(v * 100)}
+                          </button>
+                        </td>
+                      );
+                    })}
+                    <td className="sticky right-0 z-10 bg-card px-1 py-1 text-center">
+                      <span className="inline-block min-w-[39px] rounded-[4px] px-1.5 py-1 text-[10.5px] font-semibold" style={cellStyle(s.overall)}>
+                        {s.overall == null ? "—" : Math.round(s.overall * 100)}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-3 border-t border-line px-3.5 py-2 text-[10px] text-ink-faint">
+        <Legend color={VIZ.red} label="薄弱 <50" />
+        <Legend color={VIZ.amber} label="临界 50–79" />
+        <Legend color={VIZ.green} label="达标 ≥80" />
+        <Legend color={VIZ.none} label="无数据" />
+        <span className="ml-auto">排行榜里勾选热点 → 这里只显示选中的列</span>
+      </div>
     </div>
   );
 }
@@ -700,49 +1235,28 @@ function DiagNum({
 function Legend({ color, label }: { color: string; label: string }) {
   return (
     <span className="flex items-center gap-1">
-      <span
-        className="inline-block h-[10px] w-[10px] rounded-[4px]"
-        style={{ background: color }}
-      />
+      <i className="h-[9px] w-[9px] rounded-[3px]" style={{ background: color }} />
       {label}
     </span>
   );
 }
 
-function fmtPct(v: number | null | undefined): string {
-  return v == null ? "—" : `${Math.round(v * 100)}%`;
-}
-
-function toneText(v: number | null | undefined): string {
-  if (v == null) return "text-ink";
-  if (v < 0.5) return "text-danger";
-  if (v < 0.8) return "text-warn";
-  return "text-ok";
-}
-
-/** 「Word 文字处理」→「Word」：列头/标签只放短名，全名放 tooltip（title） */
-const DOMAIN_SHORT: Record<string, string> = {
-  "Word 文字处理": "Word",
-  "Excel 电子表格": "Excel",
-  "PPT 演示文稿": "PPT",
-  "Windows 操作": "Windows",
-  "因特网应用": "因特网",
-  "选择判断": "选择判断",
-};
-
-function shortDomain(d: string): string {
-  return DOMAIN_SHORT[d] || d;
-}
-
-/** 找出某人最差的能力域（右栏标签用） */
-function worstDomainOf(
-  m: Record<string, number> | undefined,
-): { domain: string; rate: number } | null {
-  if (!m) return null;
-  let best: { domain: string; rate: number } | null = null;
-  for (const [k, v] of Object.entries(m)) {
-    if (v == null) continue;
-    if (!best || v < best.rate) best = { domain: k, rate: v };
-  }
-  return best;
+function LearnSkeleton() {
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <div className="h-5 w-12 animate-pulse rounded bg-card-alt" />
+        <div className="ml-auto h-5 w-24 animate-pulse rounded-full bg-card-alt" />
+      </div>
+      <div className="h-[82px] animate-pulse rounded-[10px] border border-line bg-card" />
+      <div className="h-[110px] animate-pulse rounded-[10px] border border-line bg-card" />
+      <div className="grid grid-cols-1 gap-3 min-[1501px]:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="space-y-3">
+          <div className="h-[260px] animate-pulse rounded-[10px] border border-line bg-card" />
+          <div className="h-[360px] animate-pulse rounded-[10px] border border-line bg-card" />
+        </div>
+        <div className="h-[360px] animate-pulse rounded-[10px] border border-line bg-card" />
+      </div>
+    </div>
+  );
 }

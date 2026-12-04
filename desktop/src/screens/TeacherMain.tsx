@@ -1073,7 +1073,11 @@ export default function TeacherMain() {
           {page === "rank" ? <RankPage filter={filter} klass={klass} /> : null}
           {page === "wrong" ? <WrongPage filter={filter} /> : null}
           {page === "learn" ? (
-            <LearnPage filter={filter} onOpenStudent={openLearnStudent} />
+            <LearnPage
+              filter={filter}
+              onOpenStudent={openLearnStudent}
+              onOpenWrong={() => setPage("wrong")}
+            />
           ) : null}
           {page === "progress" ? (
             <ProgressPage
