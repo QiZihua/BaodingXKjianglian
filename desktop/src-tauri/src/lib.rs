@@ -457,6 +457,22 @@ fn call_hide(app: tauri::AppHandle) -> bool {
     false
 }
 
+/// 奖励礼包里的网址：用系统默认浏览器打开局域网小游戏。
+///
+/// ★ 只接受 http/https，**绝不**把学生端收到的字符串当本地路径/命令执行。
+///   奖励内容来自教师端，但教师机 LAN 里谁都能连 19100，仍按不可信输入处理。
+///   打开失败由前端在弹层内显示原因和「重试」，不跳走、不丢网址。
+#[tauri::command]
+fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    let u = url.trim();
+    let lower = u.to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return Err("只支持 http:// 或 https:// 网址".into());
+    }
+    #[allow(deprecated)]
+    app.shell().open(u, None).map_err(|e| e.to_string())
+}
+
 /// 题库总目录：优先环境变量，其次开发态的 `项目根/题库`。
 /// 生产环境返回 None，让内核按"exe 同级/题库"自己找。
 fn bank_root() -> Option<String> {
@@ -520,7 +536,7 @@ pub fn run() {
         .manage(ShellState::new())
         .invoke_handler(tauri::generate_handler![
             float_toggle, float_set, float_hide, float_show, float_visible,
-            call_show, call_hide,
+            call_show, call_hide, open_url,
             teach_open, pick_file
         ])
         .setup(move |app| {

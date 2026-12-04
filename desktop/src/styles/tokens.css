@@ -280,6 +280,17 @@ body {
 .anim-group-flash {
   animation: xk-group-flash 800ms var(--ease-standard) both;
 }
+/* 奖励礼包拆封：盒盖轻掀一下就停住（480ms，只动 transform）。
+   弹层本身用 .anim-pop-in，两个动画不同时抢一个元素。 */
+@keyframes xk-gift-lid {
+  0%   { transform: translateY(0) rotate(0deg); }
+  55%  { transform: translateY(-7px) rotate(-8deg); }
+  100% { transform: translateY(-3px) rotate(-3deg); }
+}
+.anim-gift-lid {
+  animation: xk-gift-lid 480ms var(--ease-enter) both;
+  transform-origin: 14px 20px;
+}
 
 /* ------------------------------------------------------------------
    彩蛋庆祝层 · 方案 A 动效（2026-11-12 视觉迭代）

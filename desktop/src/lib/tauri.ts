@@ -3,10 +3,11 @@
 
    为什么不用 @tauri-apps/api：多一个 npm 依赖，就多一次联网安装的风险。
    Tauri 2 的前端最终都会落到 `window.__TAURI_INTERNALS__.invoke`，
-   这里只封装本项目真正用到的两个自定义命令：
+   这里封装本项目真正用到的自定义命令（浮窗 / 消息窗 / 奖励网址等）：
 
      · float_toggle —— 开/关「题面浮窗」（3.x 的题面浮窗，4.0 做成第二个原生窗口）
      · float_set    —— 换题时把新的题面推给浮窗
+     · open_url     —— 奖励礼包里用系统浏览器打开 http/https 网址
 
    浏览器里（设计稿 / 纯前端开发）没有这个对象，调用会直接抛错，
    界面据此给一句人话提示，而不是静默失败。
@@ -72,4 +73,9 @@ export async function invoke<T>(
     throw new Error("当前不是桌面版环境，无法使用该功能");
   }
   return (await internals.invoke(cmd, args)) as T;
+}
+
+/** 奖励礼包：用系统默认浏览器打开网址（壳侧只放行 http/https）。 */
+export function openUrl(url: string): Promise<void> {
+  return invoke<void>("open_url", { url });
 }

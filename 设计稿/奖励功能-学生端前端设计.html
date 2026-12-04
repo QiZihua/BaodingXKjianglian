@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>奖励功能 · 学生端前端设计</title>
+<style>
+  :root{
+    --bg:#e9edf5;--card:#fff;--card-alt:#f7f9fd;--line:#e6eaf2;--line-strong:#d5dbe8;
+    --ink:#1b2233;--ink-sub:#5b6474;--ink-faint:#8a93a5;
+    --brand:#3b82f6;--brand-dark:#2563eb;--brand-soft:#e8f0fe;
+    --ok:#0f8f6b;--ok-soft:#e6f7f1;--warn:#d97706;--warn-soft:#fef4e3;
+    --danger:#dc2626;--danger-soft:#fdecec;
+    --nav:#1b2130;--radius:12px;--shadow:0 1px 2px rgba(20,30,50,.04),0 4px 14px rgba(20,30,50,.05);
+  }
+  html[data-theme="dark"]{
+    --bg:#111620;--card:#1a2130;--card-alt:#202a3b;--line:#2c384c;--line-strong:#3a4961;
+    --ink:#e9eefb;--ink-sub:#a7b3c8;--ink-faint:#78859b;
+    --brand:#60a5fa;--brand-dark:#93c5fd;--brand-soft:#1d2f4d;
+    --ok:#34d399;--ok-soft:#173a32;--warn:#fbbf24;--warn-soft:#3d2f16;
+    --danger:#f87171;--danger-soft:#452126;
+    --shadow:0 1px 2px rgba(0,0,0,.2),0 4px 14px rgba(0,0,0,.25);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;padding:26px 30px 56px}
+  h1{font-size:22px;margin:0 0 5px;letter-spacing:-.01em}
+  h2{font-size:15px;margin:0 0 12px}
+  h3{font-size:12px;margin:0 0 8px;color:var(--ink-sub);font-weight:600}
+  .sub{font-size:13px;line-height:1.75;color:var(--ink-sub);margin-bottom:18px;max-width:1080px}
+  .sub b{color:var(--brand-dark)}
+  .topbar{display:flex;gap:8px;align-items:center;margin-bottom:20px}
+  .tbtn{border:1px solid var(--line-strong);background:var(--card);color:var(--ink-sub);font-size:12px;padding:6px 12px;border-radius:8px;cursor:pointer}
+  .tbtn.on{border-color:var(--brand);color:var(--brand-dark);background:var(--brand-soft)}
+  .qa{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:22px}
+  .qa>div{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:13px 16px}
+  .qa .k{font-size:11px;color:var(--brand-dark);font-weight:700;letter-spacing:.05em;margin-bottom:5px}
+  .qa .v{font-size:12.5px;line-height:1.6}
+  .qa em{font-style:normal;color:var(--ink-sub)}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);margin-bottom:18px;overflow:hidden;box-shadow:var(--shadow)}
+  .panel-hd{display:flex;align-items:center;gap:10px;padding:11px 16px;border-bottom:1px solid var(--line);background:var(--card-alt)}
+  .panel-hd .tag{font-size:11px;font-weight:700;padding:3px 9px;border-radius:6px;background:var(--brand-soft);color:var(--brand-dark)}
+  .panel-hd .desc{font-size:11.5px;color:var(--ink-sub)}
+  .note{font-size:11.5px;color:var(--ink-sub);padding:10px 16px;line-height:1.7;border-top:1px dashed var(--line)}
+  .note code{background:var(--card-alt);padding:1px 5px;border-radius:4px;font-size:11px;color:var(--ink)}
+  .stage{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:14px 16px}
+  .device{background:var(--card-alt);border:1px solid var(--line);border-radius:10px;padding:14px}
+  .device .cap{font-size:11px;color:var(--ink-faint);margin-bottom:9px}
+  .callwin{width:100%;max-width:520px;background:var(--card);border:1px solid var(--line-strong);border-radius:10px;overflow:hidden;margin:0 auto;box-shadow:var(--shadow)}
+  .callhd{height:32px;background:var(--brand);color:#fff;display:flex;align-items:center;padding:0 11px;font-size:12px;font-weight:600;gap:7px}
+  .callhd svg{width:13px;height:13px}
+  .callhd .x{margin-left:auto;opacity:.85}
+  .callbody{padding:11px;min-height:270px}
+  .giftcard{border:1px solid var(--line-strong);border-left:3px solid var(--brand);border-radius:9px;background:linear-gradient(135deg,var(--brand-soft),var(--card));padding:12px;display:flex;gap:12px;align-items:center;margin-bottom:9px}
+  .giftbox{width:58px;height:58px;position:relative;flex:none}
+  .giftbox .lid{position:absolute;top:12px;left:5px;width:48px;height:13px;border-radius:4px;background:linear-gradient(135deg,var(--brand),#7c3aed);box-shadow:0 2px 5px rgba(59,130,246,.25)}
+  .giftbox .body{position:absolute;top:24px;left:8px;width:42px;height:28px;border-radius:4px;background:linear-gradient(135deg,var(--brand-dark),var(--brand));box-shadow:0 4px 10px rgba(59,130,246,.2)}
+  .giftbox .ribbon{position:absolute;top:12px;left:25px;width:8px;height:40px;background:rgba(255,255,255,.85)}
+  .giftbox .bow{position:absolute;top:3px;left:16px;width:26px;height:13px;border:4px solid var(--brand);border-bottom:0;border-radius:14px 14px 0 0}
+  .giftcard .meta{min-width:0;flex:1}
+  .giftcard .meta b{display:block;font-size:12.5px;margin-bottom:4px}
+  .giftcard .meta span{font-size:11px;color:var(--ink-sub);line-height:1.55;display:block;word-break:break-all;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .openbtn{border:0;background:var(--brand);color:#fff;font-size:11.5px;font-weight:600;padding:7px 11px;border-radius:7px;cursor:pointer;flex:none}
+  .opened{border-color:rgba(15,143,107,.35);background:var(--ok-soft)}
+  .opened .openbtn{background:var(--ok)}
+  .notecard{border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:8px;background:var(--warn-soft);padding:8px 10px;font-size:11.5px;line-height:1.6;color:var(--ink-sub)}
+  .overlay{position:relative;background:var(--card);border:1px solid var(--line-strong);border-radius:10px;overflow:hidden;margin:0 auto;max-width:520px;box-shadow:var(--shadow)}
+  .overlay .scrim{position:absolute;inset:0;background:rgba(12,18,32,.62)}
+  .dialog{position:relative;margin:26px auto;background:var(--card);border-radius:14px;width:calc(100% - 40px);padding:16px;box-shadow:0 14px 40px rgba(0,0,0,.25);text-align:center}
+  .dialog .bigbox{width:84px;height:84px;position:relative;margin:2px auto 12px}
+  .dialog .bigbox .lid{position:absolute;top:20px;left:8px;width:68px;height:18px;border-radius:5px;background:linear-gradient(135deg,var(--brand),#7c3aed);transform:rotate(-8deg);transform-origin:left bottom}
+  .dialog .bigbox .body{position:absolute;top:36px;left:12px;width:60px;height:39px;border-radius:5px;background:linear-gradient(135deg,var(--brand-dark),var(--brand))}
+  .dialog .bigbox .ribbon{position:absolute;top:20px;left:38px;width:10px;height:55px;background:rgba(255,255,255,.85)}
+  .dialog .bigbox .bow{position:absolute;top:6px;left:25px;width:34px;height:17px;border:5px solid var(--brand);border-bottom:0;border-radius:17px 17px 0 0}
+  .dialog .spark{position:absolute;color:var(--warn);font-size:13px}
+  .dialog h2{font-size:15px;margin:0 0 5px}
+  .dialog p{font-size:11.5px;color:var(--ink-sub);line-height:1.65;margin:0 0 11px;white-space:pre-wrap}
+  .linkbox{border:1px solid var(--line);border-radius:8px;background:var(--card-alt);padding:9px 10px;font-size:11px;color:var(--brand-dark);word-break:break-all;text-align:left;margin-bottom:11px}
+  .dlgbtn{border:0;background:var(--brand);color:#fff;font-size:11.5px;font-weight:600;padding:8px 14px;border-radius:8px;cursor:pointer}
+  .dlgbtn.secondary{border:1px solid var(--line-strong);background:var(--card);color:var(--ink-sub);margin-left:7px}
+  .errline{margin-top:9px;border:1px solid rgba(220,38,38,.25);background:var(--danger-soft);color:var(--danger);border-radius:7px;padding:6px 9px;font-size:10.5px;text-align:left;display:flex;align-items:center;gap:6px}
+  .flow{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:14px 16px}
+  .flow>div{border:1px solid var(--line);border-radius:9px;padding:10px;background:var(--card);font-size:11px;line-height:1.55}
+  .flow b{display:block;color:var(--brand-dark);font-size:11.5px;margin-bottom:4px}
+  .stategrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:14px 16px}
+  .stategrid>div{background:var(--card-alt);border:1px solid var(--line);border-radius:9px;padding:10px;font-size:11px;line-height:1.6;color:var(--ink-sub)}
+  .stategrid b{display:block;color:var(--ink);font-size:11.5px;margin-bottom:4px}
+  .api{padding:14px 16px;font-size:11px;line-height:1.8;color:var(--ink-sub)}
+  .api code{background:var(--card-alt);border:1px solid var(--line);padding:1px 5px;border-radius:4px;color:var(--ink)}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+  <h1>奖励功能 · 学生端前端设计</h1>
+  <div class="sub">奖励不是直接把内容塞给主界面，而是沿用「老师的消息」置顶窗：先出现 <b>未拆封的礼包卡</b>，学生主动点击后才弹出内容层。这样学生正在 Office 里做题也不会错过，且不会被内容突然打断。</div>
+  <div class="topbar">
+    <button class="tbtn on" onclick="setTheme('light')">浅色</button>
+    <button class="tbtn" onclick="setTheme('dark')">深色</button>
+  </div>
+
+  <div class="qa">
+    <div><div class="k">用户要知道什么</div><div class="v">老师给了奖励、是否已拆、奖励内容是什么。<em>礼包卡先说"有礼物"。</em></div></div>
+    <div><div class="k">接下来做什么</div><div class="v">点「拆开礼包」→ 看文字或点「打开小游戏」。<em>操作只有一步。</em></div></div>
+    <div><div class="k">异常怎么办</div><div class="v">网址打开失败留在弹窗里给错误与重试，不静默消失。<em>回执断网时本地排队补发。</em></div></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">第 1 屏</span><span class="desc">老师的消息窗 · 未拆封状态</span></div>
+    <div class="stage">
+      <div class="device">
+        <div class="cap">置顶小窗（与点名 / 指导同款，不抢焦点）</div>
+        <div class="callwin">
+          <div class="callhd">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 1.5a4 4 0 0 0-4 4v2.4L2.7 11h10.6L12 7.9V5.5a4 4 0 0 0-4-4Z"/></svg>
+            老师的消息<span class="x">×</span>
+          </div>
+          <div class="callbody">
+            <div class="giftcard">
+              <div class="giftbox"><div class="bow"></div><div class="lid"></div><div class="ribbon"></div><div class="body"></div></div>
+              <div class="meta"><b>老师送来一份奖励</b><span>课堂小游戏：闪电口算 · 10:24</span></div>
+              <button class="openbtn">拆开礼包</button>
+            </div>
+            <div class="notecard">另有 1 条普通消息：老师请你回答问题。点名消息仍需先回复。</div>
+          </div>
+        </div>
+      </div>
+      <div class="device">
+        <div class="cap">拆开后 · 内容弹层（URL 版）</div>
+        <div class="overlay" style="min-height:330px">
+          <div class="scrim"></div>
+          <div class="dialog">
+            <div class="bigbox"><span class="spark" style="left:4px;top:4px">✦</span><span class="spark" style="right:6px;top:8px">✦</span><span class="spark" style="left:10px;bottom:0">✦</span><div class="bow"></div><div class="lid"></div><div class="ribbon"></div><div class="body"></div></div>
+            <h2>课堂小游戏：闪电口算</h2>
+            <p>老师给你送来了奖励，点下面的按钮在浏览器里打开。</p>
+            <div class="linkbox">http://192.168.1.8:8787/math-race</div>
+            <button class="dlgbtn">打开小游戏</button><button class="dlgbtn secondary">复制网址</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">第 2 屏</span><span class="desc">文字版与异常态</span></div>
+    <div class="stage">
+      <div class="device">
+        <div class="cap">文字奖励 · 直接展示</div>
+        <div class="overlay" style="min-height:330px">
+          <div class="scrim"></div>
+          <div class="dialog">
+            <div class="bigbox"><div class="bow"></div><div class="lid"></div><div class="ribbon"></div><div class="body"></div></div>
+            <h2>写得真棒！</h2>
+            <p>刚才的 Word 操作题步骤很完整，尤其是第 3 步的样式设置，给全班做个示范。下节课继续保持。</p>
+            <button class="dlgbtn">知道了</button>
+          </div>
+        </div>
+      </div>
+      <div class="device">
+        <div class="cap">打开失败 · 保留入口与说明</div>
+        <div class="overlay" style="min-height:330px">
+          <div class="scrim"></div>
+          <div class="dialog">
+            <div class="bigbox"><div class="bow"></div><div class="lid"></div><div class="ribbon"></div><div class="body"></div></div>
+            <h2>课堂小游戏：闪电口算</h2>
+            <p>没有找到教师机上的小游戏服务，可能还没启动或不在同一局域网。</p>
+            <div class="linkbox">http://192.168.1.8:8787/math-race</div>
+            <div class="errline">打开失败：请联系老师确认小游戏地址。可以复制网址稍后再试。</div>
+            <button class="dlgbtn">重试</button><button class="dlgbtn secondary">复制网址</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">动效</span><span class="desc">只动画 transform / opacity，reduced-motion 全关</span></div>
+    <div class="flow">
+      <div><b>120ms · 卡片进入</b>礼包卡从右侧 8px 滑入并淡入，跟手、不遮挡题面。</div>
+      <div><b>180ms · 拆包反馈</b>按钮按下即时高亮；卡片左色带转成绿色表示已拆。</div>
+      <div><b>240ms · 弹层进入</b>礼盒盖轻微上掀、弹层缩放 0.96→1 淡入；只播一次。</div>
+      <div><b>320ms · 关闭</b>弹层淡出；点名 / 指导等必操作卡仍在，不跟着消失。</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">四态</span><span class="desc">空 / 加载 / 错误 / 离线</span></div>
+    <div class="stategrid">
+      <div><b>空</b>没有奖励：消息窗只显示"现在没有老师的消息"，窗口自动收起。</div>
+      <div><b>加载</b>首次拉取显示骨架卡；拿到数据后才判断要不要自动收窗。</div>
+      <div><b>错误</b>内核不可达：卡片区显示原因与「重试」，不清空已收到的奖励。</div>
+      <div><b>离线</b>教师机不在线：已收到的礼包照常可拆；拆包回执落盘，恢复后补发。</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">接口</span><span class="desc">学生端只需多读一类呼叫</span></div>
+    <div class="api">
+      <code>GET /api/calls</code> → 每条奖励是一个 <code>kind=reward</code> 的 CallItem，<code>text</code> 为 JSON：<code>{"kind":"url|text","content":"...","title":"..."}</code><br>
+      <code>POST /api/calls/ack</code> → 学生拆开礼包时回执；教师端历史里的「已拆开」计数 +1。<br>
+      打开网址走壳命令 <code>open_url</code>，只接受 http/https；失败在弹层内显示错误与重试，不跳走。<br>
+      ★ 奖励内容与普通呼叫共用同一套轮询、去重和断网补发，不需要新增 WebSocket 协议。
+    </div>
+  </div>
+
+<script>
+function setTheme(t){document.documentElement.dataset.theme=t;localStorage.setItem('xk-reward-design-theme',t)}
+const q=new URLSearchParams(location.search);if(q.get('theme'))setTheme(q.get('theme'));
+else{const s=localStorage.getItem('xk-reward-design-theme');if(s)setTheme(s)}
+</script>
+</body>
+</html>

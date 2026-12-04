@@ -24,6 +24,9 @@ import type {
   TeacherDeduction,
   TeacherSession,
   TeacherStudentsLayout,
+  TeacherRewardSendBody,
+  TeacherRewardSendResult,
+  TeacherRewardItem,
   TeacherWrongItem,
   TeacherWrongPerson,
   TeacherWrongScope,
@@ -294,6 +297,15 @@ export const teacherApi = {
   /** 保存学生页布局。传 null = 清除（回到全自动排序/分组） */
   saveLayout: (layout: TeacherStudentsLayout | null) =>
     post<{ layout: TeacherStudentsLayout | null }>("/api/teacher/layout", { layout }),
+
+  /* -------------------------- 奖励礼包（5.2.x） -------------------------- */
+  /** 发一份礼包：学生端先收到未拆封卡片，拆开后才显示内容 */
+  rewardSend: (body: TeacherRewardSendBody) =>
+    post<TeacherRewardSendResult>("/api/teacher/reward/send", body),
+
+  /** 按批次看发送记录 / 已送达 / 已拆开 */
+  rewards: (limit = 20) =>
+    request<{ items: TeacherRewardItem[] }>("/api/teacher/rewards?limit=" + limit),
 
   /* ---------------------------------------------------------- 4.3.4 学情追踪诊断
      ★ 故意绕过课中 classroom_scope 的本堂锁定：学情追踪要的是跨课堂全历史。 */

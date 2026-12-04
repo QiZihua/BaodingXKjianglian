@@ -245,6 +245,46 @@ export type TeacherStudentsLayout = {
   groups?: { id: string; members: string[]; manual?: boolean }[];
 };
 
+/* ------------------------------ 奖励礼包 ------------------------------ */
+
+export type RewardKind = "url" | "text";
+export type RewardScope = "students" | "groups" | "class";
+
+/** 一个接收对象（键 = klass + \u0000 + student，后端只认当前名单里的人） */
+export type TeacherRewardTarget = { klass: string; student: string };
+
+export type TeacherRewardSendBody = {
+  scope: RewardScope;
+  scopeLabel: string;
+  targets: TeacherRewardTarget[];
+  kind: RewardKind;
+  title: string;
+  content: string;
+  /** 发送记录按班级筛选用；课中后端会强制本堂班级 */
+  klass?: string;
+};
+
+export type TeacherRewardSendResult = {
+  batch: string;
+  sent: number;
+  title: string;
+  message: string;
+};
+
+/** 按批次聚合的一条发送记录（已拆开来自学生回执 done=true） */
+export type TeacherRewardItem = {
+  batch: string;
+  kind: RewardKind;
+  title: string;
+  content: string;
+  scope: RewardScope | "";
+  scopeLabel: string;
+  ts: number;
+  targets: number;
+  delivered: number;
+  opened: number;
+};
+
 /** 老师给某个学生的评价（分组页的评价系统 v1） */
 export type TeacherReview = {
   klass: string;

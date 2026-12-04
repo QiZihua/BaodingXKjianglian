@@ -103,7 +103,7 @@ export function CrossIcon({ className }: { className?: string }) {
 
 export type NavIconName =
   | "overview" | "students" | "roster" | "group" | "rank" | "wrong"
-  | "learn" | "progress" | "teach" | "settings";
+  | "learn" | "progress" | "teach" | "reward" | "settings";
 
 const NAV_PATHS: Record<NavIconName, ReactNode> = {
   overview: (
@@ -163,6 +163,14 @@ const NAV_PATHS: Record<NavIconName, ReactNode> = {
   teach: (
     <>
       <path d="M6.2 4.2l6.2 3.8-6.2 3.8z" strokeLinejoin="round" />
+    </>
+  ),
+  reward: (
+    <>
+      <rect x="2.4" y="6.4" width="11.2" height="7.2" rx="1.4" />
+      <path d="M2.4 9h11.2M8 6.4v7.2" />
+      <path d="M8 6.4C6.6 6.4 4.4 6 4.4 4.4a1.6 1.6 0 0 1 3.2 0c0 .9.4 2 .4 2Z" />
+      <path d="M8 6.4c1.4 0 3.6-.4 3.6-2a1.6 1.6 0 0 0-3.2 0c0 .9-.4 2-.4 2Z" />
     </>
   ),
   settings: (

@@ -34,6 +34,7 @@ import GroupPage from "@/screens/GroupPage";
 import RankPage from "@/screens/teacher/RankPage";
 import WrongPage from "@/screens/teacher/WrongPage";
 import SettingsPage from "@/screens/teacher/SettingsPage";
+import RewardPage from "@/screens/teacher/RewardPage";
 import { NavIcon, SidebarToggleIcon, type NavIconName } from "@/components/icons";
 import RosterPage from "@/screens/teacher/RosterPage";
 import LearnPage from "@/screens/teacher/LearnPage";
@@ -42,7 +43,7 @@ import StudentMain from "@/screens/StudentMain";
 import StudentDrawer from "@/components/StudentDrawer";
 import { appLabel } from "@/lib/version";
 
-export type PageKey = "overview" | "students" | "roster" | "group" | "rank" | "wrong" | "teach" | "settings" | "learn" | "progress";
+export type PageKey = "overview" | "students" | "roster" | "group" | "reward" | "rank" | "wrong" | "teach" | "settings" | "learn" | "progress";
 
 /* 导航分组（5.2.1 · 前端改造）：
    概览置顶 → 「上课」组（课堂进行时的高频操作：看学生 / 分组 / 讲题下发 / 错题讲评）
@@ -52,6 +53,7 @@ const NAV_ITEMS: { key: PageKey; label: string }[] = [
   { key: "overview", label: "概览" },
   { key: "students", label: "学生" },
   { key: "group", label: "分组" },
+  { key: "reward", label: "奖励" },
   { key: "teach", label: "讲题" },
   { key: "wrong", label: "错题" },
   { key: "roster", label: "名单" },
@@ -62,7 +64,7 @@ const NAV_ITEMS: { key: PageKey; label: string }[] = [
 ];
 const NAV_TOP: PageKey[] = ["overview"];
 const NAV_GROUPS: { title: string; keys: PageKey[] }[] = [
-  { title: "上课", keys: ["students", "group", "teach", "wrong"] },
+  { title: "上课", keys: ["students", "group", "reward", "teach", "wrong"] },
   { title: "数据", keys: ["roster", "rank", "learn", "progress"] },
 ];
 const NAV_BOTTOM: PageKey[] = ["settings"];
@@ -1021,6 +1023,13 @@ export default function TeacherMain() {
           ) : null}
 
           {page === "roster" ? <RosterPage klass={klass} /> : null}
+          {page === "reward" ? (
+            <RewardPage
+              students={students}
+              loading={loading}
+              klass={sessionKlass || klass}
+            />
+          ) : null}
           {page === "group" ? (
             <GroupPage
               students={students}
