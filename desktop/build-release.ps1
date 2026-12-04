@@ -87,13 +87,31 @@ function Freeze-Sidecar {
 }
 
 function Use-FrozenSidecar {
-  if (-not (Test-Path $canonical)) { Write-Error "SkipFreeze 但没有找到冻结内核：$canonical"; exit 1 }
-  Write-Host "      SkipFreeze: using existing sidecar" -ForegroundColor Cyan
+  param(
+    # ★ 必须按入口指定「哪一端的冻结内核」：
+    #   以前这里只检查 canonical 是否存在就直接用，导致 -SkipFreeze 时教师端
+    #   拿到的是上一次留下的学生端瘦壳（18MB），打出来的教师端包缺
+    #   src.teacher，界面所有 /api/teacher/* 全报 ModuleNotFoundError。
+    [string]$From,
+    # 体积下限（MB）：教师端约 31MB、学生端约 18MB，用来兜住端别装错
+    [int]$MinMB = 0
+  )
+  if (-not $From -or -not (Test-Path $From)) {
+    Write-Error "SkipFreeze 但没有找到该端冻结内核：$From（先不带 -SkipFreeze 完整跑一次）"
+    exit 1
+  }
+  $mb = [math]::Round((Get-Item $From).Length / 1MB, 1)
+  if ($MinMB -gt 0 -and $mb -lt $MinMB) {
+    Write-Error "冻结内核体积异常：$From 只有 $mb MB（应 ≥ $MinMB MB），端别可能装错"
+    exit 1
+  }
+  Copy-Item $From $canonical -Force
+  Write-Host "      SkipFreeze: sidecar <- $(Split-Path $From -Leaf) ($mb MB)" -ForegroundColor Cyan
 }
 
 # 1) teacher（按入口分别冻结，避免两端共用同一个 sidecar）
 if ($Entry -ne "student") {
-  if ($SkipFreeze) { Use-FrozenSidecar } else { Freeze-Sidecar -SpecName "core.spec" -ExeName "xk-core.exe" -WorkName "core" -Archive $teacherFrozen }
+  if ($SkipFreeze) { Use-FrozenSidecar -From $teacherFrozen -MinMB 25 } else { Freeze-Sidecar -SpecName "core.spec" -ExeName "xk-core.exe" -WorkName "core" -Archive $teacherFrozen }
   Write-Host "[1/3] Build teacher installer (MSVC + tauri + NSIS)..." -ForegroundColor Cyan
   & $psExe -ExecutionPolicy Bypass -File $buildShell -Entry teacher -Bundle 2>&1
   if ($LASTEXITCODE -ne 0) { Write-Error "teacher build failed"; exit 1 }
@@ -104,7 +122,7 @@ if ($Entry -ne "student") {
 # 2) student
 if ($Entry -ne "teacher") {
   # ★ 5.2.0 学生端是瘦壳：必须用 core.student.spec，绝不能复用教师端内核
-  if (-not $SkipFreeze) { Freeze-Sidecar -SpecName "core.student.spec" -ExeName "xk-core-student.exe" -WorkName "core-student" -Archive $studentFrozen }
+  if ($SkipFreeze) { Use-FrozenSidecar -From $studentFrozen -MinMB 12 } else { Freeze-Sidecar -SpecName "core.student.spec" -ExeName "xk-core-student.exe" -WorkName "core-student" -Archive $studentFrozen }
   Write-Host "[2/3] Build student installer (MSVC + tauri + NSIS)..." -ForegroundColor Cyan
   & $psExe -ExecutionPolicy Bypass -File $buildShell -Entry student -Bundle 2>&1
   if ($LASTEXITCODE -ne 0) { Write-Error "student build failed"; exit 1 }
