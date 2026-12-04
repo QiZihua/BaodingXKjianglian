@@ -91,7 +91,45 @@ def apply_to(base_dir: Path, patch: dict, dst: Path) -> None:
 
 
 # --------------------------------------------------------------------------- 差异
-def _steps_of(priv_item: dict) -> list[tuple[str, str, float, int]]:
+def _assert_sig(st: dict) -> tuple:
+    """判定条件签名：规则路径 / 说明 / 目标 / 操作符。
+
+    ★ 只比"文案+分值"会漏掉「判定路径从 A 改成 B」这类规则修订 ——
+      0610001 的复制+重命名修复就属于这种，必须能看出来。
+    """
+    out = []
+    for a in st.get("asserts") or []:
+        out.append((
+            str(a.get("rule_para") or ""),
+            str(a.get("rule_cmnt") or ""),
+            str(a.get("prop_no") or a.get("prop_id") or ""),
+            str(a.get("rule_oper") or ""),
+            str(a.get("rule_pnt") or ""),
+        ))
+    return tuple(out)
+
+
+def _para_text(value: str) -> str:
+    """判定路径的可读形式：规则里是 ``路径//比较符``，老师只需要看路径部分。"""
+    v = str(value or "")
+    if "//" in v:
+        head = v.split("//")[0].strip()
+        if head:
+            return head
+    return v
+
+
+def _para_diff(sig0: tuple, sig1: tuple) -> list[tuple[str, str]]:
+    """把两版判定条件压成 [(旧, 新)]，只保留真正变了的字段。"""
+    diffs = []
+    for a0, a1 in zip(sig0, sig1):
+        for x, y in zip(a0, a1):
+            if x != y:
+                diffs.append((x, y))
+    return diffs
+
+
+def _steps_of(priv_item: dict) -> list[tuple[str, str, float, tuple]]:
     """把一道题的评分点压成 [(键, 描述, 分值, 断言数)]。
 
     键优先用 sub 序号：同一个位置的评分点即使改了文案/分值，也算「修改」，
@@ -106,7 +144,7 @@ def _steps_of(priv_item: dict) -> list[tuple[str, str, float, int]]:
             score = float(st.get("score") or 0)
         except (TypeError, ValueError):
             score = 0.0
-        out.append((key, desc, round(score, 2), len(st.get("asserts") or [])))
+        out.append((key, desc, round(score, 2), _assert_sig(st)))
     return out
 
 
@@ -183,7 +221,7 @@ def diff_dirs(old_root: Path, new_root: Path, limit: int = 200) -> dict:
             "title": it.get("title") or _short(it.get("stem")),
             "change": "add", "fields": [],
             "scores": [{"op": "plus", "text": d, "from": "", "to": "%.1f 分" % s}
-                       for _, d, s, _n in steps],
+                       for _, d, s, _sig in steps],
         })
 
     for qid in removed:
@@ -195,7 +233,7 @@ def diff_dirs(old_root: Path, new_root: Path, limit: int = 200) -> dict:
             "title": it.get("title") or _short(it.get("stem")),
             "change": "del", "fields": [],
             "scores": [{"op": "minus", "text": d, "from": "%.1f 分" % s, "to": ""}
-                       for _, d, s, _n in steps],
+                       for _, d, s, _sig in steps],
         })
 
     for qid in common:
@@ -217,22 +255,37 @@ def diff_dirs(old_root: Path, new_root: Path, limit: int = 200) -> dict:
             fields.append({"name": "判定关系", "old": _short(qa.get("judge_rel")),
                            "new": _short(qb.get("judge_rel"))})
 
-        sa = {k: (d, s, n) for k, d, s, n in _steps_of(old_pri.get(qid))}
-        sb = {k: (d, s, n) for k, d, s, n in _steps_of(new_pri.get(qid))}
+        sa = {k: (d, s, sig) for k, d, s, sig in _steps_of(old_pri.get(qid))}
+        sb = {k: (d, s, sig) for k, d, s, sig in _steps_of(new_pri.get(qid))}
         scores = []
-        for k, (d1, s1, n1) in sb.items():
+        for k, (d1, s1, sig1) in sb.items():
             if k not in sa:
                 scores.append({"op": "plus", "text": d1, "from": "", "to": "%.1f 分" % s1})
                 sc_add += 1
                 continue
-            d0, s0, n0 = sa[k]
-            if d0 == d1 and s0 == s1 and n0 == n1:
+            d0, s0, sig0 = sa[k]
+            if d0 == d1 and s0 == s1 and sig0 == sig1:
                 continue
-            # 同一评分点：文案 / 分值 / 判定数 任一变化都算「改」，并把旧文案带出来
-            scores.append({"op": "edit", "text": d1, "from": "%.1f 分" % s0,
-                           "to": "%.1f 分" % s1, "was": d0 if d0 != d1 else ""})
+            if s0 != s1:
+                # 分值变了：最直观，先报分值
+                scores.append({"op": "edit", "text": d1, "from": "%.1f 分" % s0,
+                               "to": "%.1f 分" % s1, "was": d0 if d0 != d1 else ""})
+            else:
+                # 分值没变，是判定条件变了（例如判定路径从 数据.xlsx 改成 统计.xlsx）
+                pairs = _para_diff(sig0, sig1)
+                if pairs:
+                    old_txt = "；".join(
+                        _short(_para_text(p[0])) for p in pairs[:2] if p[0]) or "（空）"
+                    new_txt = "；".join(
+                        _short(_para_text(p[1])) for p in pairs[:2] if p[1]) or "（空）"
+                    if len(pairs) > 2:
+                        new_txt += " 等 %d 处" % len(pairs)
+                else:
+                    old_txt, new_txt = "判定条件", "已调整"
+                scores.append({"op": "edit", "text": d1, "from": old_txt, "to": new_txt,
+                               "was": d0 if d0 != d1 else ""})
             sc_edit += 1
-        for k, (d0, s0, _n0) in sa.items():
+        for k, (d0, s0, _sig0) in sa.items():
             if k not in sb:
                 scores.append({"op": "minus", "text": d0, "from": "%.1f 分" % s0, "to": ""})
                 sc_del += 1
