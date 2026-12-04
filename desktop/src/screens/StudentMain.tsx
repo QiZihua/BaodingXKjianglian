@@ -554,6 +554,12 @@ export default function StudentMain({ mode = "student", offline = false, progres
 
   const doOpen = async () => {
     if (!detail || !live) return;
+    /* 选择题 / 判断题在题面卡里直接作答，没有"打开素材"这一步 ——
+       走 openExam 既没素材可发，还会顺带把题面浮窗弹出来。 */
+    if (detail.is_choice) {
+      flash("选择题在题面里直接选答案，再点「提交并判分」");
+      return;
+    }
     setBusy("open");
     try {
       const r = await A.openExam(detail.id);
@@ -561,7 +567,8 @@ export default function StudentMain({ mode = "student", offline = false, progres
       setActionErr(null);
       // 成功文案只说"已打开"，完整路径丢进 title —— 底部那一行放不下长路径
       flash(r.message, r.target ?? undefined);
-      // Office 会盖住主界面 → 自动把题面浮出来（3.x _on_opened 同款）
+      // Office 会盖住主界面 → 自动把题面浮出来（3.x _on_opened 同款）。
+      // 选择题不走这里（上面已 return），它本来就在软件内作答。
       void showFloat(true);
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : "打开失败";
@@ -826,6 +833,32 @@ export default function StudentMain({ mode = "student", offline = false, progres
     }
   };
 
+  /* 浮窗被学生自己关掉（浮窗上的 ✕）时，主界面按钮要跟着复位。
+     浮窗是**独立 webview**，关闭只是 hide，主窗口收不到任何通知 ——
+     所以按钮为"已开"时轻量查一次真实可见性（本地 IPC，1.5s）。 */
+  useEffect(() => {
+    if (!isShell() || !floatOn) return;
+    let alive = true;
+    const t = window.setInterval(() => {
+      invoke<boolean>("float_visible")
+        .then((v) => {
+          if (alive && !v) setFloatOn(false);
+        })
+        .catch(() => {});
+    }, 1500);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+    };
+  }, [floatOn]);
+
+  /* 切到选择题时收起浮窗：选择题在题面卡里作答，浮窗只会挡住自己的选项。
+     上一题若是 Office 会把浮窗留着，这里要主动收（用户反馈"选择题也弹窗"）。 */
+  useEffect(() => {
+    if (detail?.is_choice && floatOn) void showFloat(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail?.id, detail?.is_choice]);
+
   // 换题时把新题面推进浮窗（浮窗开着才推）。
   // 返回值是"浮窗当前是否可见"：用户在浮窗上点了 ✕，这里就把按钮状态改回来，
   // 也不会把已经关掉的浮窗又弹出来。
@@ -885,8 +918,18 @@ export default function StudentMain({ mode = "student", offline = false, progres
 
   // 选中的题若不在已展开的组里（典型场景：点「最近记录」跳回去），把组展开。
   // 3.x 的 open_ 判断里也有这一条（sel_bucket），否则选中项藏在收起的分组里。
+  //
+  // ★ 5.2.1 修正：只在**换了一道题**时展开一次。
+  //   原依赖是 [sel, groups]，而 groups 随 tree / 下发列表刷新就会换新对象 ——
+  //   于是学生"选中 A 组某题 → 折叠 A → 去点 B 组的题"时，这个 effect
+  //   又因为 groups 变化跑了一遍，把 A 重新展开（用户反馈的"自动展开"）。
+  //   现在用 ref 记住"已经为哪道题展开过"，同一道题不会重复展开，
+  //   手动折叠的状态就能保持住。
+  const expandedForSel = useRef<number | null>(null);
   useEffect(() => {
     if (sel === null) return;
+    if (expandedForSel.current === sel) return;
+    expandedForSel.current = sel;
     const g = groups.find((x) => x.questions.some((q) => q.id === sel));
     if (!g) return;
     setOpenKeys((ks) => (ks.includes(g.key) ? ks : [...ks, g.key]));
@@ -1488,7 +1531,9 @@ export default function StudentMain({ mode = "student", offline = false, progres
               <span className="truncate text-[15px] font-semibold">
                 {detail?.title ?? "选择左侧题目查看要求"}
               </span>
-              {/* 题面浮窗：浮的就是这一题的题面，所以放在题面卡头部（顶栏 1024 宽放不下） */}
+              {/* 题面浮窗：浮的就是这一题的题面，所以放在题面卡头部（顶栏 1024 宽放不下）。
+                  选择题 / 判断题不显示 —— 它在题面卡里就能作答，浮出来反而挡自己的选项。 */}
+              {!detail?.is_choice && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -1502,6 +1547,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
               >
                 {floatOn ? "题面浮窗已开" : "题面浮窗"}
               </Button>
+              )}
               <span className="shrink-0 text-[13px] text-ink-sub">
                 本题 <b className="tnum text-ink">{detail?.pnt ?? 0}</b> 分
               </span>

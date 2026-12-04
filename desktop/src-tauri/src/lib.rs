@@ -199,6 +199,20 @@ fn float_set(app: tauri::AppHandle, payload: Option<serde_json::Value>) -> bool 
     false
 }
 
+/// 题面浮窗当前是否可见。
+///
+/// ★ 为什么需要它：浮窗上的 ✕ 只是把窗口 hide 掉，**主窗口并不知道**
+///   （两个 webview 各自独立）。主窗口的「题面浮窗已开」按钮于是停在
+///   "已开"，学生以为还浮着，再点一次却变成"打开"——状态与事实相反。
+///   主窗口在按钮为"已开"时轻量查这个命令（本地 IPC，1.5s 一次），
+///   发现已经不可见就把按钮状态复位。
+#[tauri::command]
+fn float_visible(app: tauri::AppHandle) -> bool {
+    app.get_webview_window("float")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false)
+}
+
 /// 收起题面浮窗（浮窗上的 ✕ 按钮走这里）
 #[tauri::command]
 fn float_hide(app: tauri::AppHandle) -> bool {
@@ -505,7 +519,7 @@ pub fn run() {
         }))
         .manage(ShellState::new())
         .invoke_handler(tauri::generate_handler![
-            float_toggle, float_set, float_hide, float_show,
+            float_toggle, float_set, float_hide, float_show, float_visible,
             call_show, call_hide,
             teach_open, pick_file
         ])

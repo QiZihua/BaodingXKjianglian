@@ -134,21 +134,6 @@ def _opt_text(o) -> str:
     return str(o)
 
 
-def _answer_text(q: dict, key: str) -> str:
-    """选项代号 → 可读文案（判断题显示"正确/错误"）。
-
-    ★ 不能直接 import src.practice.choice：那个模块顶部 import 了 PySide6，
-      sidecar 打包时故意排除了 Qt，一引就会 ImportError。这里只复制纯函数。
-    """
-    key = (key or "").upper()
-    if q.get("qtype") == "judge":
-        return {"YES": "正确", "NO": "错误"}.get(key, key)
-    for o in (q.get("options") or []):
-        if _opt_key(o).upper() == key:
-            return "%s. %s" % (_opt_key(o), _opt_text(o))
-    return key
-
-
 def _grade_choice(q: dict, answer: str) -> dict:
     """单选 / 判断题判分（与 3.x panel._submit_choice 同口径）。
 
@@ -173,15 +158,8 @@ def _grade_choice(q: dict, answer: str) -> dict:
         }
 
     rep = grade_question(q, selected=sel)
-    out = report_dict(rep, q)
-    ans = str(q.get("answer") or "")
-    out["choice"] = {
-        "selected": sel.upper(),
-        "answer": ans.upper(),
-        "selectedText": _answer_text(q, sel),
-        "answerText": _answer_text(q, ans),
-        "right": bool(getattr(rep, "got", 0) > 0),
-    }
+    # choice 字段由 report_dict 统一产出（与教师端集中判分同一份口径）
+    out = report_dict(rep, q, sel)
     # 记分：detail 与 3.x ChoiceDialog 一致（answer / correct），导出记录可互认
     try:
         store.save(q["id"], q.get("type"), rep.got, rep.total,

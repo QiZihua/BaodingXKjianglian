@@ -140,7 +140,10 @@ def grade_now(snap: dict) -> dict:
         _write_objects(original_root, hints)
         _apply_snapshot(judge_root, snap)
 
-        if q.get("type") in ("single", "judge"):
+        # ★ 题库里选择题的 type 是 "choice"（老数据才写 single/judge）。
+        #   原来只判 single/judge → choice 掉进 Office 分支，报告里还会缺
+        #   choice 字段，学生端显示"回答错误、正确答案—"（选什么都错的样子）。
+        if q.get("type") in ("choice", "single", "judge"):
             target = original = None
             root_arg = None
         elif q.get("type") in ("win", "net"):
@@ -162,7 +165,7 @@ def grade_now(snap: dict) -> dict:
         rep = grade_question(q, str(target) if target else None,
                              str(original) if original else None,
                              root=root_arg, selected=str(snap.get("answer") or ""))
-        out = report_dict(rep, q)
+        out = report_dict(rep, q, str(snap.get("answer") or ""))
 
         # 用时：教师端收到快照的时间 - 学生端本地生成时间，仅用于展示/排名
         seconds = None
