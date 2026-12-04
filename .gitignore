@@ -83,3 +83,6 @@ desktop/src-tauri/binaries/*.exe
 
 # 项目专用虚拟环境（新设备环境补齐后生成）
 .venv/
+
+# 本地临时验证脚本（不入库）
+.tmp-test/
