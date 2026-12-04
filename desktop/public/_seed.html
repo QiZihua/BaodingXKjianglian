@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>seed</title>
+<script>
+  const q = new URLSearchParams(location.search);
+  const boot = {
+    entry: "teacher",
+    baseUrl: q.get("u") || "http://127.0.0.1:8787",
+    token: q.get("t") || ""
+  };
+  sessionStorage.setItem("xk.boot.v1", JSON.stringify(boot));
+  location.replace("/?entry=teacher&page=settings");
+</script>

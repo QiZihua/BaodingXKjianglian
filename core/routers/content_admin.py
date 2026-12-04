@@ -10,6 +10,16 @@ from .. import state as kstate
 router = APIRouter(prefix="/api/teacher/content", tags=["content"])
 
 
+def _ok(data: dict) -> dict:
+    """统一成 {ok, data} 信封。
+
+    ★ 5.2.1 修正：本路由此前直接返回 content_service 的扁平 dict，而前端
+      request() 只取 body.data —— 于是「设置 → 内容」整页永远是「正在读取…」，
+      顶栏内容徽标也读不到题量。全部路由统一信封后与其它路由一致。
+    """
+    return {"ok": True, "data": data}
+
+
 def _guard() -> None:
     if kstate.STATE.mode not in ("teacher", "teach"):
         raise HTTPException(403, "内容管理只对教师端可用")
@@ -19,7 +29,7 @@ def _guard() -> None:
 async def status():
     _guard()
     from .. import content_service as cs
-    return cs.status()
+    return _ok(cs.status())
 
 
 @router.post("/import", response_model=None)
@@ -27,7 +37,7 @@ async def import_pack(path: str = Body(..., embed=True)):
     _guard()
     from .. import content_service as cs
     try:
-        return cs.import_xkpack(path)
+        return _ok(cs.import_xkpack(path))
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, "%s: %s" % (type(e).__name__, e))
 
@@ -37,7 +47,7 @@ async def activate(version: str = Body(..., embed=True)):
     _guard()
     from .. import content_service as cs
     try:
-        return cs.activate(version)
+        return _ok(cs.activate(version))
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, str(e))
 
@@ -47,7 +57,7 @@ async def rollback():
     _guard()
     from .. import content_service as cs
     try:
-        return cs.rollback()
+        return _ok(cs.rollback())
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, str(e))
 
@@ -58,7 +68,7 @@ async def rebuild():
     _guard()
     from .. import content_service as cs
     cs.ensure_built(force=True)
-    return cs.status()
+    return _ok(cs.status())
 
 
 @router.post("/enabled-types", response_model=None)
@@ -66,7 +76,7 @@ async def enabled_types(types: list[str] = Body(..., embed=True)):
     _guard()
     from .. import content_service as cs
     try:
-        return cs.set_enabled_types(types)
+        return _ok(cs.set_enabled_types(types))
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, str(e))
 
@@ -78,7 +88,7 @@ async def patch_preview(path: str = Body(..., embed=True)):
     _guard()
     from .. import content_service as cs
     try:
-        return cs.preview_patch(path)
+        return _ok(cs.preview_patch(path))
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, str(e))
 
@@ -90,7 +100,7 @@ async def patch_import(path: str = Body(..., embed=True),
     _guard()
     from .. import content_service as cs
     try:
-        return cs.import_patch(path, now=bool(now))
+        return _ok(cs.import_patch(path, now=bool(now)))
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, str(e))
 
@@ -99,7 +109,7 @@ async def patch_import(path: str = Body(..., embed=True),
 async def content_history():
     _guard()
     from .. import content_service as cs
-    return cs.history()
+    return _ok(cs.history())
 
 
 @router.post("/pending/apply", response_model=None)
@@ -108,7 +118,7 @@ async def pending_apply():
     _guard()
     from .. import content_service as cs
     try:
-        return cs.apply_pending()
+        return _ok(cs.apply_pending())
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, str(e))
 
@@ -118,4 +128,4 @@ async def pending_apply():
 async def pending_clear():
     _guard()
     from .. import content_service as cs
-    return cs.clear_pending()
+    return _ok(cs.clear_pending())

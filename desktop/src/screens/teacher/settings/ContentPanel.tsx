@@ -7,7 +7,7 @@
  *   4) 出问题怎么退回去（版本历史切回）。
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge, Button, Card } from "@/components/ui/kit";
 import { Alert } from "@/components/ui/feedback";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -76,6 +76,19 @@ export default function ContentPanel() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  /* 内核刚启动时内容包还在后台构建（status 会先返回 0 题），
+     这里跟到就绪为止；最多跟 2 分钟，避免异常时空转。 */
+  const polls = useRef(0);
+  useEffect(() => {
+    const notReady = !status?.version || status.build?.active;
+    if (!notReady || polls.current > 48) return;
+    const t = setInterval(() => {
+      polls.current += 1;
+      void load();
+    }, 2500);
+    return () => clearInterval(t);
+  }, [status, load]);
 
   const run = async (
     fn: () => Promise<unknown>,
