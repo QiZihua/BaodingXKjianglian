@@ -287,7 +287,7 @@ export default function CallWindow() {
   };
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-white">
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-card">
       {/* 标题条：可拖动区 + 关闭按钮 */}
       <div
         data-tauri-drag-region
@@ -299,7 +299,7 @@ export default function CallWindow() {
         <button
           onClick={close}
           title={pendingHard ? "必操作：需要先回复老师" : "关闭"}
-          className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] p-0 text-[13px] leading-none text-white/85 hover:bg-white/20"
+          className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] p-0 text-[13px] leading-none text-white/85 hover:bg-card/20"
         >
           ✕
         </button>
@@ -395,7 +395,7 @@ export default function CallWindow() {
                       <button
                         disabled={busy}
                         onClick={() => ack(it.id, it.kind === "note")}
-                        className="rounded-[8px] border border-line bg-white/70 px-2.5 py-1 text-[12px] text-ink-sub hover:bg-white disabled:opacity-50"
+                        className="rounded-[8px] border border-line bg-card/70 px-2.5 py-1 text-[12px] text-ink-sub hover:bg-card disabled:opacity-50"
                       >
                         知道了
                       </button>
@@ -404,7 +404,7 @@ export default function CallWindow() {
                         <button
                           disabled={busy}
                           onClick={() => ack(it.id, true)}
-                          className="rounded-[8px] border border-line bg-white/70 px-2.5 py-1 text-[12px] text-ink-sub hover:bg-white disabled:opacity-50"
+                          className="rounded-[8px] border border-line bg-card/70 px-2.5 py-1 text-[12px] text-ink-sub hover:bg-card disabled:opacity-50"
                         >
                           我已完成
                         </button>

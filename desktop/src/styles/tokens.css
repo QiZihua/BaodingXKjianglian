@@ -43,6 +43,8 @@
   --color-nav: #1b2130;
   --color-nav-hover: #252c3e;
   --color-nav-active: #2a3350;
+  /* 浮层/Toast/Tooltip 的暗底：深色主题下 ink 会变浅，暗底必须单独一档 */
+  --color-overlay: #1b2233;
   /* 侧栏文字：原来用 ink-faint(#8a93a5) 压在 #1b2130 上只有 4.0:1，
      够不上正文标准；单独给一档更亮的。 */
   --color-nav-ink: #c3cad6;
@@ -54,6 +56,72 @@
   --radius-ctrl: 8px;
 }
 
+/* 学情矩阵 / 气泡图用的可视化色（与设计稿一致，不跟 tailwind 的 viz 混用） */
+:root {
+  --viz-red: #ef4444;
+  --viz-red-soft: #fca5a5;
+  --viz-red-ink: #7a1010;
+  --viz-amber: #f59e0b;
+  --viz-amber-soft: #fcd34d;
+  --viz-amber-ink: #7a5800;
+  --viz-green: #10b981;
+  --viz-green-soft: #a7e8c4;
+  --viz-green-ink: #0f6e56;
+  --viz-none: #eef2f8;
+  --viz-faint: #8a93a5;
+}
+
+/* 教师端深色主题：只覆盖语义 token，组件继续用 bg-card / text-ink 等类。
+   nav 在浅色下本来就是深色，深色下再压暗一档；overlay 不跟随 ink 变浅。 */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #0f141e;
+  --color-card: #171e2b;
+  --color-card-alt: #1e2736;
+  --color-line: #2a3547;
+  --color-line-strong: #3b4a61;
+
+  --color-ink: #e8eefb;
+  --color-ink-sub: #a9b5c9;
+  --color-ink-faint: #78859b;
+
+  --color-brand: #60a5fa;
+  --color-brand-dark: #93c5fd;
+  --color-brand-soft: #1c2f4d;
+
+  --color-ok: #34d399;
+  --color-ok-soft: #143a31;
+  --color-warn: #fbbf24;
+  --color-warn-soft: #3b2f16;
+  --color-danger: #f87171;
+  --color-danger-soft: #432126;
+
+  --color-viz-1: #b91c1c;
+  --color-viz-2: #7f1d1d;
+  --color-viz-3: #b45309;
+  --color-viz-4: #78350f;
+  --color-viz-5: #166534;
+  --color-viz-0: #263244;
+
+  --color-nav: #0b1017;
+  --color-nav-hover: #1a2231;
+  --color-nav-active: #263451;
+  --color-nav-ink: #c3cad6;
+  --color-overlay: #05080d;
+
+  --viz-red: #b91c1c;
+  --viz-red-soft: #7f1d1d;
+  --viz-red-ink: #fecaca;
+  --viz-amber: #b45309;
+  --viz-amber-soft: #78350f;
+  --viz-amber-ink: #fde68a;
+  --viz-green: #059669;
+  --viz-green-soft: #166534;
+  --viz-green-ink: #bbf7d0;
+  --viz-none: #263244;
+  --viz-faint: #78859b;
+}
+
 html,
 body,
 #root {
@@ -62,10 +130,11 @@ body,
 
 body {
   margin: 0;
-  background: #e9edf5;
+  background: var(--color-bg);
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  transition: background-color 180ms ease, color 180ms ease;
 }
 
 /* 数字等宽：分数、排名、百分比刷新时不跳动 */
@@ -147,14 +216,14 @@ body {
     transform: none;
   }
 }
-/* 新提交：浅蓝底 1.6s 回到白色（定稿里唯一允许的"背景闪一下"） */
+/* 新提交：浅蓝底 1.6s 回到卡片底色（深色主题下也成立） */
 @keyframes xk-flash-new {
   0%,
   45% {
-    background-color: #e8f0fe;
+    background-color: var(--color-brand-soft);
   }
   100% {
-    background-color: #ffffff;
+    background-color: var(--color-card);
   }
 }
 /* 组头高亮 800ms（手动拖拽重排后提示"这组刚变过"） */

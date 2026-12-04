@@ -159,12 +159,12 @@ function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null
         </div>
 
         {(net?.stats?.discover ?? 0) === 0 ? (
-          <div className="mt-2.5 rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[11.5px] leading-[1.7] text-[#8a4b04]">
+          <div className="mt-2.5 rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[11.5px] leading-[1.7] text-warn">
             还没有学生机的广播探测到达。<b>学生机连不上时：</b>先确认与教师机同网段，
             再查教师机防火墙是否放行 19100 与 19101。
           </div>
         ) : (
-          <div className="mt-2.5 rounded-[8px] border border-brand/25 bg-brand-soft px-3 py-2 text-[11.5px] leading-[1.7] text-[#1e40af]">
+          <div className="mt-2.5 rounded-[8px] border border-brand/25 bg-brand-soft px-3 py-2 text-[11.5px] leading-[1.7] text-brand-dark">
             学生机连不上时：先确认与教师机同网段，再查教师机防火墙是否放行 19100 与 19101。
           </div>
         )}

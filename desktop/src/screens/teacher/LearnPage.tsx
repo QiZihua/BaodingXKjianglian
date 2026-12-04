@@ -33,17 +33,17 @@ const HOTSPOT_LIMIT = 12;
 const MATRIX_LIMIT = 8;
 
 const VIZ = {
-  red: "#ef4444",
-  redSoft: "#fca5a5",
-  amber: "#f59e0b",
-  amberSoft: "#fcd34d",
-  greenSoft: "#a7e8c4",
-  green: "#10b981",
-  none: "#eef2f8",
-  faint: "#8a93a5",
-  redInk: "#7a1010",
-  amberInk: "#7a5800",
-  greenInk: "#0f6e56",
+  red: "var(--viz-red)",
+  redSoft: "var(--viz-red-soft)",
+  amber: "var(--viz-amber)",
+  amberSoft: "var(--viz-amber-soft)",
+  greenSoft: "var(--viz-green-soft)",
+  green: "var(--viz-green)",
+  none: "var(--viz-none)",
+  faint: "var(--viz-faint)",
+  redInk: "var(--viz-red-ink)",
+  amberInk: "var(--viz-amber-ink)",
+  greenInk: "var(--viz-green-ink)",
 } as const;
 
 type DomainRow = {
@@ -185,8 +185,8 @@ export default function LearnPage({
 }: {
   filter: TeacherFilter;
   onOpenStudent: (klass: string, student: string) => void;
-  /** 热点行「看错题」：打开本班错题页（暂不带热点过滤） */
-  onOpenWrong: () => void;
+  /** 热点行「看错题」：打开本班错题页，并带上该热点过滤 */
+  onOpenWrong: (label: string) => void;
 }) {
   const klass = filter.klass || "";
   const toast = useToast();
@@ -674,7 +674,7 @@ export default function LearnPage({
                     <button
                       key={h.label}
                       type="button"
-                      onClick={onOpenWrong}
+                      onClick={() => onOpenWrong(h.label)}
                       className="flex w-full items-start gap-2 border-b border-dashed border-line py-2 text-left last:border-b-0 hover:bg-card-alt"
                     >
                       <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-danger-soft text-[10px] font-semibold text-danger">
@@ -868,7 +868,7 @@ function DomainHealth({ rows }: { rows: DomainRow[] }) {
               </div>
               <div className="min-w-0">
                 <div className="text-[10.5px] text-ink-faint">{r.hotspotCount} 个热点</div>
-                <div className="mt-1 h-[7px] overflow-hidden rounded-full bg-[#eef2f8]">
+                <div className="mt-1 h-[7px] overflow-hidden rounded-full bg-viz-0">
                   <i
                     className="block h-full rounded-full transition-[width] duration-300"
                     style={{
@@ -926,7 +926,7 @@ function HotspotTable({
   setOnlyWeak: (v: boolean) => void;
   selected: string[];
   toggleSelected: (label: string) => void;
-  onOpenWrong: () => void;
+  onOpenWrong: (label: string) => void;
   onOpenMap: () => void;
   onRelax: () => void;
   cardRef: React.RefObject<HTMLDivElement | null>;
@@ -1031,7 +1031,7 @@ function HotspotTable({
                   <td className="px-2 py-1.5 text-right tabular-nums">{h.coverage}</td>
                   <td className="px-2 py-1.5">
                     <div className="flex min-w-[92px] items-center gap-1.5">
-                      <span className="h-[6px] w-[48px] shrink-0 overflow-hidden rounded-full bg-[#eef2f8]">
+                      <span className="h-[6px] w-[48px] shrink-0 overflow-hidden rounded-full bg-viz-0">
                         <i className="block h-full rounded-full" style={{ width: `${Math.max(0, Math.min(1, h.rate)) * 100}%`, background: st.background }} />
                       </span>
                       <b className="w-8 text-right text-[10.5px] tabular-nums">{pct(h.rate)}</b>
@@ -1045,7 +1045,7 @@ function HotspotTable({
                   </td>
                   <td className="px-2 py-1.5">
                     <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-                      <button type="button" onClick={onOpenWrong} className="text-[10.5px] text-brand-dark hover:underline">
+                      <button type="button" onClick={() => onOpenWrong(h.label)} className="text-[10.5px] text-brand-dark hover:underline">
                         看错题
                       </button>
                       <button

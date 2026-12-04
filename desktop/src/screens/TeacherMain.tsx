@@ -135,6 +135,23 @@ function NavButton({
   );
 }
 
+/** 侧栏主题切换图标：深色时给太阳（切回浅色），浅色时给月亮。 */
+function ThemeIcon({ dark, className }: { dark: boolean; className?: string }) {
+  if (dark) {
+    return (
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden>
+        <circle cx="8" cy="8" r="2.5" />
+        <path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden>
+      <path d="M13.2 9.7A5.4 5.4 0 0 1 6.3 2.8 5.8 5.8 0 1 0 13.2 9.7Z" />
+    </svg>
+  );
+}
+
 /** 3.x 的自动刷新间隔（秒） */
 const REFRESH_GAP = 5;
 
@@ -231,9 +248,27 @@ function mergeNames(...lists: (string[] | undefined)[]): string[] {
 
 export default function TeacherMain() {
   const [page, setPage] = useState<PageKey>("overview");
+  /* ★ 5.2.1：教师端深浅主题；默认浅色，存 localStorage，切换只改 html[data-theme] */
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    if (typeof document === "undefined") return "light";
+    return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem("xk.teacher.theme", theme);
+    } catch {
+      /* 隐私模式 / 存储不可用时只影响记忆，不影响本次主题 */
+    }
+  }, [theme]);
   /* ★ 5.0.1：从进度页点「去讲题」时带入该班，供讲题页接续横幅显示。 */
   const [progressKlass, setProgressKlass] = useState("");
   const [progressQid, setProgressQid] = useState(0);
+  /* 学情页「看错题」带过来的热点过滤；离开错题页自动清空，避免下次点错题还停在上次热点。 */
+  const [wrongHotspot, setWrongHotspot] = useState("");
+  useEffect(() => {
+    if (page !== "wrong") setWrongHotspot("");
+  }, [page]);
   const [navCollapsed, setNavCollapsed] = useState(false);
 
   /* ?page=<键>：直接打开某个页面（回归/截图用；同学生端的 ?q= 一类钩子） */
@@ -291,6 +326,10 @@ export default function TeacherMain() {
   const filter: TeacherFilter = useMemo(
     () => ({ klass: klass || undefined, day: day || undefined, demo }),
     [klass, day, demo],
+  );
+  const wrongFilter: TeacherFilter = useMemo(
+    () => ({ ...filter, hotspot: wrongHotspot || undefined }),
+    [filter, wrongHotspot],
   );
 
   /* 课堂状态：上课中才有扣分记录（下课即导出并清空）。
@@ -660,7 +699,7 @@ export default function TeacherMain() {
       {/* ------------------------------ 侧栏（C01）------------------------------ */}
       <aside
         className={cn(
-          "flex shrink-0 flex-col bg-nav text-[#C3CAD6] transition-[width]",
+          "flex shrink-0 flex-col bg-nav text-nav-ink transition-[width]",
           navCollapsed ? "w-[56px]" : "w-[200px]",
         )}
       >
@@ -670,13 +709,13 @@ export default function TeacherMain() {
               信考讲练
             </div>
             {!navCollapsed ? (
-              <div className="mt-0.5 text-[12px] text-[#9AA6BB]">{appLabel("教师端")}</div>
+              <div className="mt-0.5 text-[12px] text-nav-ink/70">{appLabel("教师端")}</div>
             ) : null}
           </div>
           <button
             onClick={() => setNavCollapsed((v) => !v)}
             title={navCollapsed ? "展开侧栏" : "收起侧栏（只剩图标）"}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[12px] text-[#9AA6BB] hover:bg-nav-hover hover:text-white"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[12px] text-nav-ink/70 hover:bg-nav-hover hover:text-white"
           >
             <SidebarToggleIcon collapsed={navCollapsed} className="h-4 w-4" />
           </button>
@@ -741,13 +780,37 @@ export default function TeacherMain() {
            侧栏这个独立按钮退役 —— 它开第二个窗口，而第二个窗口读的下发
            状态曾是另一条数据链路（学生视角），两边经常对不上。 */}
 
+        {/* 主题切换：放在监听状态上方，侧栏收起时只剩图标 */}
+        <div className="mt-auto px-2 pb-1">
+          <button
+            type="button"
+            onClick={() => setTheme((v) => (v === "dark" ? "light" : "dark"))}
+            title={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
+            aria-label={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
+            className={cn(
+              "flex w-full items-center gap-2 rounded-[8px] px-2 py-1.5 text-[11.5px] text-nav-ink/70 transition-colors hover:bg-nav-hover hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/25",
+              navCollapsed && "justify-center px-0",
+            )}
+          >
+            <ThemeIcon dark={theme === "dark"} className="h-3.5 w-3.5 shrink-0" />
+            {!navCollapsed ? (
+              <>
+                <span>{theme === "dark" ? "浅色主题" : "深色主题"}</span>
+                <span className="ml-auto rounded-[4px] border border-white/15 px-1 text-[9px] text-white/45">
+                  {theme === "dark" ? "LIGHT" : "DARK"}
+                </span>
+              </>
+            ) : null}
+          </button>
+        </div>
+
         {/* 网络状态（C18）*/}
-        <div className="mt-auto px-4 py-3 text-[12px] text-[#9AA6BB]">
+        <div className="px-4 py-3 text-[12px] text-nav-ink/70">
           <div className="flex items-center gap-1.5">
             <span
               className={cn(
                 "h-1.5 w-1.5 rounded-full",
-                net?.running ? "bg-[#34D399]" : "bg-danger",
+                net?.running ? "bg-ok" : "bg-danger",
               )}
             />
             {net?.running ? `监听中 · ${net.port}` : "未启动"}
@@ -1071,12 +1134,20 @@ export default function TeacherMain() {
           ) : null}
 
           {page === "rank" ? <RankPage filter={filter} klass={klass} /> : null}
-          {page === "wrong" ? <WrongPage filter={filter} /> : null}
+          {page === "wrong" ? (
+            <WrongPage
+              filter={wrongFilter}
+              onClearFocus={() => setWrongHotspot("")}
+            />
+          ) : null}
           {page === "learn" ? (
             <LearnPage
               filter={filter}
               onOpenStudent={openLearnStudent}
-              onOpenWrong={() => setPage("wrong")}
+              onOpenWrong={(label) => {
+                setWrongHotspot(label);
+                setPage("wrong");
+              }}
             />
           ) : null}
           {page === "progress" ? (

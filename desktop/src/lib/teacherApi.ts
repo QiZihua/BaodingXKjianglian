@@ -55,6 +55,8 @@ export type TeacherFilter = {
   day?: string;
   /** 含教师机自己的演示记录（3.x 的 inc 开关，默认关） */
   demo?: boolean;
+  /** 按能力热点过滤错题（学情页「看错题」带过来） */
+  hotspot?: string;
 };
 
 /**
@@ -369,8 +371,17 @@ export const teacherApi = {
     request<TeachProgress[]>("/api/teacher/teach_progress/history" + qs({ klass }, { limit: String(limit) })),
   /** 全部班级概览：每班已讲题号（分母由前端按题库算） */
   teachProgressOverview: () =>
-    request<{ items: { klass: string; qids: number[]; lastAt: number }[] }>(
-      "/api/teacher/teach_progress/overview"),
+    request<{
+      items: {
+        klass: string;
+        qids: number[];
+        lastAt: number;
+        observed?: number;
+        sources?: { auto: number; manual: number; observed: number };
+        /** qid(字符串) -> auto / manual / observed；详情页逐题来源用 */
+        taught?: Record<string, string>;
+      }[];
+    }>("/api/teacher/teach_progress/overview"),
   /** 取消某题「已讲」——记错了的兜底 */
   teachProgressCancel: (klass: string, qid: number) =>
     post<{ cancelled: boolean; klass: string; qid: number }>(

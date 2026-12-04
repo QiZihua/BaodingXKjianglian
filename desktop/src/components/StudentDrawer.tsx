@@ -154,7 +154,7 @@ export default function StudentDrawer({
       {/* 遮罩：点外面关闭（淡入 240ms / 淡出 180ms） */}
       <div
         onClick={close}
-        className={cn("fixed inset-0 z-40 bg-ink/20", closing ? "anim-mask-out" : "anim-mask-in")}
+        className={cn("fixed inset-0 z-40 bg-overlay/20", closing ? "anim-mask-out" : "anim-mask-in")}
         aria-hidden
       />
 

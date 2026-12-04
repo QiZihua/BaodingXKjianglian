@@ -24,11 +24,11 @@ const TYPE_LABEL: Record<string, string> = {
 };
 
 const TYPE_TONE: Record<string, string> = {
-  word: "border-[#bfdbfe] bg-[#eff6ff] text-[#1d4ed8]",
-  excel: "border-[#a7f3d0] bg-[#ecfdf5] text-[#0b6b50]",
-  ppt: "border-[#fcd34d] bg-[#fffbeb] text-[#8a4b04]",
-  win: "border-[#ddd6fe] bg-[#f5f3ff] text-[#6d28d9]",
-  net: "border-[#a5f3fc] bg-[#ecfeff] text-[#0e7490]",
+  word: "border-brand/25 bg-brand-soft text-brand-dark",
+  excel: "border-ok/25 bg-ok-soft text-ok",
+  ppt: "border-warn/30 bg-warn-soft text-warn",
+  win: "border-brand/25 bg-brand-soft text-brand-dark",
+  net: "border-brand/25 bg-brand-soft text-brand-dark",
   choice: "border-line bg-card-alt text-ink-sub",
 };
 
@@ -166,16 +166,16 @@ export default function PatchPreviewDialog({
           </div>
 
           <div className="mb-2.5 flex flex-wrap gap-1.5 text-[11.5px]">
-            <span className="rounded-[8px] border border-ok/30 bg-ok-soft px-2 py-1 text-[#0b6b50]">
+            <span className="rounded-[8px] border border-ok/30 bg-ok-soft px-2 py-1 text-ok">
               新增题目 <b>+{c.added}</b>
             </span>
-            <span className="rounded-[8px] border border-danger/25 bg-danger-soft px-2 py-1 text-[#a01b1b]">
+            <span className="rounded-[8px] border border-danger/25 bg-danger-soft px-2 py-1 text-danger">
               删除题目 <b>−{c.removed}</b>
             </span>
             <span className="rounded-[8px] border border-brand/30 bg-brand-soft px-2 py-1 text-brand-dark">
               修改题目 <b>{c.modified}</b>
             </span>
-            <span className="rounded-[8px] border border-warn/30 bg-warn-soft px-2 py-1 text-[#8a4b04]">
+            <span className="rounded-[8px] border border-warn/30 bg-warn-soft px-2 py-1 text-warn">
               评分点 <b>+{c.score_added} / −{c.score_removed} / 改 {c.score_edited}</b>
             </span>
             <span className="rounded-[8px] border border-line bg-card-alt px-2 py-1 text-ink-sub">
@@ -279,12 +279,12 @@ function ChangeRow({ it }: { it: PatchChange }) {
                 <span className="text-ink-faint">{f.name}</span>
                 <span>
                   {f.old ? (
-                    <span className="text-[#a01b1b] line-through decoration-danger/50">
+                    <span className="text-danger line-through decoration-danger/50">
                       {f.old}
                     </span>
                   ) : null}
                   {f.old && f.new ? " → " : null}
-                  {f.new ? <span className="font-medium text-[#0b6b50]">{f.new}</span> : null}
+                  {f.new ? <span className="font-medium text-ok">{f.new}</span> : null}
                 </span>
               </div>
             ))}

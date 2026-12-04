@@ -38,7 +38,7 @@ export default function FloatWindow() {
     : "题面";
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-white">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-card">
       {/* 标题条：3.x 是可拖动的蓝条，这里同样是拖动区（data-tauri-drag-region） */}
       <div
         data-tauri-drag-region
@@ -50,7 +50,7 @@ export default function FloatWindow() {
         <button
           onClick={close}
           title="关闭题面浮窗"
-          className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] p-0 text-[13px] leading-none text-white/85 hover:bg-white/20"
+          className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] p-0 text-[13px] leading-none text-white/85 hover:bg-card/20"
         >
           ✕
         </button>

@@ -2041,11 +2041,15 @@ SELECT a.nk, a.ns, COALESCE(sp.host,''), COALESCE(sp.ip,''), a.last_seen,
     # 错题（班级 + 日期筛选最终就是为它服务的）
     # ------------------------------------------------------------------
     def wrong_items(self, include_demo=False, klass=None, day=None,
-                    limit=3000):
+                    limit=3000, labels=None, include_archive=False):
         """**错题明细**：一条提交里的每个错误点展开成一行。
 
         返回 ``[(ts, 班级, 姓名, 题号, 科目, 题面, 小题, 小题题面,
                  考点, 得分, 满分, 用时)]``，按时间倒序。
+
+        ``labels``：只保留这些考点标签（能力热点过滤用）。None = 不过滤。
+        ``include_archive``：按热点从学情页跳错题时也要能看到已归档课堂；只对
+        指定班级生效，避免跨班串数据。
 
         ★ 满分提交没有 ``failed_items``，自然不产生行 —— 这是**纯错题口径**，
         不需要额外"只要错题"的开关。
@@ -2053,17 +2057,32 @@ SELECT a.nk, a.ns, COALESCE(sp.host,''), COALESCE(sp.ip,''), a.last_seen,
         w, args = self._cond(include_demo, klass, day)
         # ★ 只取"有错点"的提交（SQL 侧过滤）：满分提交不产生错题行，
         #   以前是把整表拉回 Python 再逐条跳过，等于白搬几百兆 JSON。
-        rows = self.q.execute(
+        base = (
             "SELECT ts, klass, student, qid, subject, COALESCE(qtitle,''),"
             " COALESCE(failed_ops,''), COALESCE(failed_items,''),"
             " score, total, COALESCE(seconds,0) FROM reports"
             + (w or " WHERE 1=1")
             + " AND (COALESCE(failed_items,'')<>'' OR COALESCE(failed_ops,'')<>'')"
-            " ORDER BY ts DESC, id DESC", args)
+        )
+        args = list(args)
+        if include_archive and str(klass or "").strip():
+            # 学情是跨课堂的；已归档课堂的成绩只在 lesson_reports 里。
+            # 热点过滤必须把两边都带上，否则老师从学情点「看错题」会看到空页。
+            base += (
+                " UNION ALL SELECT ts, klass, student, qid, subject, '',"
+                " COALESCE(failed_ops,''), COALESCE(failed_items,''),"
+                " score, total, COALESCE(seconds,0) FROM lesson_reports"
+                " WHERE klass=? AND"
+                " (COALESCE(failed_items,'')<>'' OR COALESCE(failed_ops,'')<>'')"
+            )
+            args.append(str(klass).strip())
+        rows = self.q.execute("SELECT * FROM (" + base + ") ORDER BY ts DESC", args)
         out = []
         # 用游标迭代而不是 fetchall：够 limit 行就停，后面的行连读都不读
         for (ts, k, stu, qid, subj, title, fops, fitems, sc, tt, sec) in rows:
             for it in self._items_of(fops, fitems):
+                if labels is not None and it["label"] not in labels:
+                    continue
                 out.append((ts or 0, k or "", stu or "", qid, subj or "",
                             title or "", it["sub"], it["sub_text"],
                             it["label"], sc or 0, tt or 0, sec or 0))
@@ -2071,25 +2090,37 @@ SELECT a.nk, a.ns, COALESCE(sp.host,''), COALESCE(sp.ip,''), a.last_seen,
                     return out
         return out
 
-    def last_attempt(self, include_demo=False, klass=None, day=None):
+    def last_attempt(self, include_demo=False, klass=None, day=None,
+                     include_archive=False):
         """每个学生每道题的**最后一次**提交：``{(班级,姓名,题号): (score,total,ts,seconds)}``。
 
         错题本上"还不会"和"已经改对了"必须分开看 —— 否则老师会把早就改对的人
         再讲一遍。这个表就是给错题行补"后来改对没有"的判据。
         """
         w, args = self._cond(include_demo, klass, day)
+        inner = (
+            "SELECT klass, student, qid, score, total, ts,"
+            " COALESCE(seconds,0) AS seconds, id FROM reports" + w
+        )
+        args = list(args)
+        if include_archive and str(klass or "").strip():
+            inner += (
+                " UNION ALL SELECT klass, student, qid, score, total, ts,"
+                " COALESCE(seconds,0) AS seconds, id FROM lesson_reports"
+                " WHERE klass=?"
+            )
+            args.append(str(klass).strip())
         # ★ 每人每题的"最后一次"交给 SQL 的 ROW_NUMBER：原来拉全表再按 ts 覆盖，
         #   10 万行时要搬 10 万个元组（实测 138ms）；现在只回 1000 多行。
         rows = self.q.execute(
             "SELECT COALESCE(klass,''), COALESCE(student,''), qid, score,"
             " total, COALESCE(ts,0), seconds FROM ("
-            " SELECT klass, student, qid, score, total, ts,"
-            " COALESCE(seconds,0) AS seconds,"
+            " SELECT klass, student, qid, score, total, ts, seconds,"
             # ★ klass 必须进 PARTITION：不同班有同名学生会串（原实现 key 是
             #   (班,人,题) 三元组，这里不能退化成 (人,题)）。
             " ROW_NUMBER() OVER (PARTITION BY klass, student, qid"
             "   ORDER BY ts DESC, id DESC) AS rn"
-            " FROM reports" + w + ") WHERE rn=1", args).fetchall()
+            " FROM (" + inner + ")) WHERE rn=1", args).fetchall()
         out = {}
         for k, stu, qid, sc, tt, ts, sec in rows:
             out[(k or "", stu or "", qid)] = (sc or 0, tt or 0, ts or 0,
@@ -3333,14 +3364,43 @@ SELECT a.nk, a.ns, COALESCE(sp.host,''), COALESCE(sp.ip,''), a.last_seen,
         out.sort(key=lambda x: -(x.get("updated_at") or 0))
         return out
 
+    def teach_progress_observed(self, klass):
+        """某班学生**实际练过**的题：``{qid: 最近一次练习时间}``。
+
+        这是进度自动化的第二条腿：老师不一定每道题都「下发」，但学生只要
+        在教师端留下了这道题的作答，就一定上过 / 练过。把它并进「已覆盖」，
+        不需要老师再手动点一遍，也不会因为忘记录而漏掉。
+        """
+        k = str(klass or "").strip()
+        if not k:
+            return {}
+        rows = self.q.execute(
+            "SELECT qid, MAX(ts) FROM ("
+            "  SELECT qid, ts FROM lesson_reports WHERE klass=?"
+            "  UNION ALL"
+            "  SELECT qid, ts FROM reports WHERE klass=? AND COALESCE(demo,0)=0"
+            ") WHERE qid IS NOT NULL GROUP BY qid",
+            (k, k)).fetchall()
+        out = {}
+        for qid, ts in rows:
+            try:
+                qi = int(qid)
+            except (TypeError, ValueError):
+                continue
+            if qi:
+                out[qi] = int(ts or 0)
+        return out
+
     def teach_progress_taught(self, klass):
-        """某班**已讲**题集合：按时间回放 ``manual/auto`` 加入、``undo`` 移出。
+        """某班**已覆盖**题集合：manual/auto/undo + 学生实际练过（observed）。
 
         ★ 5.0.9 起「已讲」不再只看 manual：
           · 下发题目 = 讲过（source=auto，见 /teacher/assign）；
           · 老师口头讲、没下发的，仍可手动记（manual）；
-          · 记错了点「取消」→ 写一条 undo，**比它更早的标记作废**，
-            但之后再下发同一题又会重新算已讲（老师既然又发了，说明又要讲）。
+          · 记错了点「取消」→ 写一条 undo，**比它更早的标记作废**；
+          · 学生练过但老师没点下发的题 → source=observed，自动补进覆盖。
+        ★ undo 是显式否决：只要这道题在 teach_progress 里出现过（含 undo），
+          就不再由 observed 自动补回来，避免“取消了又冒出来”。
         """
         k = str(klass or "").strip()
         if not k:
@@ -3349,6 +3409,7 @@ SELECT a.nk, a.ns, COALESCE(sp.host,''), COALESCE(sp.ip,''), a.last_seen,
             "SELECT qids, source FROM teach_progress WHERE klass=?"
             " ORDER BY updated_at ASC, id ASC", (k,)).fetchall()
         taught = {}
+        touched = set()
         for raw, src in rows:
             try:
                 ids = json.loads(raw or "[]")
@@ -3359,10 +3420,14 @@ SELECT a.nk, a.ns, COALESCE(sp.host,''), COALESCE(sp.ip,''), a.last_seen,
                     qi = int(q)
                 except (TypeError, ValueError):
                     continue
+                touched.add(qi)
                 if src == "undo":
                     taught.pop(qi, None)
                 else:
                     taught[qi] = src or "manual"
+        for qi in self.teach_progress_observed(k):
+            if qi not in touched:
+                taught[qi] = "observed"
         return taught
 
     def teach_progress_cancel(self, klass, qid):
@@ -3407,12 +3472,24 @@ SELECT a.nk, a.ns, COALESCE(sp.host,''), COALESCE(sp.ip,''), a.last_seen,
         out = []
         for k in klasses:
             taught = self.teach_progress_taught(k)
+            observed = self.teach_progress_observed(k)
             row = self.q.execute(
                 "SELECT MAX(updated_at) FROM teach_progress WHERE klass=?",
                 (k,)).fetchone()
+            last_progress = int((row[0] if row else 0) or 0)
+            last_observed = max(observed.values(), default=0)
+            sources = {"auto": 0, "manual": 0, "observed": 0}
+            for src in taught.values():
+                if src in sources:
+                    sources[src] += 1
+                else:
+                    sources["manual"] += 1
             out.append({"klass": k,
                         "qids": sorted(taught.keys()),
-                        "lastAt": int((row[0] if row else 0) or 0)})
+                        "lastAt": max(last_progress, last_observed),
+                        "sources": sources,
+                        "observed": len(observed),
+                        "taught": {str(q): src for q, src in taught.items()}})
         out.sort(key=lambda x: (-x["lastAt"], x["klass"]))
         return out
 

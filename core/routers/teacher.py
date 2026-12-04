@@ -580,12 +580,18 @@ def questions(klass: str | None = None, day: str | None = None,
 
 @router.get("/wrong", response_model=None)
 def wrong(klass: str | None = None, day: str | None = None,
-          demo: bool = False) -> dict:
-    """错题明细（按题聚合：错的人数、错误率、涉及班级、名单）。"""
+          demo: bool = False, hotspot: str | None = None) -> dict:
+    """错题明细（按题聚合：错的人数、错误率、涉及班级、名单）。
+
+    ``hotspot``：按能力热点过滤；module → 原始 label 展开后只保留该热点的失分点。
+    """
     f = _filter(klass, day, demo)
     d = db()
-    rows = d.wrong_items(f["demo"], f["klass"], f["day"])
-    last = d.last_attempt(f["demo"], f["klass"], f["day"])
+    rows = d.wrong_items(f["demo"], f["klass"], f["day"],
+                         labels=_hotspot_labels(d, hotspot),
+                         include_archive=bool(hotspot))
+    last = d.last_attempt(f["demo"], f["klass"], f["day"],
+                          include_archive=bool(hotspot))
 
     # 这题有多少人交过（分母）：last_attempt 是"每人每题的最后一次提交"，
     # 条目数就是人数。
@@ -823,7 +829,28 @@ def _next_classroom_seq(folder: Path, stem: str) -> int:
 # 只出 .txt（UTF-8 带 BOM，记事本直接开不乱码），**任何文件都不写学生姓名**：
 # 全班讲义不点名，每人一份按机号命名与抬头，学生凭机号认领。
 
-def _wrong_person_map(f):
+def _hotspot_labels(d, hotspot):
+    """能力热点 → 原始考点标签集合。
+
+    学情的「热点」是 kpoint_map 里的 module；错题明细记的是官方 rule_cmnt
+    （label）。必须先把 module 展开成它名下所有 label，否则按热点筛选会永远 0 条。
+    没被映射过的热点，自己就是 label。
+    """
+    h = (hotspot or "").strip()
+    if not h:
+        return None
+    try:
+        rows = d.q.execute(
+            "SELECT label FROM kpoint_map WHERE enabled=1 AND module=?",
+            (h,)).fetchall()
+        labels = {str(r[0]).strip() for r in rows if r and str(r[0]).strip()}
+    except Exception:
+        labels = set()
+    labels.add(h)
+    return labels
+
+
+def _wrong_person_map(f, labels=None, include_archive=False):
     """``{(班级,姓名): {题号: {qid,subject,title,subs:{失分点:次数}}}}``。
 
     只保留**还没改对**的题；失分点按人聚合，供「每人一份」写出「你错在哪」。
@@ -831,8 +858,10 @@ def _wrong_person_map(f):
     d = db()
     out = {}
     try:
-        rows = d.wrong_items(f["demo"], f["klass"], f["day"])
-        last = d.last_attempt(f["demo"], f["klass"], f["day"])
+        rows = d.wrong_items(f["demo"], f["klass"], f["day"], labels=labels,
+                             include_archive=include_archive)
+        last = d.last_attempt(f["demo"], f["klass"], f["day"],
+                              include_archive=include_archive)
     except Exception:
         return out
     for (ts, k, stu, qid, subj, title, sub, sub_text, label,
@@ -853,17 +882,19 @@ def _wrong_person_map(f):
     return out
 
 
-def _wrong_snapshot(f=None):
+def _wrong_snapshot(f=None, hotspot=None):
     """一次算齐全班讲义 / 按人视图 / 未达标名单所需的数据。"""
     d = db()
     f = f or _filter(None, None, False)
+    labels = _hotspot_labels(d, hotspot)
     sk, since = d.classroom_scope()
     try:
         items = wrong(klass=f["klass"], day=f["day"],
-                      demo=f["demo"])["data"]["items"]
+                      demo=f["demo"], hotspot=hotspot)["data"]["items"]
     except Exception:
         items = []
-    pmap = _wrong_person_map(f)
+    pmap = _wrong_person_map(f, labels=labels,
+                             include_archive=bool(hotspot))
     try:
         people = d.roster(sk, since, f["klass"], f["day"])
     except Exception:
@@ -1000,14 +1031,14 @@ def _write_wrong_txt(snap, mode="class", folder=None, stamp=None,
 
 @router.get("/wrong/by_student", response_model=None)
 def wrong_by_student(klass: str | None = None, day: str | None = None,
-                     demo: bool = False) -> dict:
+                     demo: bool = False, hotspot: str | None = None) -> dict:
     """按人视图：在座名单 + 每人错题 + 本堂作答 / 达标线 / 未签到机位。
 
     分母来自 ``seen``（不评分也在），分子来自 ``reports``（只认自主评分）；
     零作答的人会排在最上面，不会被「没有错题」悄悄过滤掉。
     """
     try:
-        snap = _wrong_snapshot(_filter(klass, day, demo))
+        snap = _wrong_snapshot(_filter(klass, day, demo), hotspot=hotspot)
     except Exception as e:                                   # noqa: BLE001
         return _fail("WRONG_BY_STUDENT", "读不到按人错题：%s" % e)
     return {"ok": True, "data": {

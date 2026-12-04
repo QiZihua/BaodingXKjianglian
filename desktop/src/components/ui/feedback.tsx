@@ -114,7 +114,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           key={item.id}
           role="status"
           aria-live="polite"
-          className="anim-fade-in fixed bottom-4 left-1/2 z-[70] flex max-w-[min(92vw,560px)] -translate-x-1/2 items-center gap-3 rounded-[8px] bg-ink/95 px-3.5 py-2.5 text-[13px] text-white shadow-[0_10px_28px_rgba(27,34,51,.28)]"
+          className="anim-fade-in fixed bottom-4 left-1/2 z-[70] flex max-w-[min(92vw,560px)] -translate-x-1/2 items-center gap-3 rounded-[8px] bg-overlay/95 px-3.5 py-2.5 text-[13px] text-white shadow-[0_10px_28px_rgba(27,34,51,.28)]"
         >
           <span
             className={cn(
@@ -174,17 +174,35 @@ export function Tooltip({
   text,
   children,
   className,
+  side = "top",
+  align = "center",
 }: {
   /** 5.1.0：允许 ReactNode —— 学生页图例收进 tooltip 时要用多行小圆点 */
   text: ReactNode;
   children: ReactNode;
   className?: string;
+  /** 顶栏右侧的徽标必须向下弹，否则会顶出窗口上边缘 */
+  side?: "top" | "bottom";
+  /** 靠窗口右边的元素用 end，避免长文案横向溢出 */
+  align?: "start" | "center" | "end";
 }) {
   if (!text) return <>{children}</>;
   return (
     <span className={cn("group relative inline-flex", className)}>
       {children}
-      <span className="pointer-events-none absolute bottom-[calc(100%+6px)] left-1/2 z-[80] hidden -translate-x-1/2 whitespace-nowrap rounded-[8px] bg-ink px-2 py-1 text-[12px] text-white shadow-lg group-hover:block">
+      <span
+        className={cn(
+          "pointer-events-none absolute z-[80] hidden max-w-[min(320px,calc(100vw-24px))] whitespace-pre-line break-words rounded-[8px] bg-overlay px-2.5 py-1.5 text-left text-[12px] leading-5 text-white shadow-lg group-hover:block",
+          side === "bottom"
+            ? "top-[calc(100%+6px)]"
+            : "bottom-[calc(100%+6px)]",
+          align === "end"
+            ? "right-0 left-auto"
+            : align === "start"
+              ? "left-0"
+              : "left-1/2 -translate-x-1/2",
+        )}
+      >
         {text}
       </span>
     </span>
@@ -347,7 +365,7 @@ export function Drawer({
   if (!open) return null;
   return (
     <>
-      <div className="anim-mask-in fixed inset-0 z-[40] bg-ink/35" />
+      <div className="anim-mask-in fixed inset-0 z-[40] bg-overlay/35" />
       <div
         role="dialog"
         aria-modal="true"

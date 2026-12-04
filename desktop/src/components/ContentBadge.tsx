@@ -70,6 +70,8 @@ export default function ContentBadge() {
       <Badge
         tone="ok"
         className="shrink-0"
+        tooltipSide="bottom"
+        tooltipAlign="end"
         title={`题库已就绪：${st.question_count} 题\n版本：${st.version}\n题型：${(st.enabled_types || []).join(" / ")}\n学生端可正常拉取题目`}
       >
         <CheckIcon className="h-3.5 w-3.5" />
@@ -83,6 +85,8 @@ export default function ContentBadge() {
       <Badge
         tone="brand"
         className="shrink-0"
+        tooltipSide="bottom"
+        tooltipAlign="end"
         title="正在从本机题库生成内容包，完成后自动启用；期间照常上课"
       >
         <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-brand/30 border-t-brand" />
@@ -94,7 +98,7 @@ export default function ContentBadge() {
   if (failed) {
     const msg = humanError(st.error || build?.error || "");
     return (
-      <Badge tone="danger" className="shrink-0" title={msg}>
+      <Badge tone="danger" className="shrink-0" title={msg} tooltipSide="bottom" tooltipAlign="end">
         <span className="h-1.5 w-1.5 rounded-full bg-danger" />
         题库内容未就绪
       </Badge>
@@ -103,7 +107,7 @@ export default function ContentBadge() {
 
   // 内核还没开始构建（罕见）：给一个「准备」提示，避免空白
   return (
-    <Badge tone="brand" className="shrink-0" title="题库内容正在初始化">
+    <Badge tone="brand" className="shrink-0" title="题库内容正在初始化" tooltipSide="bottom" tooltipAlign="end">
       题库准备中…
     </Badge>
   );

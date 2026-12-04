@@ -55,7 +55,13 @@ function shortTitle(title: string, n = 4): string {
   return t.length > n ? `${t.slice(0, n)}…` : t;
 }
 
-export default function WrongPage({ filter }: { filter: TeacherFilter }) {
+export default function WrongPage({
+  filter,
+  onClearFocus,
+}: {
+  filter: TeacherFilter;
+  onClearFocus?: () => void;
+}) {
   const [items, setItems] = useState<TeacherWrongItem[]>([]);
   const [people, setPeople] = useState<TeacherWrongPerson[]>([]);
   const [scope, setScope] = useState<TeacherWrongScope>(EMPTY_SCOPE);
@@ -170,6 +176,18 @@ export default function WrongPage({ filter }: { filter: TeacherFilter }) {
       {err ? (
         <div className="mb-3 rounded-[8px] border border-danger/25 bg-danger-soft px-3 py-2 text-[13px] text-danger">
           {err}
+        </div>
+      ) : null}
+
+      {filter.hotspot ? (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-[8px] border border-brand/25 bg-brand-soft px-3 py-2 text-[12px] text-brand-dark">
+          <span>只看热点：<b>{filter.hotspot}</b></span>
+          <span className="text-[11px] opacity-75">按题、按人和导出都只包含这个热点的失分点。</span>
+          {onClearFocus ? (
+            <button type="button" onClick={onClearFocus} className="ml-auto rounded-[6px] border border-brand/30 bg-card px-2 py-0.5 text-[11px] hover:underline">
+              清除热点筛选
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -626,7 +644,7 @@ export default function WrongPage({ filter }: { filter: TeacherFilter }) {
       )}
 
       {toast ? (
-        <div className="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-[8px] bg-ink/90 px-3.5 py-2 text-[13px] text-white shadow-lg">
+        <div className="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-[8px] bg-overlay/90 px-3.5 py-2 text-[13px] text-white shadow-lg">
           {toast}
         </div>
       ) : null}

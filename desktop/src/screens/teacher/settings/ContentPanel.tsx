@@ -202,10 +202,10 @@ export default function ContentPanel() {
       <div
         className={cn(
           "flex items-center gap-2 rounded-[10px] border px-3 py-2 text-[12.5px]",
-          building && "border-warn/30 bg-warn-soft text-[#8a4b04]",
-          !building && failed && "border-danger/25 bg-danger-soft text-[#a01b1b]",
+          building && "border-warn/30 bg-warn-soft text-warn",
+          !building && failed && "border-danger/25 bg-danger-soft text-danger",
           !building && !failed && pending && "border-brand/30 bg-brand-soft text-brand-dark",
-          !building && !failed && !pending && "border-ok/30 bg-ok-soft text-[#0b6b50]",
+          !building && !failed && !pending && "border-ok/30 bg-ok-soft text-ok",
         )}
       >
         <span className="h-2 w-2 shrink-0 rounded-full bg-current" />
@@ -794,7 +794,7 @@ function Entry({
       <div
         className={cn(
           "grid h-[26px] w-[26px] shrink-0 place-items-center rounded-[7px] text-[13px] font-bold",
-          tone === "ok" ? "bg-ok-soft text-[#0b6b50]" : "bg-brand-soft text-brand-dark",
+          tone === "ok" ? "bg-ok-soft text-ok" : "bg-brand-soft text-brand-dark",
         )}
       >
         {icon}

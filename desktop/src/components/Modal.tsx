@@ -34,7 +34,7 @@ export default function Modal({
   dismissible?: boolean;
 }) {
   return (
-    <div className="anim-fade-in absolute inset-0 z-30 flex items-center justify-center bg-[#1B2233]/35 p-6">
+    <div className="anim-fade-in absolute inset-0 z-30 flex items-center justify-center bg-overlay/35 p-6">
       <div
         className="anim-pop-in flex max-h-[86%] flex-col overflow-hidden rounded-[12px] border border-line bg-card shadow-[0_18px_60px_rgba(27,34,51,.28)]"
         style={{ width: "100%", maxWidth: width }}

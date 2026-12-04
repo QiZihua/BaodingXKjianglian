@@ -125,16 +125,20 @@ export function Badge({
   tone = "muted",
   className,
   title,
+  tooltipSide = "top",
+  tooltipAlign = "center",
 }: {
   children: ReactNode;
   tone?: keyof typeof badgeTone;
   className?: string;
   /** 徽标放不下解释性文字，长说明一律走悬停 */
   title?: string;
+  tooltipSide?: "top" | "bottom";
+  tooltipAlign?: "start" | "center" | "end";
 }) {
   return (
     /* Tooltip 在没有说明文字时不额外包元素，布局零影响 */
-    <Tooltip text={title ?? ""}>
+    <Tooltip text={title ?? ""} side={tooltipSide} align={tooltipAlign}>
       <span
         className={cn(
           /* py-1：徽标包在按钮里时（学生端顶栏「教师机 未连接」）点击目标要 ≥28px。

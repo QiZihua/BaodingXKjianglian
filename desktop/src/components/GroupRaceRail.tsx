@@ -77,7 +77,7 @@ export default function GroupRaceRail({ race }: { race: RacePanel }) {
               <span className="tnum w-[34px] shrink-0 font-semibold">
                 {pct === null ? "—" : `${pct}%`}
               </span>
-              <span className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-[#EDF0F5]">
+              <span className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-viz-0">
                 <span className="block h-full rounded-full bg-ok" style={{ width: `${pct ?? 0}%` }} />
               </span>
               <span className="tnum shrink-0 text-brand-dark">第{g.rankRate ?? "—"}</span>
@@ -85,7 +85,7 @@ export default function GroupRaceRail({ race }: { race: RacePanel }) {
             <div className="flex items-center gap-1.5 text-[11px]">
               <span className="w-[42px] shrink-0 text-ink-faint">课堂表现</span>
               <span className="tnum w-[34px] shrink-0 font-semibold">{score10} 分</span>
-              <span className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-[#EDF0F5]">
+              <span className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-viz-0">
                 <span
                   className="block h-full rounded-full bg-brand"
                   style={{ width: `${(score10 / 10) * 100}%` }}
