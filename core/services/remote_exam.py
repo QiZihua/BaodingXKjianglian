@@ -11,8 +11,11 @@
 选择题没有练习盘目录，直接把所选代号塞进快照，仍由教师端判分。
 """
 import base64
+import os
+import sys
 import time
 import uuid
+from pathlib import Path
 
 from .. import remote_bank as rb
 from ..routers import remote as bridge
@@ -58,6 +61,46 @@ def question(qid: int) -> dict:
     return q
 
 
+def _open_target(pub: dict, root: str) -> tuple:
+    """把已落盘的素材真正打开（文件或文件夹）。
+
+    与本地链路 ``deploy.open_target`` 对齐（5.2.0 之前这里只落盘、从不打开）：
+
+    - Office（word/excel/ppt）：打开目标文档 ``Z:\\<题号>\\<exam_dir>\\<target>``；
+    - Windows（win）：打开考场目录 ``Z:\\<题号>\\WINKT``（学生在里面跨目录操作）；
+    - 因特网（net）：打开网页入口 ``Z:\\<题号>\\<target>``（远程瘦壳把素材摊平在
+      题号目录下，浏览器打开 2601.html；答卷仍按题面存进 NET001）。
+
+    返回 ``(ok, path)``；打开失败只返回失败，不抛异常（素材已就位，学生仍可在
+    Z: 盘手动打开）。
+    """
+    qtype = str(pub.get("type") or "")
+    base = Path(root)
+    exam_dir = str(pub.get("exam_dir") or "")
+    target = str(pub.get("target") or "")
+
+    if qtype in ("word", "excel", "ppt") and target:
+        p = base / exam_dir / target if exam_dir else base / target
+    elif qtype == "net" and target:
+        p = base / target
+    elif qtype == "win":
+        p = base / exam_dir if exam_dir else base
+    else:
+        p = base
+
+    if not p.exists():
+        return False, None
+    try:
+        if sys.platform.startswith("win"):
+            os.startfile(str(p))  # noqa: S606
+        else:
+            import subprocess
+            subprocess.Popen(["xdg-open", str(p)])
+        return True, str(p)
+    except Exception:  # noqa: BLE001
+        return False, str(p)
+
+
 def open_question(qid: int, task=None) -> dict:
     pub = question(qid)
     qtype = str(pub.get("type") or "")
@@ -92,18 +135,25 @@ def open_question(qid: int, task=None) -> dict:
         "zip_b64": base64.b64encode(raw).decode("ascii"),
     })
 
-    # 与本地发卷同一口径：素材真的落盘后才开始计时（计时函数内部幂等）。
-    try:
-        _timer().start(qid)
-    except Exception:  # noqa: BLE001
-        pass
+    # ★ 5.2.0 修复：素材落盘后必须真正打开（文件或文件夹），
+    #   不能只返回 "opened: True"。打开成功才计时（与本地发卷同一口径）。
+    if task is not None:
+        task.stage = "正在打开素材"
+    ok, opened_path = _open_target(pub, r.get("root") or "")
+
+    if ok:
+        try:
+            _timer().start(qid)
+        except Exception:  # noqa: BLE001
+            pass
 
     return {
         "qid": qid,
-        "opened": True,
-        "message": "已用系统默认程序打开本题",
-        "target": r.get("target") or None,
-        "examDir": str(pub.get("exam_dir") or ""),
+        "opened": bool(ok),
+        "message": "已用系统默认程序打开本题"
+                   if ok else "素材已就位，但自动打开失败，请到练习盘（Z:）手动打开",
+        "target": opened_path or r.get("target") or None,
+        "examDir": str(r.get("root") or ""),
     }
 
 
@@ -133,6 +183,10 @@ def run_grade(qid: int, task=None, answer: str = "") -> dict:
             "bank_version": version,
         })
         snap["answer"] = answer
+        # ★ snapshot_impl 内部会重新生成 attempt_id（教师端按它登记判分任务），
+        #   后续轮询必须用这个 ID，而不是外层自己造的那个 —— 否则 grade_status
+        #   永远查不到（404）→ 操作题远程判分全部超时。
+        attempt_id = str(snap.get("attempt_id") or attempt_id)
 
     snap.update(_identity())
 
