@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>学情页 · 5.2.1 改造设计</title>
+<style>
+  :root{
+    --bg:#e9edf5;--card:#fff;--card-alt:#f7f9fd;--line:#e6eaf2;--line-strong:#d5dbe8;
+    --ink:#1b2233;--ink-sub:#5b6474;--ink-faint:#8a93a5;
+    --brand:#3b82f6;--brand-dark:#2563eb;--brand-soft:#e8f0fe;
+    --ok:#0f8f6b;--ok-soft:#e6f7f1;--warn:#d97706;--warn-soft:#fef4e3;
+    --danger:#dc2626;--danger-soft:#fdecec;
+    --nav:#1b2130;--nav-hover:#252c3e;--nav-active:#2a3350;--nav-ink:#c3cad6;
+    --viz-0:#eef2f8;--viz-1:#ef4444;--viz-2:#fca5a5;--viz-3:#f59e0b;
+    --viz-4:#fcd34d;--viz-5:#86efac;--viz-ok:#10b981;
+    --radius:12px;--shadow:0 1px 2px rgba(20,30,50,.04),0 4px 14px rgba(20,30,50,.05);
+  }
+  html[data-theme="dark"]{
+    --bg:#111620;--card:#1a2130;--card-alt:#202a3b;--line:#2c384c;--line-strong:#3a4961;
+    --ink:#e9eefb;--ink-sub:#a7b3c8;--ink-faint:#78859b;
+    --brand:#60a5fa;--brand-dark:#93c5fd;--brand-soft:#1d2f4d;
+    --ok:#34d399;--ok-soft:#173a32;--warn:#fbbf24;--warn-soft:#3d2f16;
+    --danger:#f87171;--danger-soft:#452126;
+    --viz-0:#263244;--viz-1:#b91c1c;--viz-2:#7f1d1d;--viz-3:#b45309;
+    --viz-4:#78350f;--viz-5:#166534;--viz-ok:#059669;
+    --shadow:0 1px 2px rgba(0,0,0,.2),0 4px 14px rgba(0,0,0,.25);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;padding:26px 30px 60px}
+  h1{font-size:22px;margin:0 0 5px;letter-spacing:-.01em}
+  h2{font-size:15px;margin:0 0 10px}
+  h3{font-size:12px;margin:0 0 8px;color:var(--ink-sub);font-weight:600}
+  .sub{color:var(--ink-sub);font-size:13px;line-height:1.75;margin-bottom:18px;max-width:1120px}
+  .sub b{color:var(--brand-dark)}
+  .topbar{display:flex;gap:8px;align-items:center;margin-bottom:20px}
+  .tbtn{border:1px solid var(--line-strong);background:var(--card);color:var(--ink-sub);
+    font-size:12px;padding:6px 12px;border-radius:8px;cursor:pointer}
+  .tbtn.on{border-color:var(--brand);color:var(--brand-dark);background:var(--brand-soft)}
+  .qa{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:22px}
+  .qa>div{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:13px 16px}
+  .qa .k{font-size:11px;color:var(--brand-dark);font-weight:700;letter-spacing:.05em;margin-bottom:5px}
+  .qa .v{font-size:12.5px;line-height:1.6}
+  .qa em{font-style:normal;color:var(--ink-sub)}
+  .qa .green{color:var(--ok)}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);margin-bottom:18px;overflow:hidden;box-shadow:var(--shadow)}
+  .panel-hd{display:flex;align-items:center;gap:10px;padding:11px 16px;border-bottom:1px solid var(--line);background:var(--card-alt)}
+  .panel-hd .tag{font-size:11px;font-weight:700;padding:3px 9px;border-radius:6px;background:var(--brand-soft);color:var(--brand-dark)}
+  .panel-hd .desc{font-size:11.5px;color:var(--ink-sub)}
+  .note{font-size:11.5px;color:var(--ink-sub);padding:10px 16px;line-height:1.7;border-top:1px dashed var(--line)}
+  .note code{background:var(--card-alt);padding:1px 5px;border-radius:4px;font-size:11px;color:var(--ink)}
+  /* 教师端外壳 */
+  .shell{display:flex;min-height:760px}
+  .nav{width:196px;background:var(--nav);color:var(--nav-ink);padding:13px 9px;flex:none}
+  .nav .brand{font-size:13px;font-weight:700;color:#fff;padding:2px 8px 13px;display:flex;align-items:center;gap:7px}
+  .nav .brand svg{width:16px;height:16px}
+  .nav .grp{font-size:10px;color:#7f8ba0;padding:10px 9px 4px;letter-spacing:.08em}
+  .nav a{display:flex;align-items:center;gap:8px;font-size:12px;padding:7px 9px;border-radius:7px;margin-bottom:2px;color:var(--nav-ink);text-decoration:none}
+  .nav a.on{background:var(--nav-active);color:#fff;box-shadow:inset 3px 0 0 var(--brand)}
+  .nav a svg{width:14px;height:14px;flex:none}
+  .beta{margin-left:auto;font-size:9px;font-weight:700;letter-spacing:.02em;padding:2px 4px;border-radius:4px;border:1px solid rgba(96,165,250,.35);background:rgba(59,130,246,.13);color:#9cc4ff;line-height:1}
+  .nav a.on .beta{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.25);color:#fff}
+  .main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .top{display:flex;align-items:center;gap:9px;height:52px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--card)}
+  .top .title{font-size:14px;font-weight:600}
+  .top .sub2{font-size:11px;color:var(--ink-faint)}
+  .top .spacer{flex:1}
+  .pill{border:1px solid var(--line);border-radius:999px;padding:4px 9px;font-size:10.5px;color:var(--ink-sub);display:flex;align-items:center;gap:5px;white-space:nowrap}
+  .pill.ok{border-color:rgba(15,143,107,.3);background:var(--ok-soft);color:var(--ok)}
+  .pill.warn{border-color:rgba(217,119,6,.3);background:var(--warn-soft);color:var(--warn)}
+  .content{padding:14px 16px 20px}
+  .diag{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,auto);gap:14px;align-items:center;
+    border:1px solid var(--line);border-radius:10px;background:var(--card-alt);padding:13px 16px;margin-bottom:12px}
+  .diag .headline{font-size:13px;line-height:1.7}
+  .diag .headline b{font-size:16px}
+  .diag .hint{font-size:11.5px;color:var(--ink-sub);margin-top:2px}
+  .stat{border-left:1px solid var(--line);padding-left:14px;text-align:center;min-width:74px}
+  .stat .n{font-size:20px;font-weight:700;line-height:1.05}
+  .stat .l{font-size:10.5px;color:var(--ink-faint);margin-top:3px}
+  .stat.danger .n{color:var(--danger)}
+  .stat.warn .n{color:var(--warn)}
+  .stat.ok .n{color:var(--ok)}
+  .stat.muted .n{color:var(--ink-sub)}
+  .grid2{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px;align-items:start}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .card-hd{display:flex;align-items:center;gap:8px;padding:10px 13px;border-bottom:1px solid var(--line);background:var(--card-alt)}
+  .card-hd b{font-size:12.5px}
+  .card-hd .desc{font-size:10.5px;color:var(--ink-faint)}
+  .card-bd{padding:10px 13px}
+  .mini{font-size:10.5px;color:var(--ink-faint)}
+  .domain{display:grid;grid-template-columns:154px 1fr 60px 70px 74px;gap:10px;align-items:center;
+    padding:8px 0;border-bottom:1px solid var(--line)}
+  .domain:last-child{border-bottom:0}
+  .domain .name{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px}
+  .domain .dot{width:7px;height:7px;border-radius:50%;flex:none}
+  .domain .meta{font-size:10.5px;color:var(--ink-faint)}
+  .bar{height:7px;border-radius:999px;background:var(--viz-0);overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:999px}
+  .domain .num{font-size:12px;font-weight:600;text-align:right}
+  .domain .num span{font-size:10px;font-weight:400;color:var(--ink-faint)}
+  .domain .status{font-size:10px;border:1px solid var(--line);color:var(--ink-sub);padding:3px 6px;border-radius:5px;text-align:center;white-space:nowrap}
+  .domain .status.warn{color:var(--warn);border-color:rgba(217,119,6,.3);background:var(--warn-soft)}
+  .domain .status.ok{color:var(--ok);border-color:rgba(15,143,107,.3);background:var(--ok-soft)}
+  .domain .status.insufficient{color:var(--ink-faint);border-color:var(--line-strong);background:var(--card-alt)}
+  .rail{padding:0}
+  .rail .block{padding:11px 13px;border-bottom:1px solid var(--line)}
+  .rail .block:last-child{border-bottom:0}
+  .rail .title{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;margin-bottom:8px}
+  .priority{display:flex;gap:9px;padding:8px 0;border-bottom:1px dashed var(--line);cursor:default}
+  .priority:last-child{border-bottom:0}
+  .priority .no{width:19px;height:19px;border-radius:50%;background:var(--danger-soft);color:var(--danger);font-size:10.5px;font-weight:700;display:grid;place-items:center;flex:none}
+  .priority .t{font-size:11.5px;font-weight:600;line-height:1.4}
+  .priority .s{font-size:10.5px;color:var(--ink-sub);margin-top:2px;line-height:1.4}
+  .priority .go{margin-left:auto;align-self:center;color:var(--brand-dark);font-size:10.5px;white-space:nowrap}
+  .bubble{height:190px;border:1px dashed var(--line-strong);border-radius:8px;background:
+    linear-gradient(to right,rgba(59,130,246,.04),transparent 50%,rgba(59,130,246,.04)),
+    linear-gradient(to bottom,rgba(59,130,246,.04),transparent 50%,rgba(59,130,246,.04));
+    position:relative;margin:4px 0 6px}
+  .bubble:before,.bubble:after{content:"";position:absolute;background:var(--line)}
+  .bubble:before{left:50%;top:0;bottom:0;width:1px}
+  .bubble:after{left:0;right:0;top:50%;height:1px}
+  .bubble .b{position:absolute;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:700;color:#fff;box-shadow:0 2px 6px rgba(20,30,50,.15)}
+  .bubble .ql,.bubble .qr,.bubble .bl,.bubble .br{position:absolute;font-size:9px;color:var(--ink-faint);line-height:1.35}
+  .bubble .ql{left:7px;top:6px}.bubble .qr{right:7px;top:6px}.bubble .bl{left:7px;bottom:6px}.bubble .br{right:7px;bottom:6px}
+  .toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:8px 13px;border-bottom:1px solid var(--line);background:var(--card-alt)}
+  .seg{display:flex;gap:3px;background:var(--card);border:1px solid var(--line);padding:2px;border-radius:7px}
+  .seg button{border:0;background:transparent;color:var(--ink-sub);font-size:10.5px;padding:4px 8px;border-radius:5px;cursor:pointer}
+  .seg button.on{background:var(--brand);color:#fff;font-weight:600}
+  .search{border:1px solid var(--line-strong);background:var(--card);color:var(--ink);border-radius:7px;padding:6px 9px;font-size:11px;width:150px}
+  .check{display:flex;align-items:center;gap:5px;font-size:10.5px;color:var(--ink-sub)}
+  .check input{accent-color:var(--brand)}
+  table{width:100%;border-collapse:collapse;font-size:11px}
+  th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{color:var(--ink-faint);font-size:10px;font-weight:600;letter-spacing:.02em;background:var(--card-alt)}
+  tr:last-child td{border-bottom:0}
+  tbody tr:hover{background:var(--card-alt)}
+  .hot{display:flex;align-items:center;gap:7px;min-width:0}
+  .hot .rank{width:18px;height:18px;border-radius:5px;background:var(--card-alt);color:var(--ink-faint);font-size:9.5px;font-weight:700;display:grid;place-items:center;flex:none}
+  .hot .name{font-weight:600;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:160px}
+  .domain-badge{font-size:9.5px;padding:2px 6px;border-radius:4px;border:1px solid var(--line);color:var(--ink-sub);white-space:nowrap}
+  .domain-badge.excel{background:var(--ok-soft);border-color:rgba(15,143,107,.25);color:var(--ok)}
+  .domain-badge.word{background:var(--brand-soft);border-color:rgba(59,130,246,.25);color:var(--brand-dark)}
+  .domain-badge.ppt{background:var(--warn-soft);border-color:rgba(217,119,6,.25);color:var(--warn)}
+  .domain-badge.win{background:var(--card-alt);color:var(--ink-sub)}
+  .domain-badge.net{background:#f3e8ff;border-color:#d8b4fe;color:#7e22ce}
+  .pct{display:flex;align-items:center;gap:6px;min-width:92px}
+  .pct .bar{width:48px;height:6px;flex:none}
+  .pct b{font-size:10.5px;width:26px;text-align:right}
+  .low{font-weight:600;color:var(--danger)}
+  .low.zero{color:var(--ok)}
+  .rowact{display:flex;gap:5px;justify-content:flex-end;white-space:nowrap}
+  .linkbtn{border:0;background:transparent;color:var(--brand-dark);font-size:10.5px;padding:2px 0;cursor:pointer}
+  .addbtn{border:1px solid var(--line-strong);background:var(--card);color:var(--ink-sub);font-size:10px;padding:3px 6px;border-radius:5px;cursor:pointer}
+  .addbtn.on{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-dark);font-weight:600}
+  .matrixbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 13px;border-bottom:1px solid var(--line);background:var(--card-alt)}
+  .chip{font-size:10.5px;padding:3px 7px;border-radius:999px;background:var(--brand-soft);border:1px solid rgba(59,130,246,.25);color:var(--brand-dark);display:flex;align-items:center;gap:5px}
+  .chip .x{font-size:9px;opacity:.65}
+  .matrix th.stu,.matrix td.stu{position:sticky;left:0;background:var(--card);z-index:2;min-width:98px}
+  .matrix th.stu{background:var(--card-alt);z-index:3}
+  .matrix td.cell{text-align:center}
+  .cellbox{display:inline-block;min-width:39px;padding:3px 5px;border-radius:4px;font-size:10.5px;font-weight:600}
+  .legend{display:flex;gap:9px;flex-wrap:wrap;align-items:center;font-size:10px;color:var(--ink-faint);padding:8px 13px;border-top:1px solid var(--line)}
+  .legend span{display:flex;align-items:center;gap:4px}
+  .legend i{width:9px;height:9px;border-radius:3px;display:inline-block}
+  .state-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;padding:13px 16px}
+  .state{border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--card-alt);min-height:84px}
+  .state b{display:block;font-size:11px;margin-bottom:4px}
+  .state span{font-size:10.5px;color:var(--ink-sub);line-height:1.55;display:block}
+  .flow{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:13px 16px}
+  .flow>div{border:1px solid var(--line);border-radius:8px;padding:9px;background:var(--card);font-size:10.5px;line-height:1.55;color:var(--ink-sub)}
+  .flow b{display:block;color:var(--brand-dark);font-size:11px;margin-bottom:4px}
+  .api{font-size:10.5px;line-height:1.8;color:var(--ink-sub);padding:12px 16px}
+  .api code{background:var(--card-alt);border:1px solid var(--line);padding:1px 4px;border-radius:3px;color:var(--ink)}
+  @media (max-width:1500px){
+    .grid2{grid-template-columns:1fr}
+    .rail{display:grid;grid-template-columns:1fr 1fr}
+    .rail .block:nth-child(3){grid-column:1/-1;border-top:1px solid var(--line)}
+  }
+  @media (max-width:1100px){
+    .rail{grid-template-columns:1fr}
+    .rail .block{border-right:0}
+    .qa{grid-template-columns:1fr}
+    .state-grid,.flow{grid-template-columns:1fr 1fr}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+  <h1>学情页 · 5.2.1 改造设计</h1>
+  <div class="sub">从「一张会无限变宽的热力图」改为 <b>6 个能力域总览 → 薄弱热点排行 → 老师勾选的少量对比矩阵</b>。老师第一眼看到班级整体与样本是否足够，第二眼直接看到最该讲的几个热点，再决定拉哪几个人、看哪几道题。</div>
+  <div class="topbar">
+    <button class="tbtn on" onclick="setTheme('light')">浅色</button>
+    <button class="tbtn" onclick="setTheme('dark')">深色</button>
+    <span style="font-size:11px;color:var(--ink-faint);margin-left:6px">?theme=dark 可直接出深色截图</span>
+  </div>
+
+  <div class="qa">
+    <div><div class="k">用户要知道什么</div><div class="v">这个班整体怎么样、哪些能力域有真实问题、哪些热点最该讲。<em>先看证据，再看人。</em></div></div>
+    <div><div class="k">接下来做什么</div><div class="v">选 1～3 个薄弱热点 → 看覆盖和低于 70% 人数 → 拉进对比矩阵看学生 → 看错题 / 下发练习。<em>不在一屏里找 151 列。</em></div></div>
+    <div><div class="k green">信息架构</div><div class="v">能力域总览（6 行）→ 热点排行（默认 12 条）→ 勾选对比矩阵（最多 8 列）。<em>热点数量不进入主图的列数。</em></div></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">主界面</span><span class="desc">教师端 · 学情页（按 1600 宽设计；1366 时右栏下移）</span></div>
+    <div class="shell">
+      <div class="nav">
+        <div class="brand">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2" width="12" height="12" rx="3"/><path d="M5 8h6M8 5v6"/></svg>
+          信考讲练教师端
+        </div>
+        <div class="grp">概览</div>
+        <a href="#"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="4.6" height="4.6" rx="1"/><rect x="8.9" y="2.5" width="4.6" height="4.6" rx="1"/><rect x="2.5" y="8.9" width="4.6" height="4.6" rx="1"/><rect x="8.9" y="8.9" width="4.6" height="4.6" rx="1"/></svg>概览</a>
+        <div class="grp">上课</div>
+        <a href="#"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="5.6" cy="5.2" r="2"/><path d="M2 13c0-2 1.6-3.2 3.6-3.2S9.2 11 9.2 13"/></svg>学生</a>
+        <a href="#"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.8" width="12" height="3.4" rx="1"/><rect x="2" y="8.2" width="5.4" height="5" rx="1"/><rect x="8.6" y="8.2" width="5.4" height="5" rx="1"/></svg>分组</a>
+        <a href="#"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.4" y="6.4" width="11.2" height="7.2" rx="1.4"/><path d="M2.4 9h11.2M8 6.4v7.2M8 6.4C6.6 6.4 4.4 6 4.4 4.4a1.6 1.6 0 0 1 3.2 0c0 .9.4 2 .4 2Z"/></svg>奖励<span class="beta">Beta</span></a>
+        <a href="#"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6.2 4.2l6.2 3.8-6.2 3.8z"/></svg>讲题</a>
+        <a href="#"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="2.2" width="10" height="11.6" rx="1.6"/><path d="M6 6.2l4 4M10 6.2l-4 4"/></svg>错题<span class="beta">Beta</span></a>
+        <div class="grp">数据</div>
+        <a href="#"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="2.2" width="10" height="11.6" rx="1.6"/><path d="M5.6 5.4h3.2M5.6 8h4.8M5.6 10.6h2.4"/></svg>名单</a>
+        <a href="#"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3.2 13V7.2M8 13V3.6M12.8 13V9.4"/></svg>排名</a>
+        <a class="on" href="#"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 11.4l3.6-4.2 3 2.7L13.6 4.8"/><path d="M10.4 4.8h3.2v3.2"/></svg>学情<span class="beta">Beta</span></a>
+        <a href="#"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.6"/><path d="M8 4.6V8l2.5 1.7"/></svg>进度<span class="beta">Beta</span></a>
+        <div class="grp" style="margin-top:18px">设置</div>
+        <a href="#"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.9v1.9M8 12.2v1.9M1.9 8h1.9M12.2 8h1.9M3.7 3.7l1.35 1.35M10.95 10.95l1.35 1.35M12.3 3.7l-1.35 1.35M5.05 10.95L3.7 12.3"/></svg>设置</a>
+      </div>
+      <div class="main">
+        <div class="top">
+          <span class="title">学情</span><span class="sub2">26 班 · 第 3 节</span>
+          <span class="spacer"></span>
+          <span class="pill ok">2 堂课 · 47 人</span>
+          <span class="pill">更新于 16:52</span>
+          <span class="pill warn">47 个姓名待核验</span>
+        </div>
+        <div class="content">
+          <div class="diag">
+            <div>
+              <div class="headline">这个班 <b>综合 93.8%</b>，<b style="color:var(--warn)">Word 是最该先讲的一块</b></div>
+              <div class="hint">47 人 · 2 堂课 · 6 个能力域 · 3 个热点优先处理；综合＝学生 overall 均值，不再用域均值再平均</div>
+            </div>
+            <div class="stat ok"><div class="n">41</div><div class="l">扎实</div></div>
+            <div class="stat warn"><div class="n">6</div><div class="l">临界关注</div></div>
+            <div class="stat muted"><div class="n">0</div><div class="l">红层待帮扶</div></div>
+            <div class="stat danger"><div class="n">3</div><div class="l">优先热点</div></div>
+          </div>
+
+          <div class="grid2">
+            <div>
+              <div class="card" style="margin-bottom:12px">
+                <div class="card-hd"><b>能力域健康</b><span class="desc">6 个域固定，不随热点数增长</span><span style="margin-left:auto" class="mini">固定域顺序 · 状态标出优先级</span></div>
+                <div class="card-bd">
+                  <div class="domain">
+                    <div class="name"><span class="dot" style="background:var(--danger)"></span>Word 文字处理</div>
+                    <div class="meta">71 个热点</div>
+                    <div class="bar"><i style="width:82%;background:var(--warn)"></i></div>
+                    <div class="num">82.4% <span>/ 44人</span></div>
+                    <div class="status warn">优先讲</div>
+                  </div>
+                  <div class="domain">
+                    <div class="name"><span class="dot" style="background:var(--ok)"></span>Excel 电子表格</div>
+                    <div class="meta">28 个热点</div>
+                    <div class="bar"><i style="width:98%;background:var(--ok)"></i></div>
+                    <div class="num">98.6% <span>/ 47人</span></div>
+                    <div class="status ok">稳</div>
+                  </div>
+                  <div class="domain">
+                    <div class="name"><span class="dot" style="background:var(--warn)"></span>PPT 演示文稿</div>
+                    <div class="meta">31 个热点</div>
+                    <div class="bar"><i style="width:84%;background:var(--warn)"></i></div>
+                    <div class="num">84.1% <span>/ 29人</span></div>
+                    <div class="status warn">关注</div>
+                  </div>
+                  <div class="domain">
+                    <div class="name"><span class="dot" style="background:var(--ink-faint)"></span>Windows 操作</div>
+                    <div class="meta">23 个热点</div>
+                    <div class="bar"><i style="width:17%;background:var(--ink-faint)"></i></div>
+                    <div class="num">17.0% <span>/ 1人</span></div>
+                    <div class="status insufficient">样本不足</div>
+                  </div>
+                  <div class="domain">
+                    <div class="name"><span class="dot" style="background:var(--ink-faint)"></span>因特网应用</div>
+                    <div class="meta">6 个热点</div>
+                    <div class="bar"><i style="width:0%;background:var(--ink-faint)"></i></div>
+                    <div class="num">— <span>/ 0人</span></div>
+                    <div class="status insufficient">未练</div>
+                  </div>
+                  <div class="domain">
+                    <div class="name"><span class="dot" style="background:var(--ok)"></span>选择判断</div>
+                    <div class="meta">1 个热点</div>
+                    <div class="bar"><i style="width:91%;background:var(--ok)"></i></div>
+                    <div class="num">91.2% <span>/ 47人</span></div>
+                    <div class="status ok">稳</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-hd"><b>薄弱热点排行</b><span class="desc">默认 12 条，这里预览 8 条；按优先级排序，不铺 151 列</span></div>
+                <div class="toolbar">
+                  <div class="seg"><button class="on">按优先级</button><button>按掌握度</button><button>按影响人数</button></div>
+                  <label class="check"><input type="checkbox" checked> 只看练过 ≥ 5 人</label>
+                  <label class="check"><input type="checkbox" checked> 只看 &lt; 80%</label>
+                  <input class="search" placeholder="搜索热点 / 考点">
+                  <span style="margin-left:auto" class="mini">已选 4 / 最多 8 个</span>
+                </div>
+                <table>
+                  <thead><tr><th style="width:24px"></th><th>热点</th><th>所属域</th><th>练过</th><th>掌握度</th><th>低于70%</th><th>主要错误</th><th style="text-align:right">操作</th></tr></thead>
+                  <tbody>
+                    <tr>
+                      <td><input type="checkbox" checked style="accent-color:var(--brand)"></td>
+                      <td><div class="hot"><span class="rank">1</span><span class="name">单元格计算公式</span></div></td>
+                      <td><span class="domain-badge excel">Excel</span></td>
+                      <td>47</td>
+                      <td><div class="pct"><div class="bar"><i style="width:42%;background:var(--danger)"></i></div><b>42%</b></div></td>
+                      <td><span class="low">26</span></td>
+                      <td class="mini">公式引用 / 绝对引用</td>
+                      <td><div class="rowact"><button class="linkbtn">看错题</button><button class="addbtn on">已加入</button></div></td>
+                    </tr>
+                    <tr>
+                      <td><input type="checkbox" checked style="accent-color:var(--brand)"></td>
+                      <td><div class="hot"><span class="rank">2</span><span class="name">插入文本框</span></div></td>
+                      <td><span class="domain-badge ppt">PPT</span></td>
+                      <td>29</td>
+                      <td><div class="pct"><div class="bar"><i style="width:55%;background:var(--warn)"></i></div><b>55%</b></div></td>
+                      <td><span class="low">12</span></td>
+                      <td class="mini">位置 / 大小 / 格式</td>
+                      <td><div class="rowact"><button class="linkbtn">看错题</button><button class="addbtn on">已加入</button></div></td>
+                    </tr>
+                    <tr>
+                      <td><input type="checkbox" checked style="accent-color:var(--brand)"></td>
+                      <td><div class="hot"><span class="rank">3</span><span class="name">合并单元格</span></div></td>
+                      <td><span class="domain-badge excel">Excel</span></td>
+                      <td>45</td>
+                      <td><div class="pct"><div class="bar"><i style="width:58%;background:var(--warn)"></i></div><b>58%</b></div></td>
+                      <td><span class="low">11</span></td>
+                      <td class="mini">合并方式 / 内容保留</td>
+                      <td><div class="rowact"><button class="linkbtn">看错题</button><button class="addbtn on">已加入</button></div></td>
+                    </tr>
+                    <tr>
+                      <td><input type="checkbox" checked style="accent-color:var(--brand)"></td>
+                      <td><div class="hot"><span class="rank">4</span><span class="name">文件下载</span></div></td>
+                      <td><span class="domain-badge net">因特网</span></td>
+                      <td>12</td>
+                      <td><div class="pct"><div class="bar"><i style="width:64%;background:var(--warn)"></i></div><b>64%</b></div></td>
+                      <td><span class="low">4</span></td>
+                      <td class="mini">保存位置 / 文件名</td>
+                      <td><div class="rowact"><button class="linkbtn">看错题</button><button class="addbtn on">已加入</button></div></td>
+                    </tr>
+                    <tr>
+                      <td><input type="checkbox" style="accent-color:var(--brand)"></td>
+                      <td><div class="hot"><span class="rank">5</span><span class="name">字体设置</span></div></td>
+                      <td><span class="domain-badge word">Word</span></td>
+                      <td>44</td>
+                      <td><div class="pct"><div class="bar"><i style="width:67%;background:var(--warn)"></i></div><b>67%</b></div></td>
+                      <td><span class="low">9</span></td>
+                      <td class="mini">中文字体 / 字号</td>
+                      <td><div class="rowact"><button class="linkbtn">看错题</button><button class="addbtn">加入对比</button></div></td>
+                    </tr>
+                    <tr>
+                      <td><input type="checkbox" style="accent-color:var(--brand)"></td>
+                      <td><div class="hot"><span class="rank">6</span><span class="name">工作表重命名</span></div></td>
+                      <td><span class="domain-badge excel">Excel</span></td>
+                      <td>47</td>
+                      <td><div class="pct"><div class="bar"><i style="width:71%;background:var(--warn)"></i></div><b>71%</b></div></td>
+                      <td><span class="low">7</span></td>
+                      <td class="mini">名称拼写 / 位置</td>
+                      <td><div class="rowact"><button class="linkbtn">看错题</button><button class="addbtn">加入对比</button></div></td>
+                    </tr>
+                    <tr>
+                      <td><input type="checkbox" style="accent-color:var(--brand)"></td>
+                      <td><div class="hot"><span class="rank">7</span><span class="name">插入页眉</span></div></td>
+                      <td><span class="domain-badge word">Word</span></td>
+                      <td>44</td>
+                      <td><div class="pct"><div class="bar"><i style="width:75%;background:var(--warn)"></i></div><b>75%</b></div></td>
+                      <td><span class="low">6</span></td>
+                      <td class="mini">页码 / 页眉内容</td>
+                      <td><div class="rowact"><button class="linkbtn">看错题</button><button class="addbtn">加入对比</button></div></td>
+                    </tr>
+                    <tr>
+                      <td><input type="checkbox" style="accent-color:var(--brand)"></td>
+                      <td><div class="hot"><span class="rank">8</span><span class="name">选定动画</span></div></td>
+                      <td><span class="domain-badge ppt">PPT</span></td>
+                      <td>29</td>
+                      <td><div class="pct"><div class="bar"><i style="width:78%;background:var(--warn)"></i></div><b>78%</b></div></td>
+                      <td><span class="low">5</span></td>
+                      <td class="mini">动画类型 / 对象</td>
+                      <td><div class="rowact"><button class="linkbtn">看错题</button><button class="addbtn">加入对比</button></div></td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div class="note">默认按 <b>低掌握度 × 覆盖人数 × 低于 70% 人数</b> 排序；练过人数 &lt; 5 的热点标「样本不足」，不参与「班级短板」结论。展开全部时进入独立列表，不再往矩阵里加列。</div>
+              </div>
+            </div>
+
+            <div class="rail card">
+              <div class="block">
+                <div class="title">先处理这 3 个 <span class="mini" style="font-weight:400">按影响人数</span></div>
+                <div class="priority"><span class="no">1</span><div><div class="t">单元格计算公式</div><div class="s">47 人练过 · 26 人低于 70%</div></div><span class="go">看错题 →</span></div>
+                <div class="priority"><span class="no">2</span><div><div class="t">插入文本框</div><div class="s">29 人练过 · 12 人低于 70%</div></div><span class="go">看错题 →</span></div>
+                <div class="priority"><span class="no">3</span><div><div class="t">合并单元格</div><div class="s">45 人练过 · 11 人低于 70%</div></div><span class="go">看错题 →</span></div>
+              </div>
+              <div class="block">
+                <div class="title">覆盖度 × 掌握度 <span class="mini" style="font-weight:400">先看证据够不够</span></div>
+                <div class="bubble">
+                  <span class="ql">低覆盖 / 高掌握<br>先观察</span>
+                  <span class="qr">高覆盖 / 高掌握<br>保持</span>
+                  <span class="bl">低覆盖 / 低掌握<br>样本不足</span>
+                  <span class="br">高覆盖 / 低掌握<br>优先讲</span>
+                  <span class="b" style="width:34px;height:34px;right:12%;top:18%;background:var(--ok)">Excel</span>
+                  <span class="b" style="width:30px;height:30px;right:32%;top:34%;background:var(--warn)">Word</span>
+                  <span class="b" style="width:28px;height:28px;right:51%;top:23%;background:var(--warn)">PPT</span>
+                  <span class="b" style="width:26px;height:26px;left:13%;bottom:17%;background:var(--ink-faint)">Win</span>
+                </div>
+                <div class="mini">横轴：练过人数；纵轴：掌握度；气泡大小：低于 70% 人数。</div>
+                <div class="mini" style="margin-top:3px">Windows 只有 1 人练过 → 落在「样本不足」；不直接判成班级短板。</div>
+              </div>
+              <div class="block">
+                <div class="title">口径说明</div>
+                <div class="mini" style="line-height:1.7">综合＝学生 overall 均值；域掌握度＝该域下所有计分点的加权均值；能力热点＝题目判分标签，不再只从错题反推。</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:12px">
+            <div class="card-hd"><b>对比矩阵</b><span class="desc">只显示老师勾选的热点，最多 8 列</span><span style="margin-left:auto" class="mini">已选 4 个热点 · 5 名学生预览</span></div>
+            <div class="matrixbar">
+              <span class="chip">单元格计算公式 <span class="x">×</span></span>
+              <span class="chip">插入文本框 <span class="x">×</span></span>
+              <span class="chip">合并单元格 <span class="x">×</span></span>
+              <span class="chip">文件下载 <span class="x">×</span></span>
+              <button class="addbtn">从排行继续添加</button>
+              <span style="margin-left:auto" class="mini">点单元格查看该生该热点的错题</span>
+            </div>
+            <table class="matrix">
+              <thead><tr><th class="stu">学生</th><th>单元格计算公式</th><th>插入文本框</th><th>合并单元格</th><th>文件下载</th><th>综合</th></tr></thead>
+              <tbody>
+                <tr><td class="stu"><b>01 号同学</b> <span class="mini">● 绿</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-1);color:#fff">32</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-4);color:#7a5800">68</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-4);color:#7a5800">64</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-0);color:var(--ink-faint)">—</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-ok);color:#fff">91</span></td></tr>
+                <tr><td class="stu"><b>02 号同学</b> <span class="mini">● 黄</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-2);color:#7a1010">44</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-3);color:#fff">58</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-5);color:#0f6e56">82</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-4);color:#7a5800">70</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-5);color:#0f6e56">84</span></td></tr>
+                <tr><td class="stu"><b>03 号同学</b> <span class="mini">● 绿</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-3);color:#fff">56</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-5);color:#0f6e56">88</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-4);color:#7a5800">72</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-0);color:var(--ink-faint)">—</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-ok);color:#fff">93</span></td></tr>
+                <tr><td class="stu"><b>04 号同学</b> <span class="mini">● 绿</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-5);color:#0f6e56">84</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-3);color:#fff">48</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-5);color:#0f6e56">90</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-3);color:#fff">52</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-ok);color:#fff">96</span></td></tr>
+                <tr><td class="stu"><b>05 号同学</b> <span class="mini">● 黄</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-2);color:#7a1010">38</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-4);color:#7a5800">62</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-3);color:#fff">54</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-5);color:#0f6e56">86</span></td><td class="cell"><span class="cellbox" style="background:var(--viz-5);color:#0f6e56">81</span></td></tr>
+              </tbody>
+            </table>
+            <div class="legend"><span><i style="background:var(--viz-1)"></i>薄弱 &lt;50</span><span><i style="background:var(--viz-3)"></i>临界 50–79</span><span><i style="background:var(--viz-ok)"></i>达标 ≥80</span><span><i style="background:var(--viz-0)"></i>无数据</span><span style="margin-left:auto">排行榜里勾选热点 → 这里只显示选中的列</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">四态</span><span class="desc">空 / 加载 / 错误 / 样本不足</span></div>
+    <div class="state-grid">
+      <div class="state"><b>空</b><span>没有任何作答：显示「还没有可诊断的数据」+「去学生页看谁在线」；不再显示误导性的「综合 0%」。</span></div>
+      <div class="state"><b>加载</b><span>6 行域骨架 + 排行骨架；不把旧班级数据留在新班级标题下。</span></div>
+      <div class="state"><b>错误</b><span>说明是概览、排行还是身份接口失败；保留已加载部分，给「重试」；不落入「没有成绩」空态。</span></div>
+      <div class="state"><b>样本不足</b><span>某域/热点练过人数 &lt; 5：显示「样本不足」，不参与班级短板；不把 1 人 17% 当成全班问题。</span></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">交互与动效</span><span class="desc">只动画 transform / opacity；reduced-motion 全关</span></div>
+    <div class="flow">
+      <div><b>120ms · Hover</b>排行行、域行只做底色与边框反馈，不移动布局。</div>
+      <div><b>180ms · 勾选</b>「加入对比」后按钮变蓝、矩阵列计数更新；最多 8 列，超出时提示先在矩阵里移除。</div>
+      <div><b>240ms · 切视图</b>域行展开/收起用高度过渡会抖动，改为直接切换 + 淡入；不阻塞操作。</div>
+      <div><b>320ms · 看错题</b>从热点行跳错题页时保留热点筛选，返回时回到原排行位置。</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">实现备注</span><span class="desc">接口与数据口径</span></div>
+    <div class="api">
+      <code>GET /api/teacher/diagnosis/overview</code> → 增加 <code>summary.class_overall</code>、<code>summary.coverage</code>；<code>domains[]</code> 增加 <code>hotspot_count / coverage / mastery / below70</code>。<br>
+      <code>GET /api/teacher/diagnosis/hotspots?limit=12&amp;min_coverage=5</code> → <code>items[{label, domain, coverage, mastery, below70, top_error, qids}]</code>，按优先级排序。<br>
+      <code>GET /api/teacher/diagnosis/matrix?labels=...</code> → 只返回选中热点 × 学生的矩阵，最多 8 列。<br>
+      ★ 关键前提：每道题的计分标签要作为**题目元数据**保存，不能只从 <code>failed_items</code> 反推；否则全对题不产生热点，完整能力地图永远不成立。
+    </div>
+  </div>
+
+<script>
+function setTheme(t){document.documentElement.dataset.theme=t;localStorage.setItem('xk-learn-design-theme',t)}
+const q=new URLSearchParams(location.search);if(q.get('theme'))setTheme(q.get('theme'));
+else{const s=localStorage.getItem('xk-learn-design-theme');if(s)setTheme(s)}
+</script>
+</body>
+</html>
