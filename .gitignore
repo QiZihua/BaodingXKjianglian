@@ -86,3 +86,7 @@ desktop/src-tauri/binaries/*.exe
 
 # 本地临时验证脚本（不入库）
 .tmp-test/
+
+# 原型/验证截图与本地调试页不入库
+ desktop/prototype/_*.png
+desktop/public/_seed.html
