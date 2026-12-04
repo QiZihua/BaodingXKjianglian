@@ -75,6 +75,14 @@ def _flag(name: str, value: str = "") -> str:
     return d.get_flag(name)
 
 
+def _clear_flag(name: str) -> None:
+    """把 flag 置空 —— 注意 _flag(name, "") 是「读」，清不掉。"""
+    try:
+        _db().set_flag(name, "")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def token() -> str:
     if not STATE.token:
         STATE.token = (os.environ.get("XK_CONTENT_TOKEN") or "").strip() \
@@ -95,6 +103,7 @@ def status() -> dict:
             "ok": True,
             "version": STATE.version,
             "previous_version": STATE.previous,
+            "pending_version": _pending_version(),
             "port": STATE.port,
             "token": token(),
             "question_count": len(STATE.index),
@@ -280,6 +289,174 @@ def import_xkpack(path: str) -> dict:
     except Exception:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+
+
+def _pending_version() -> str:
+    """待生效版本（下课后才切换）。版本目录已不存在时自动作废。"""
+    v = _flag("content_pending_version")
+    if not v:
+        return ""
+    try:
+        if v not in versions():
+            _clear_flag("content_pending_version")
+            return ""
+    except Exception:  # noqa: BLE001
+        return ""
+    return v
+
+
+# --------------------------------------------------------------------------- 增量补丁
+def patches_dir() -> Path:
+    d = STATE.root / "patches"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _session_on() -> bool:
+    """当前是否有课在上 —— 决定补丁是「立即生效」还是「等下课」。"""
+    try:
+        return bool(_db().session())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _write_source(version: str, kind: str, name: str = "") -> None:
+    try:
+        contentpack.write_json(STATE.root / version / "source.json", {
+            "kind": kind, "name": name,
+            "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        })
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def preview_patch(path: str) -> dict:
+    """只试算不改动：返回逐题明细，供老师确认。"""
+    from . import content_patch as cpatch
+    if not STATE.version:
+        raise RuntimeError("当前还没有可用的内容版本，无法计算补丁差异")
+    return cpatch.preview(path, STATE.root / STATE.version)
+
+
+def import_patch(path: str, now: bool = False) -> dict:
+    """导入增量补丁：校验 → 落成新版本目录 → （下课后）生效。
+
+    · now=True 或当前没有课在上 → 立即切换；
+    · 否则记为待生效，等「下课」时由 apply_pending() 切换。
+    """
+    from . import content_patch as cpatch
+    src = Path(str(path or ""))
+    patch = cpatch.read(src)
+    desc = patch["descriptor"]
+    base_version = str(desc.get("base_version") or "")
+    target = str(desc.get("target_version") or "")
+
+    if not STATE.version:
+        raise RuntimeError("当前还没有可用的内容版本，无法应用补丁")
+    if base_version != STATE.version:
+        raise ValueError(
+            "补丁基线不匹配：当前是 %s，补丁要求 %s。请先导入对应的前置补丁。"
+            % (STATE.version, base_version))
+    if target in versions():
+        raise ValueError("目标版本 %s 已存在（这个补丁可能已经装过）" % target)
+
+    STATE.root.mkdir(parents=True, exist_ok=True)
+    staging = STATE.root / (".staging-" + uuid.uuid4().hex)
+    try:
+        cpatch.apply_to(STATE.root / base_version, patch, staging)
+        manifest = contentpack.load_json(staging / "manifest.json")
+        if str(manifest.get("bank_version") or "") != target:
+            raise ValueError("补丁 manifest 的 bank_version 与 patch.json 的 target_version 不一致")
+        check = contentpack.validate_manifest(manifest, staging, strict=True)
+        if not check["ok"]:
+            raise RuntimeError("补丁校验失败：" + "；".join(check["problems"][:5]))
+        target_dir = STATE.root / target
+        if target_dir.exists():
+            target_dir.rename(STATE.root / (".bak-" + target + "-" + time.strftime("%Y%m%d%H%M%S")))
+        staging.rename(target_dir)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+    # 补丁包本身留档：老师换机 / 重装后还能再用
+    try:
+        saved = patches_dir() / src.name
+        if saved.resolve() != src.resolve():
+            shutil.copy2(src, saved)
+    except Exception:  # noqa: BLE001
+        pass
+    _write_source(target, "patch", src.name)
+
+    if now or not _session_on():
+        st = activate(target)
+        st["applied_now"] = True
+        return st
+    _flag("content_pending_version", target)
+    st = status()
+    st["applied_now"] = False
+    return st
+
+
+def apply_pending() -> dict:
+    """把待生效版本切上来（下课 / 紧急切换都走这里）。"""
+    v = _flag("content_pending_version")
+    if not v:
+        return {"applied": False, "version": "", "reason": "没有待生效的补丁"}
+    if v not in versions():
+        _clear_flag("content_pending_version")
+        return {"applied": False, "version": v, "reason": "待生效版本已不存在"}
+    st = activate(v)
+    _clear_flag("content_pending_version")
+    return {"applied": True, "version": v, "status": st}
+
+
+def clear_pending() -> dict:
+    v = _flag("content_pending_version")
+    _clear_flag("content_pending_version")
+    return {"cleared": bool(v), "version": v, "status": status()}
+
+
+def history() -> dict:
+    """版本清单（含来源、题量、时间、当前/待生效标记），给设置页展示与切回。"""
+    pending = _pending_version()
+    items = []
+    for v in versions():
+        root = STATE.root / v
+        try:
+            m = contentpack.load_json(root / "manifest.json")
+        except Exception:  # noqa: BLE001
+            continue
+        counts = m.get("counts") or {}
+        total = sum(int(x or 0) for x in counts.values()) if isinstance(counts, dict) else 0
+        source = {"kind": "built", "name": ""}
+        try:
+            sp = root / "source.json"
+            if sp.is_file():
+                source = contentpack.load_json(sp)
+        except Exception:  # noqa: BLE001
+            pass
+        created = str(m.get("created_at") or "")
+        if not created:
+            try:
+                created = time.strftime("%Y-%m-%dT%H:%M:%S",
+                                        time.localtime((root / "manifest.json").stat().st_mtime))
+            except OSError:
+                created = ""
+        items.append({
+            "version": v,
+            "questions": total,
+            "counts": counts,
+            "rule_patch_version": m.get("rule_patch_version") or "",
+            "grader_engine_version": m.get("grader_engine_version") or "",
+            "created_at": created,
+            "source": source.get("kind") or "built",
+            "source_name": source.get("name") or "",
+            "current": v == STATE.version,
+            "pending": v == pending,
+        })
+    items.sort(key=lambda x: x["created_at"], reverse=True)
+    return {"ok": True, "items": items, "pending": pending,
+            "versions": versions(), "keep": 3}
 
 
 def _make_app() -> FastAPI:

@@ -1190,6 +1190,17 @@ def session_action(body: dict) -> dict:
         below, unsigned, goal = [], [], 0
 
     info, arr = d.session_end()
+
+    # ★ 5.2.1：下课是内容补丁的切换点 —— 待生效的新题库/评分规则在这里正式生效。
+    #   放在 session_end() 之后：本节所有判分都已经用旧版本算完，不会串版本。
+    switched = ""
+    try:
+        from .. import content_service as _cs
+        r = _cs.apply_pending()
+        if r.get("applied"):
+            switched = str(r.get("version") or "")
+    except Exception:  # noqa: BLE001
+        switched = ""
     ts = int(time.time())
     started = int(info.get("started_at") or ts)
     session_klass = str(info.get("klass") or "").strip() or "未选班级"
@@ -1307,9 +1318,12 @@ def session_action(body: dict) -> dict:
     if not snap["items"]:
         msg += "（本堂无错题，未生成错题清单）"
     msg += "。下发、小组竞赛、分组、积分已重置，可开始下一堂课。"
+    if switched:
+        msg += "题库已切换到待生效版本（%s）。" % switched
     return {"ok": True, "data": {"on": False, "count": len(arr),
                                  "files": files, "archive": archived,
                                  "folder": str(folder), "stamp": stamp,
+                                 "content_switched": switched,
                                  "message": msg}}
 
 

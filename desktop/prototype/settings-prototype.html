@@ -1,0 +1,1392 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>信考讲练 5.2.0 · 教师端设置页改造原型</title>
+<style>
+  /* ============================================================
+     设计令牌：严格对齐 desktop/src/styles/tokens.css
+     ============================================================ */
+  :root {
+    --bg: #e9edf5;
+    --card: #ffffff;
+    --card-alt: #f7f9fd;
+    --line: #e6eaf2;
+    --line-strong: #d5dbe8;
+
+    --ink: #1b2233;
+    --ink-sub: #5b6474;
+    --ink-faint: #8a93a5;
+
+    --brand: #3b82f6;
+    --brand-dark: #2563eb;
+    --brand-soft: #e8f0fe;
+
+    --ok: #0f8f6b;
+    --ok-soft: #e6f7f1;
+    --warn: #d97706;
+    --warn-soft: #fef4e3;
+    --danger: #dc2626;
+    --danger-soft: #fdecec;
+
+    --nav: #1b2130;
+    --nav-hover: #252c3e;
+    --nav-active: #2a3350;
+    --nav-ink: #c3cad6;
+
+    --radius-card: 12px;
+    --radius-ctrl: 8px;
+
+    --motion-fast: 120ms;
+    --motion-view: 180ms;
+    --motion-overlay: 240ms;
+    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+
+    --shadow-card: 0 1px 2px rgba(24, 34, 54, 0.05), 0 1px 3px rgba(24, 34, 54, 0.04);
+    --shadow-raise: 0 4px 14px rgba(24, 34, 54, 0.08), 0 1px 3px rgba(24, 34, 54, 0.05);
+    --shadow-float: 0 18px 48px rgba(16, 24, 40, 0.24), 0 4px 12px rgba(16, 24, 40, 0.12);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC",
+      "Hiragino Sans GB", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    font-size: 13px;
+    line-height: 1.6;
+    padding: 24px 20px 56px;
+  }
+  .tnum { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 11.5px; }
+
+  /* ---------------- 画板外壳 ---------------- */
+  .stage { max-width: 1120px; margin: 0 auto; }
+  .stage-head { margin-bottom: 18px; }
+  .stage-head h1 {
+    margin: 0 0 6px;
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .stage-head p { margin: 0; color: var(--ink-sub); font-size: 12.5px; }
+
+  .demo-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    padding: 8px 10px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: var(--shadow-card);
+  }
+  .demo-bar .lbl {
+    font-size: 11.5px;
+    color: var(--ink-faint);
+    margin-right: 2px;
+  }
+  .demo-btn {
+    appearance: none;
+    border: 1px solid var(--line-strong);
+    background: #fff;
+    color: var(--ink-sub);
+    border-radius: 7px;
+    padding: 3px 9px;
+    font-size: 11.5px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all var(--motion-fast) var(--ease-standard);
+  }
+  .demo-btn:hover { border-color: var(--brand); color: var(--brand-dark); }
+  .demo-btn.is-on {
+    border-color: var(--brand);
+    background: var(--brand-soft);
+    color: var(--brand-dark);
+    font-weight: 600;
+  }
+
+  /* ---------------- 应用窗口 ---------------- */
+  .app {
+    display: flex;
+    height: 720px;
+    background: var(--card);
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: var(--shadow-raise);
+  }
+
+  /* 左侧主壳导航（与现有 TeacherMain 一致，仅保留设置页需要的层级） */
+  .nav {
+    width: 168px;
+    flex: 0 0 168px;
+    background: var(--nav);
+    color: var(--nav-ink);
+    padding: 12px 10px;
+    display: flex;
+    flex-direction: column;
+  }
+  .nav .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px 12px;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .nav .brand i {
+    width: 22px; height: 22px;
+    border-radius: 6px;
+    background: linear-gradient(135deg, #3b82f6, #22c55e);
+    display: inline-block;
+  }
+  .nav-group { margin-top: 10px; }
+  .nav-group-title {
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+    color: rgba(195, 202, 214, 0.55);
+    padding: 0 10px 4px;
+  }
+  .nav-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    color: var(--nav-ink);
+    cursor: default;
+  }
+  .nav-item.is-active {
+    background: var(--nav-active);
+    color: #fff;
+    font-weight: 500;
+  }
+  .nav-item.is-active::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 7px; bottom: 7px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--brand);
+  }
+  .nav-item svg {
+    width: 14px; height: 14px;
+    flex: 0 0 14px;
+    opacity: 0.62;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.35;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .nav-item.is-active svg { opacity: 1; }
+  .nav-foot {
+    margin-top: auto;
+    padding: 8px 10px 2px;
+    border-top: 1px solid rgba(255,255,255,0.08);
+    font-size: 11px;
+    color: rgba(195,202,214,0.6);
+    line-height: 1.7;
+  }
+
+  /* 右侧工作区 */
+  .work { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+  .work-top {
+    height: 46px;
+    flex: 0 0 46px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 16px;
+    background: var(--card);
+    border-bottom: 1px solid var(--line);
+  }
+  .work-top .title { font-size: 13px; font-weight: 600; }
+  .work-top .spacer { flex: 1; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    border: 1px solid var(--line);
+    background: var(--card-alt);
+    color: var(--ink-sub);
+  }
+  .pill i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+
+  /* 设置页 5 组 */
+  .tabs {
+    display: flex;
+    gap: 4px;
+    padding: 10px 16px 0;
+    background: var(--card);
+    border-bottom: 1px solid var(--line);
+    flex: 0 0 auto;
+  }
+  .tab {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    font-size: 12.5px;
+    color: var(--ink-sub);
+    padding: 7px 10px 9px;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: color var(--motion-fast) var(--ease-standard);
+  }
+  .tab:hover { color: var(--ink); }
+  .tab.is-on { color: var(--brand-dark); font-weight: 600; border-bottom-color: var(--brand); }
+
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 20px; }
+
+  /* ---------------- 通用卡片 ---------------- */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    padding: 13px 14px;
+  }
+  .card + .card { margin-top: 10px; }
+  .card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 9px;
+  }
+  .card-head h3 {
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 650;
+    letter-spacing: 0.01em;
+  }
+  .card-head .hint { font-size: 11.5px; color: var(--ink-faint); }
+  .card-head .spacer { flex: 1; }
+
+  .muted { color: var(--ink-sub); font-size: 12px; }
+  .faint { color: var(--ink-faint); font-size: 11.5px; }
+
+  /* 健康条 */
+  .health {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(15, 143, 107, 0.28);
+    background: var(--ok-soft);
+    color: #0b6b50;
+    font-size: 12.5px;
+    margin-bottom: 10px;
+  }
+  .health.warn { border-color: rgba(217,119,6,0.3); background: var(--warn-soft); color: #8a4b04; }
+  .health.danger { border-color: rgba(220,38,38,0.28); background: var(--danger-soft); color: #a01b1b; }
+  .health.info { border-color: rgba(59,130,246,0.3); background: var(--brand-soft); color: var(--brand-dark); }
+  .health .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: currentColor; flex: 0 0 8px;
+  }
+  .health .spacer { flex: 1; }
+  .health b { font-weight: 650; }
+
+  /* 指标网格 */
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .metric {
+    background: var(--card-alt);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 8px 10px;
+  }
+  .metric .k { font-size: 11px; color: var(--ink-faint); }
+  .metric .v {
+    font-size: 13px;
+    font-weight: 600;
+    margin-top: 2px;
+    word-break: break-all;
+  }
+  .metric .v.sm { font-size: 12px; font-weight: 550; }
+
+  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 4px 10px; font-size: 12px; }
+  .kv .k { color: var(--ink-faint); }
+
+  details.more { margin-top: 9px; }
+  details.more > summary {
+    cursor: pointer;
+    font-size: 11.5px;
+    color: var(--brand-dark);
+    list-style: none;
+    user-select: none;
+  }
+  details.more > summary::-webkit-details-marker { display: none; }
+  details.more > summary::before { content: "▸ "; }
+  details.more[open] > summary::before { content: "▾ "; }
+  details.more .body {
+    margin-top: 7px;
+    padding: 9px 10px;
+    background: var(--card-alt);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+
+  /* 更新入口 */
+  .entry {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--card-alt);
+  }
+  .entry + .entry { margin-top: 8px; }
+  .entry .ico {
+    width: 26px; height: 26px; flex: 0 0 26px;
+    border-radius: 7px;
+    display: grid; place-items: center;
+    background: var(--brand-soft);
+    color: var(--brand-dark);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .entry .body { flex: 1; min-width: 0; }
+  .entry .t { font-size: 12.5px; font-weight: 600; }
+  .entry .d { font-size: 11.5px; color: var(--ink-sub); margin-top: 1px; }
+
+  .btn {
+    appearance: none;
+    font-family: inherit;
+    font-size: 12px;
+    border-radius: var(--radius-ctrl);
+    padding: 5px 11px;
+    border: 1px solid var(--line-strong);
+    background: #fff;
+    color: var(--ink);
+    cursor: pointer;
+    transition: all var(--motion-fast) var(--ease-standard);
+    white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--brand); color: var(--brand-dark); }
+  .btn:active { transform: scale(0.985); }
+  .btn.primary {
+    background: var(--brand);
+    border-color: var(--brand);
+    color: #fff;
+    box-shadow: 0 1px 2px rgba(59,130,246,0.35);
+  }
+  .btn.primary:hover { background: var(--brand-dark); border-color: var(--brand-dark); color: #fff; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--brand-dark); }
+  .btn.ghost:hover { background: var(--brand-soft); }
+  .btn.sm { padding: 3px 8px; font-size: 11.5px; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+  /* 表格 */
+  table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.tbl th {
+    text-align: left;
+    font-weight: 500;
+    color: var(--ink-faint);
+    font-size: 11px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  table.tbl td {
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: middle;
+  }
+  table.tbl tr:last-child td { border-bottom: 0; }
+  table.tbl tr.is-pending td { background: #f4f8ff; }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 19px;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    border: 1px solid var(--line);
+    background: var(--card-alt);
+    color: var(--ink-sub);
+    white-space: nowrap;
+  }
+  .badge.ok { border-color: rgba(15,143,107,0.28); background: var(--ok-soft); color: #0b6b50; }
+  .badge.warn { border-color: rgba(217,119,6,0.3); background: var(--warn-soft); color: #8a4b04; }
+  .badge.danger { border-color: rgba(220,38,38,0.26); background: var(--danger-soft); color: #a01b1b; }
+  .badge.brand { border-color: rgba(59,130,246,0.3); background: var(--brand-soft); color: var(--brand-dark); }
+
+  /* 题型开关 */
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    color: var(--ink-sub);
+    cursor: pointer;
+    user-select: none;
+  }
+  .chip.is-on {
+    border-color: var(--brand);
+    background: var(--brand-soft);
+    color: var(--brand-dark);
+    font-weight: 600;
+  }
+  .chip .box {
+    width: 12px; height: 12px;
+    border-radius: 3px;
+    border: 1.5px solid currentColor;
+    display: grid; place-items: center;
+    font-size: 9px;
+    line-height: 1;
+  }
+  .chip.is-on .box { background: var(--brand); border-color: var(--brand); color: #fff; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid2 > .card { margin-top: 0; }
+
+  /* 占位页 */
+  .placeholder {
+    display: grid;
+    place-items: center;
+    gap: 6px;
+    padding: 46px 16px;
+    color: var(--ink-faint);
+    font-size: 12.5px;
+    text-align: center;
+  }
+  .placeholder .big { font-size: 14px; color: var(--ink-sub); font-weight: 600; }
+
+  /* ---------------- 更新预览弹窗 ---------------- */
+  .mask {
+    position: fixed;
+    inset: 0;
+    background: rgba(16, 22, 34, 0.42);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    z-index: 50;
+  }
+  .mask.is-open { display: flex; }
+  .modal {
+    width: 840px;
+    max-width: 100%;
+    max-height: 92vh;
+    background: var(--card);
+    border-radius: 14px;
+    box-shadow: var(--shadow-float);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: pop-in var(--motion-overlay) var(--ease-enter);
+  }
+  @keyframes pop-in {
+    from { opacity: 0; transform: translateY(10px) scale(0.99); }
+    to { opacity: 1; transform: none; }
+  }
+  .modal-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .modal-head h2 { margin: 0; font-size: 14px; font-weight: 650; }
+  .modal-head .x {
+    margin-left: auto;
+    border: 0; background: transparent; cursor: pointer;
+    font-size: 16px; color: var(--ink-faint); line-height: 1;
+    padding: 4px 6px; border-radius: 6px;
+  }
+  .modal-head .x:hover { background: var(--card-alt); color: var(--ink); }
+
+  .steps {
+    display: flex;
+    gap: 18px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--card-alt);
+  }
+  .step { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ink-faint); }
+  .step .n {
+    width: 18px; height: 18px; border-radius: 50%;
+    display: grid; place-items: center;
+    border: 1px solid var(--line-strong);
+    background: #fff;
+    font-size: 10.5px;
+  }
+  .step.is-on { color: var(--brand-dark); font-weight: 600; }
+  .step.is-on .n { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .step.is-done { color: var(--ok); }
+  .step.is-done .n { background: var(--ok-soft); border-color: rgba(15,143,107,0.3); color: var(--ok); }
+
+  .modal-body { padding: 14px 16px; overflow-y: auto; min-height: 0; }
+  .modal-foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 16px;
+    border-top: 1px solid var(--line);
+    background: var(--card);
+  }
+  .modal-foot .spacer { flex: 1; }
+
+  /* 汇总 chips */
+  .sum { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .sum .s {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border-radius: 8px;
+    padding: 5px 9px;
+    font-size: 11.5px;
+    border: 1px solid var(--line);
+    background: var(--card-alt);
+  }
+  .sum .s b { font-weight: 700; }
+  .sum .s.add { border-color: rgba(15,143,107,0.28); background: var(--ok-soft); color: #0b6b50; }
+  .sum .s.del { border-color: rgba(220,38,38,0.26); background: var(--danger-soft); color: #a01b1b; }
+  .sum .s.mod { border-color: rgba(59,130,246,0.28); background: var(--brand-soft); color: var(--brand-dark); }
+  .sum .s.score { border-color: rgba(217,119,6,0.3); background: var(--warn-soft); color: #8a4b04; }
+
+  /* 明细行 */
+  .qrow {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: #fff;
+    margin-bottom: 7px;
+    overflow: hidden;
+  }
+  .qrow > summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    font-size: 12px;
+    user-select: none;
+  }
+  .qrow > summary::-webkit-details-marker { display: none; }
+  .qrow > summary:hover { background: var(--card-alt); }
+  .qrow .qno { font-weight: 650; letter-spacing: 0.01em; }
+  .qrow .qtitle { color: var(--ink-sub); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qrow .spacer { flex: 1; }
+  .qrow .body {
+    padding: 8px 10px 10px 10px;
+    border-top: 1px dashed var(--line);
+    background: var(--card-alt);
+  }
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 5px;
+    font-size: 10.5px;
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--ink-sub);
+    white-space: nowrap;
+  }
+  .tag.word { border-color: rgba(37,99,235,0.25); background: #eef4ff; color: #1d4ed8; }
+  .tag.excel { border-color: rgba(15,143,107,0.25); background: #e8f7f1; color: #0b6b50; }
+  .tag.ppt { border-color: rgba(217,119,6,0.28); background: #fdf3e4; color: #8a4b04; }
+  .tag.win { border-color: rgba(124,58,237,0.25); background: #f3eeff; color: #6d28d9; }
+  .tag.net { border-color: rgba(14,116,144,0.25); background: #e6f6fa; color: #0e7490; }
+  .tag.choice { border-color: rgba(100,116,139,0.28); background: #f1f5f9; color: #475569; }
+
+  .diff { display: grid; gap: 6px; }
+  .diff .line {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    gap: 8px;
+    font-size: 11.5px;
+  }
+  .diff .line .k { color: var(--ink-faint); }
+  .old { color: #a01b1b; text-decoration: line-through; text-decoration-color: rgba(220,38,38,0.5); }
+  .new { color: #0b6b50; font-weight: 550; }
+
+  .scorelist { margin-top: 7px; border-top: 1px dashed var(--line-strong); padding-top: 7px; }
+  .scorelist .t { font-size: 11px; color: var(--ink-faint); margin-bottom: 4px; }
+  .scorelist ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+  .scorelist li { display: flex; align-items: center; gap: 6px; font-size: 11.5px; }
+  .scorelist .op {
+    width: 14px; height: 14px; flex: 0 0 14px;
+    border-radius: 4px; display: grid; place-items: center;
+    font-size: 10px; font-weight: 700;
+  }
+  .op.plus { background: var(--ok-soft); color: var(--ok); }
+  .op.minus { background: var(--danger-soft); color: var(--danger); }
+  .op.edit { background: var(--warn-soft); color: var(--warn); }
+  .scorelist .pt { color: var(--ink-faint); margin-left: auto; white-space: nowrap; }
+
+  .filters { display: flex; gap: 5px; margin-bottom: 9px; flex-wrap: wrap; }
+  .filters .f {
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 11.5px;
+    color: var(--ink-sub);
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .filters .f.is-on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; }
+
+  .note {
+    display: flex;
+    gap: 8px;
+    padding: 9px 11px;
+    border-radius: 9px;
+    border: 1px solid rgba(59,130,246,0.25);
+    background: var(--brand-soft);
+    color: #1e40af;
+    font-size: 11.5px;
+    line-height: 1.7;
+  }
+  .note.warn { border-color: rgba(217,119,6,0.3); background: var(--warn-soft); color: #8a4b04; }
+  .note.danger { border-color: rgba(220,38,38,0.26); background: var(--danger-soft); color: #a01b1b; }
+  .note b { font-weight: 650; }
+
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 26px;
+    transform: translateX(-50%) translateY(8px);
+    background: #1b2130;
+    color: #fff;
+    font-size: 12px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    box-shadow: var(--shadow-float);
+    opacity: 0;
+    pointer-events: none;
+    transition: all var(--motion-view) var(--ease-standard);
+    z-index: 80;
+  }
+  .toast.is-on { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <header class="stage-head">
+    <h1>教师端 · 设置页改造（5 组重排 · 题库与判分）</h1>
+    <p>增量补丁热更新 · 逐题明细（含题目与评分点的增 / 删 / 改）· 下课后生效 · 补丁留在本机</p>
+    <div class="demo-bar">
+      <span class="lbl">状态演示</span>
+      <button class="demo-btn is-on" data-state="ready">就绪</button>
+      <button class="demo-btn" data-state="pending">待生效</button>
+      <button class="demo-btn" data-state="building">构建中</button>
+      <button class="demo-btn" data-state="failed">构建失败</button>
+      <span style="width:1px;height:16px;background:var(--line)"></span>
+      <button class="demo-btn" id="openPreview">打开「更新预览」弹窗</button>
+    </div>
+  </header>
+
+  <div class="app">
+    <!-- 主壳导航 -->
+    <aside class="nav">
+      <div class="brand"><i></i>信考讲练</div>
+      <div class="nav-item">
+        <svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>
+        概览
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">上课</div>
+        <div class="nav-item">
+          <svg viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.5"/><path d="M3.5 13.5c0-2.4 2-3.9 4.5-3.9s4.5 1.5 4.5 3.9"/></svg>
+          学生
+        </div>
+        <div class="nav-item">
+          <svg viewBox="0 0 16 16"><rect x="2.5" y="2.6" width="11" height="3.1" rx="1"/><rect x="2.5" y="6.5" width="11" height="3.1" rx="1"/><rect x="2.5" y="10.4" width="11" height="3.1" rx="1"/></svg>
+          分组
+        </div>
+        <div class="nav-item">
+          <svg viewBox="0 0 16 16"><path d="M2.6 3.6h4.2v9.2H2.6z"/><path d="M9.2 3.6h4.2v9.2H9.2z"/></svg>
+          讲题
+        </div>
+        <div class="nav-item">
+          <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.4"/><path d="M6.2 6.2l3.6 3.6M9.8 6.2L6.2 9.8"/></svg>
+          错题
+        </div>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">数据</div>
+        <div class="nav-item">
+          <svg viewBox="0 0 16 16"><path d="M3 4.6h10M3 8h10M3 11.4h5.6"/></svg>
+          名单
+        </div>
+        <div class="nav-item">
+          <svg viewBox="0 0 16 16"><path d="M3.6 12.6V8.2M8 12.6V4.4M12.4 12.6V6.6"/></svg>
+          排名
+        </div>
+        <div class="nav-item">
+          <svg viewBox="0 0 16 16"><path d="M2.6 8.6h2.6L7 5.2l2 5.6 1.8-2.6h2.6"/></svg>
+          学情
+        </div>
+        <div class="nav-item">
+          <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.4"/><path d="M8 4.8v3.4l2.2 1.3"/></svg>
+          进度
+        </div>
+      </div>
+      <div class="nav-group">
+        <div class="nav-item is-active">
+          <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.1"/><path d="M8 2.3v1.5M8 12.2v1.5M2.3 8h1.5M12.2 8h1.5M4.1 4.1l1 1M10.9 10.9l1 1M11.9 4.1l-1 1M5.1 10.9l-1 1"/></svg>
+          设置
+        </div>
+      </div>
+      <div class="nav-foot">监听中 · 19100<br />本机 172.16.23.104</div>
+    </aside>
+
+    <!-- 设置页 -->
+    <main class="work">
+      <div class="work-top">
+        <span class="title">设置</span>
+        <span class="spacer"></span>
+        <span class="pill"><i></i>学生端 39 在线</span>
+        <span class="pill">下发中 0 题</span>
+      </div>
+
+      <nav class="tabs" id="tabs">
+        <button class="tab is-on" data-tab="content">题库与判分</button>
+        <button class="tab" data-tab="net">网络与连接</button>
+        <button class="tab" data-tab="data">数据与归档</button>
+        <button class="tab" data-tab="help">帮助与诊断</button>
+        <button class="tab" data-tab="about">关于</button>
+      </nav>
+
+      <div class="scroll">
+        <!-- ===== 题库与判分 ===== -->
+        <section data-panel="content">
+          <!-- 状态条 -->
+          <div class="health" id="health">
+            <span class="dot"></span>
+            <span id="healthText">内容就绪 · 355 题 · 题库 <code>7e6fbbe5</code> · 规则 <code>ef8af5ff</code> · 学生端协议 <code>remote/1</code></span>
+            <span class="spacer"></span>
+            <button class="btn sm" id="checkUpdate">检查更新</button>
+          </div>
+
+          <!-- 现状 -->
+          <div class="card">
+            <div class="card-head">
+              <h3>当前内容</h3>
+              <span class="hint">安装包自带最新题库；日常更新走增量补丁</span>
+              <span class="spacer"></span>
+              <span class="badge ok">运行中</span>
+            </div>
+            <div class="metrics">
+              <div class="metric">
+                <div class="k">题库版本</div>
+                <div class="v sm" title="7e6fbbe5503e29e8-1982464-pef8af5ff">7e6fbbe5…f8af5ff</div>
+              </div>
+              <div class="metric">
+                <div class="k">题量</div>
+                <div class="v tnum">355 <span class="faint">题</span></div>
+              </div>
+              <div class="metric">
+                <div class="k">评分规则</div>
+                <div class="v sm">ef8af5ff <span class="faint">· patch</span></div>
+              </div>
+              <div class="metric">
+                <div class="k">判分引擎</div>
+                <div class="v sm">5.2.0-8f0940</div>
+              </div>
+            </div>
+            <details class="more">
+              <summary>分布与来源</summary>
+              <div class="body">
+                <div class="kv">
+                  <div class="k">题型分布</div>
+                  <div>Word 20 · Excel 17 · PPT 11 · Windows 13 · 网络 12 · 选择判断 282</div>
+                  <div class="k">来源</div>
+                  <div>安装包内置题库（首次启动自动构建）</div>
+                  <div class="k">内容包哈希</div>
+                  <div><code>7e6fbbe5503e29e8-1982464</code></div>
+                  <div class="k">构建时间</div>
+                  <div class="tnum">2026-12-01 08:40</div>
+                  <div class="k">内容服务</div>
+                  <div><code>127.0.0.1:19101</code> · 本机学生端直连</div>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- 更新 -->
+          <div class="card">
+            <div class="card-head">
+              <h3>更新题库与评分</h3>
+              <span class="hint">补丁导入后固定保存在本机，可重复应用、可回退</span>
+            </div>
+
+            <div class="entry">
+              <div class="ico">↑</div>
+              <div class="body">
+                <div class="t">导入更新补丁（.xkpack）</div>
+                <div class="d">增量包：只带变化的题目、素材与评分规则。导入前先看逐题明细，确认后才保存。</div>
+              </div>
+              <button class="btn primary" id="importPatch">选择补丁…</button>
+            </div>
+
+            <div class="entry">
+              <div class="ico" style="background:var(--ok-soft);color:#0b6b50">↻</div>
+              <div class="body">
+                <div class="t">从本机题库重建</div>
+                <div class="d">题库目录被替换或改动后用它重扫重算：<code>…\信考讲练教师端\题库</code></div>
+              </div>
+              <button class="btn" id="rebuild">扫描并重建</button>
+            </div>
+
+            <div class="entry" id="autoBuild">
+              <div class="ico" style="background:var(--card-alt);color:var(--ink-sub)">⚙</div>
+              <div class="body">
+                <div class="t">自动构建</div>
+                <div class="d" id="autoBuildDesc">启动时自动检查题库变化，有变化就重建内容包；失败会在这里给出原因与重试。</div>
+              </div>
+              <span class="badge ok" id="autoBuildBadge">上次成功 12-01 08:40</span>
+            </div>
+
+            <details class="more">
+              <summary>本机补丁库（3 个）</summary>
+              <div class="body" style="padding:0;background:transparent;border:0">
+                <table class="tbl">
+                  <thead>
+                    <tr><th>补丁</th><th>基线 → 目标</th><th>大小</th><th>导入时间</th><th>状态</th><th></th></tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><code>patch-2026.12-A</code></td>
+                      <td class="faint">355 → 364</td>
+                      <td class="tnum">2.4 MB</td>
+                      <td class="tnum">今天 10:42</td>
+                      <td><span class="badge brand">待生效</span></td>
+                      <td><button class="btn sm ghost" data-view="patch-2026.12-A">查看明细</button></td>
+                    </tr>
+                    <tr>
+                      <td><code>patch-2026.11-C</code></td>
+                      <td class="faint">352 → 355</td>
+                      <td class="tnum">1.8 MB</td>
+                      <td class="tnum">11-28 14:10</td>
+                      <td><span class="badge ok">已应用</span></td>
+                      <td><button class="btn sm ghost">重新应用</button></td>
+                    </tr>
+                    <tr>
+                      <td><code>patch-2026.11-B</code></td>
+                      <td class="faint">348 → 352</td>
+                      <td class="tnum">3.1 MB</td>
+                      <td class="tnum">11-20 09:05</td>
+                      <td><span class="badge ok">已应用</span></td>
+                      <td><button class="btn sm ghost">重新应用</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div class="faint" style="padding:7px 8px 0">保存位置：<code>%LOCALAPPDATA%\XKTeacher\content\patches\</code>（不进安装目录，升级/重装不丢）</div>
+              </div>
+            </details>
+          </div>
+
+          <!-- 生效 -->
+          <div class="card">
+            <div class="card-head">
+              <h3>生效时机</h3>
+              <span class="spacer"></span>
+              <span class="badge brand">下课后生效</span>
+            </div>
+            <div class="note">
+              <span>⏱</span>
+              <div>
+                <b>补丁一律等下课再切换。</b>导完先进入「待生效」，本节下课后自动切到新版本；
+                正在做题的学生不受影响，也不用把他们踢出去重做。
+              </div>
+            </div>
+            <div style="margin-top:9px" class="kv">
+              <div class="k">待生效</div>
+              <div><code>patch-2026.12-A</code> · 364 题 · 导入于 10:42</div>
+              <div class="k">切换时机</div>
+              <div>本节课「下课」时（当前第 3 班 · 已上课 26 分钟）</div>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:10px">
+              <button class="btn" id="cancelPending">取消待生效</button>
+              <button class="btn ghost" id="forceSwitch" title="紧急情况用：会把在线学生一并切换">紧急立即切换</button>
+            </div>
+            <div class="faint" style="margin-top:6px">紧急切换只在题目内容错误、必须马上纠正时用；在线学生会重新拉题面。</div>
+          </div>
+
+          <!-- 版本历史 -->
+          <div class="card">
+            <div class="card-head">
+              <h3>版本历史</h3>
+              <span class="hint">保留最近 3 个版本，可随时切回</span>
+            </div>
+            <table class="tbl">
+              <thead>
+                <tr><th>版本</th><th>题量</th><th>评分规则</th><th>来源</th><th>时间</th><th>状态</th><th></th></tr>
+              </thead>
+              <tbody>
+                <tr class="is-pending">
+                  <td><code>364-b31c7d</code></td>
+                  <td class="tnum">364</td>
+                  <td><code>patch-9a2c</code></td>
+                  <td>补丁 2026.12-A</td>
+                  <td class="tnum">今天 10:42</td>
+                  <td><span class="badge brand">待生效</span></td>
+                  <td><button class="btn sm ghost" data-view="patch-2026.12-A">明细</button></td>
+                </tr>
+                <tr>
+                  <td><code>355-7e6fbb</code></td>
+                  <td class="tnum">355</td>
+                  <td><code>ef8af5ff</code></td>
+                  <td>安装包内置</td>
+                  <td class="tnum">12-01 08:40</td>
+                  <td><span class="badge ok">当前</span></td>
+                  <td class="faint">—</td>
+                </tr>
+                <tr>
+                  <td><code>352-4d9e11</code></td>
+                  <td class="tnum">352</td>
+                  <td><code>c31a80ef</code></td>
+                  <td>补丁 2026.11-C</td>
+                  <td class="tnum">11-28 14:10</td>
+                  <td><span class="badge">可切回</span></td>
+                  <td><button class="btn sm">切回此版本</button></td>
+                </tr>
+                <tr>
+                  <td><code>348-0f7b22</code></td>
+                  <td class="tnum">348</td>
+                  <td><code>77b1c9aa</code></td>
+                  <td>补丁 2026.11-B</td>
+                  <td class="tnum">11-20 09:05</td>
+                  <td><span class="badge">可切回</span></td>
+                  <td><button class="btn sm">切回此版本</button></td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="faint" style="margin-top:7px">切回同样在下课后生效；已交卷成绩不动，只影响之后下发的题目。</div>
+          </div>
+
+          <!-- 远程判分题型 -->
+          <div class="card">
+            <div class="card-head">
+              <h3>远程判分题型</h3>
+              <span class="hint">勾选的题型由教师端集中判分</span>
+              <span class="spacer"></span>
+              <button class="btn sm" id="enableAll">按题库全部开启</button>
+            </div>
+            <div class="note warn">
+              <span>!</span>
+              <div>
+                <b>未勾选的题型，学生交卷会判分失败。</b>默认只开 Windows / 网络；
+                Office 与选择题需要在这里手动开启（5.2.0 学生端是瘦壳，不带本地判分）。
+              </div>
+            </div>
+            <div class="chips" style="margin-top:9px" id="typeChips">
+              <span class="chip is-on"><span class="box">✓</span>Word</span>
+              <span class="chip is-on"><span class="box">✓</span>Excel</span>
+              <span class="chip is-on"><span class="box">✓</span>PPT</span>
+              <span class="chip is-on"><span class="box">✓</span>Windows</span>
+              <span class="chip is-on"><span class="box">✓</span>网络</span>
+              <span class="chip is-on"><span class="box">✓</span>选择 / 判断</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===== 其它 4 组（占位，用来说明重排后各归其位） ===== -->
+        <section data-panel="net" hidden>
+          <div class="card">
+            <div class="card-head"><h3>网络与连接</h3><span class="hint">原「网络设置」整组迁入</span></div>
+            <div class="kv">
+              <div class="k">服务端口</div>
+              <div><code>19100</code>（由启动参数决定，界面只读）</div>
+              <div class="k">内容服务</div>
+              <div><code>19101</code> · 仅供学生端拉题面与传快照</div>
+              <div class="k">本机 IP</div>
+              <div><code>172.16.23.104</code> <span class="faint">（学生机要连这个）</span></div>
+              <div class="k">收发统计</div>
+              <div class="tnum">成绩 1 284 · 轮询 9 021 · 求助 37 · 探测 164</div>
+            </div>
+            <div class="note" style="margin-top:9px">
+              <span>i</span><div>学生机连不上时：先确认与教师机同网段，再查教师机防火墙是否放行 19100 与 19101。</div>
+            </div>
+          </div>
+        </section>
+
+        <section data-panel="data" hidden>
+          <div class="card">
+            <div class="card-head"><h3>数据与归档</h3><span class="hint">原「导入记录」整组迁入</span></div>
+            <div class="kv">
+              <div class="k">成绩库</div>
+              <div><code>%LOCALAPPDATA%\XKTeacher\grades.db</code></div>
+              <div class="k">归档目录</div>
+              <div><code>D:\信考讲练\归档</code></div>
+              <div class="k">归档记录</div>
+              <div class="tnum">3 次 · 累计 1 152 条</div>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:10px">
+              <button class="btn">导入成绩包</button>
+              <button class="btn">打开归档目录</button>
+              <button class="btn" style="border-color:rgba(220,38,38,0.35);color:#a01b1b">归档并清空当前库</button>
+            </div>
+          </div>
+        </section>
+
+        <section data-panel="help" hidden>
+          <div class="card">
+            <div class="card-head"><h3>帮助与诊断</h3><span class="hint">原「使用方法」+ 新增诊断入口</span></div>
+            <div class="kv">
+              <div class="k">使用方法</div>
+              <div>上课流程、下发、判分、归档的图文说明</div>
+              <div class="k">运行日志</div>
+              <div><code>%TEMP%\xk-shell.log</code> <button class="btn sm ghost">打开</button></div>
+              <div class="k">诊断包</div>
+              <div>打包日志 + 内容版本 + 网络状态，发给技术支持 <button class="btn sm ghost">导出</button></div>
+            </div>
+          </div>
+        </section>
+
+        <section data-panel="about" hidden>
+          <div class="card">
+            <div class="card-head"><h3>关于</h3><span class="hint">原「功能 / 致谢 / 免责声明」合并</span></div>
+            <div class="kv">
+              <div class="k">版本</div>
+              <div>信考讲练教师端 v5.2.0</div>
+              <div class="k">配套学生端</div>
+              <div>5.2.0（瘦壳，不带本地判分）</div>
+              <div class="k">运行环境</div>
+              <div>Windows 10/11 · Office 2016+ · WebView2</div>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:10px">
+              <button class="btn">致谢</button>
+              <button class="btn">免责声明</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- ================= 更新预览弹窗 ================= -->
+<div class="mask" id="mask">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <h2>更新预览 · patch-2026.12-A</h2>
+      <span class="badge">增量补丁 2.4 MB</span>
+      <button class="x" id="closeModal">✕</button>
+    </div>
+
+    <div class="steps">
+      <div class="step is-done"><span class="n">✓</span>选包校验</div>
+      <div class="step is-on"><span class="n">2</span>逐题明细</div>
+      <div class="step"><span class="n">3</span>确认生效</div>
+    </div>
+
+    <div class="modal-body">
+      <div class="note" style="margin-bottom:10px">
+        <span>i</span>
+        <div>
+          基线 <code>7e6fbbe5…f8af5ff</code> → 目标 <code>364-b31c7d</code>；
+          校验通过（签名、文件清单、评分规则可执行）。<b>确认后只保存到本机补丁库，下课后才生效。</b>
+        </div>
+      </div>
+
+      <div class="sum">
+        <span class="s add">新增题目 <b>+12</b></span>
+        <span class="s del">删除题目 <b>−3</b></span>
+        <span class="s mod">修改题目 <b>5</b></span>
+        <span class="s score">评分点 <b>+8 / −2 / 改 6</b></span>
+        <span class="s">题量 <b class="tnum">355 → 364</b></span>
+      </div>
+
+      <div class="filters" id="diffFilters">
+        <button class="f is-on" data-f="all">全部 20</button>
+        <button class="f" data-f="add">新增 12</button>
+        <button class="f" data-f="del">删除 3</button>
+        <button class="f" data-f="mod">修改 5</button>
+        <button class="f" data-f="score">评分变化 9</button>
+      </div>
+
+      <!-- 新增题目 -->
+      <details class="qrow" data-kind="add" open>
+        <summary>
+          <span class="tag word">Word</span>
+          <span class="qno">0312356</span>
+          <span class="qtitle">制作班级文明公约</span>
+          <span class="spacer"></span>
+          <span class="badge ok">新增题 · 4 个评分点</span>
+        </summary>
+        <div class="body">
+          <div class="diff">
+            <div class="line"><span class="k">题干</span><span class="new">新增：按模板完成「班级文明公约」，设置标题样式与编号列表。</span></div>
+            <div class="line"><span class="k">素材</span><span class="new">WORD56/公约模板.docx（1 个新素材，随补丁下发）</span></div>
+          </div>
+          <div class="scorelist">
+            <div class="t">评分点（新增 4）</div>
+            <ul>
+              <li><span class="op plus">+</span>标题应用「标题 1」样式<span class="pt">2 分</span></li>
+              <li><span class="op plus">+</span>正文分 3 段并加项目符号<span class="pt">2 分</span></li>
+              <li><span class="op plus">+</span>插入页脚页码<span class="pt">1 分</span></li>
+              <li><span class="op plus">+</span>保存为 PDF 同目录<span class="pt">1 分</span></li>
+            </ul>
+          </div>
+        </div>
+      </details>
+
+      <!-- 新增题目 2 -->
+      <details class="qrow" data-kind="add">
+        <summary>
+          <span class="tag excel">Excel</span>
+          <span class="qno">0512357</span>
+          <span class="qtitle">统计社团报名人数</span>
+          <span class="spacer"></span>
+          <span class="badge ok">新增题 · 3 个评分点</span>
+        </summary>
+        <div class="body">
+          <div class="diff">
+            <div class="line"><span class="k">题干</span><span class="new">新增：用数据透视表统计各社团报名人数并降序排列。</span></div>
+          </div>
+          <div class="scorelist">
+            <div class="t">评分点（新增 3）</div>
+            <ul>
+              <li><span class="op plus">+</span>建立数据透视表<span class="pt">2 分</span></li>
+              <li><span class="op plus">+</span>按人数降序<span class="pt">1 分</span></li>
+              <li><span class="op plus">+</span>表头重命名「报名人数」<span class="pt">1 分</span></li>
+            </ul>
+          </div>
+        </div>
+      </details>
+
+      <!-- 删除题目 -->
+      <details class="qrow" data-kind="del">
+        <summary>
+          <span class="tag win">Windows</span>
+          <span class="qno">0611188</span>
+          <span class="qtitle">设置文件夹共享权限</span>
+          <span class="spacer"></span>
+          <span class="badge danger">整题删除 · 连带 3 个评分点</span>
+        </summary>
+        <div class="body">
+          <div class="diff">
+            <div class="line"><span class="k">删除原因</span><span class="faint">考点已调整（2026 大纲移除），非评分口径问题</span></div>
+            <div class="line"><span class="k">影响</span><span>该题历史成绩保留在成绩库，仅不再下发；若学生正在做此题，本节照旧可交卷。</span></div>
+          </div>
+          <div class="scorelist">
+            <div class="t">随题删除的评分点（3）</div>
+            <ul>
+              <li><span class="op minus">−</span>共享文件夹命名 EXAM18-2<span class="pt">1 分</span></li>
+              <li><span class="op minus">−</span>授予「读取」权限<span class="pt">2 分</span></li>
+              <li><span class="op minus">−</span>取消继承权限<span class="pt">1 分</span></li>
+            </ul>
+          </div>
+        </div>
+      </details>
+
+      <!-- 修改题目（题干+素材+评分点都有变化） -->
+      <details class="qrow" data-kind="mod" data-score="1" open>
+        <summary>
+          <span class="tag ppt">PPT</span>
+          <span class="qno">0410001</span>
+          <span class="qtitle">保定小吃介绍</span>
+          <span class="spacer"></span>
+          <span class="badge brand">题干修改 · 评分点 +1 −1 改1</span>
+        </summary>
+        <div class="body">
+          <div class="diff">
+            <div class="line">
+              <span class="k">题干</span>
+              <span><span class="old">共 6 页，最后一页为结束页</span> → <span class="new">共 7 页，最后一页插入「谢谢观看」并加切换动画</span></span>
+            </div>
+            <div class="line">
+              <span class="k">素材</span>
+              <span><span class="old">驴肉火烧.jpg</span> → <span class="new">驴肉火烧.jpg（替换为高清版）</span></span>
+            </div>
+          </div>
+          <div class="scorelist">
+            <div class="t">评分点变化（+1 −1 改1）</div>
+            <ul>
+              <li><span class="op plus">+</span>新增：末页「谢谢观看」并设置切换动画<span class="pt">2 分</span></li>
+              <li><span class="op minus">−</span>删除：总页数为 6<span class="pt">1 分</span></li>
+              <li><span class="op edit">~</span>修改：图片铺满并保持纵横比<span class="pt">1 → 2 分</span></li>
+            </ul>
+          </div>
+        </div>
+      </details>
+
+      <!-- 只改评分规则（题干不变） -->
+      <details class="qrow" data-kind="score" data-score="1">
+        <summary>
+          <span class="tag win">Windows</span>
+          <span class="qno">0610001</span>
+          <span class="qtitle">复制并重命名文件</span>
+          <span class="spacer"></span>
+          <span class="badge warn">仅评分变化 · 题干不变</span>
+        </summary>
+        <div class="body">
+          <div class="diff">
+            <div class="line"><span class="k">题干</span><span class="faint">无变化</span></div>
+            <div class="line"><span class="k">判分口径</span><span><span class="old">EXAM9-2\数据.xlsx 存在</span> → <span class="new">EXAM9-2\统计.xlsx 存在</span></span></div>
+          </div>
+          <div class="scorelist">
+            <div class="t">评分点变化（改1）</div>
+            <ul>
+              <li><span class="op edit">~</span>第 1 小题判定路径：中间态改为最终成果<span class="pt">5 分（不变）</span></li>
+            </ul>
+          </div>
+          <div class="faint" style="margin-top:6px">这类只改规则的补丁，题号、素材、学生作答方式都不变，最适合课中先导入、下课生效。</div>
+        </div>
+      </details>
+
+      <div class="faint" id="moreHint" style="text-align:center;padding:6px 0">还有 16 条变更未展开（点上方筛选查看）</div>
+    </div>
+
+    <div class="modal-foot">
+      <span class="faint">确认后进入「待生效」，本节课下课后自动切换</span>
+      <span class="spacer"></span>
+      <button class="btn" id="cancelImport">取消</button>
+      <button class="btn primary" id="confirmImport">保存补丁，下课后生效</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  /* ---------- 标签页 ---------- */
+  const tabs = document.getElementById('tabs');
+  tabs.addEventListener('click', (e) => {
+    const b = e.target.closest('.tab');
+    if (!b) return;
+    tabs.querySelectorAll('.tab').forEach((t) => t.classList.toggle('is-on', t === b));
+    document.querySelectorAll('[data-panel]').forEach((p) => {
+      p.hidden = p.dataset.panel !== b.dataset.tab;
+    });
+  });
+
+  /* ---------- 状态演示 ---------- */
+  const health = document.getElementById('health');
+  const healthText = document.getElementById('healthText');
+  const autoBuildBadge = document.getElementById('autoBuildBadge');
+  const autoBuildDesc = document.getElementById('autoBuildDesc');
+  const STATES = {
+    ready: {
+      cls: '',
+      html: '内容就绪 · 355 题 · 题库 <code>7e6fbbe5</code> · 规则 <code>ef8af5ff</code> · 学生端协议 <code>remote/1</code>',
+      badge: ['ok', '上次成功 12-01 08:40'],
+      desc: '启动时自动检查题库变化，有变化就重建内容包；失败会在这里给出原因与重试。',
+    },
+    pending: {
+      cls: 'info',
+      html: '补丁 <code>patch-2026.12-A</code> 已保存 · 364 题 · <b>下课后自动切换</b>（当前 355 题继续用）',
+      badge: ['brand', '补丁待生效'],
+      desc: '补丁已保存在本机，本节课下课时自动切换到 364 题；在线学生不受影响。',
+    },
+    building: {
+      cls: 'warn',
+      html: '正在从本机题库重建内容包 … 68%（题库扫描 355/355） · 期间照常上课',
+      badge: ['warn', '构建中 68%'],
+      desc: '正在重建，完成后自动启用；构建期间沿用上一版本，不影响正在做题的学生。',
+    },
+    failed: {
+      cls: 'danger',
+      html: '自动构建失败：题库目录里 <code>question.mdb</code> 读取失败（文件被占用）',
+      badge: ['danger', '构建失败'],
+      desc: '构建失败，当前仍在用上一版本（355 题）。关闭占用该文件的程序后点「重试」。',
+    },
+  };
+
+  document.querySelectorAll('.demo-btn[data-state]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.demo-btn[data-state]').forEach((b) => b.classList.toggle('is-on', b === btn));
+      const s = STATES[btn.dataset.state];
+      health.className = 'health ' + s.cls;
+      healthText.innerHTML = s.html;
+      autoBuildBadge.className = 'badge ' + s.badge[0];
+      autoBuildBadge.textContent = s.badge[1];
+      autoBuildDesc.textContent = s.desc;
+    });
+  });
+
+  /* ---------- 更新预览弹窗 ---------- */
+  const mask = document.getElementById('mask');
+  const open = () => mask.classList.add('is-open');
+  const close = () => mask.classList.remove('is-open');
+  document.getElementById('openPreview').addEventListener('click', open);
+  document.getElementById('importPatch').addEventListener('click', open);
+  document.getElementById('closeModal').addEventListener('click', close);
+  document.getElementById('cancelImport').addEventListener('click', close);
+  mask.addEventListener('click', (e) => { if (e.target === mask) close(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+
+  /* 明细筛选 */
+  const rows = Array.from(document.querySelectorAll('.qrow'));
+  document.getElementById('diffFilters').addEventListener('click', (e) => {
+    const f = e.target.closest('.f');
+    if (!f) return;
+    document.querySelectorAll('#diffFilters .f').forEach((x) => x.classList.toggle('is-on', x === f));
+    const kind = f.dataset.f;
+    let shown = 0;
+    rows.forEach((r) => {
+      const hit = kind === 'all' || r.dataset.kind === kind || (kind === 'score' && r.dataset.score === '1');
+      r.hidden = !hit;
+      if (hit) shown++;
+    });
+    document.getElementById('moreHint').textContent =
+      kind === 'all' ? '还有 16 条变更未展开（点上方筛选查看）' : `已筛选 ${shown} 条（其余不在本组）`;
+  });
+
+  /* ---------- toast ---------- */
+  const toast = document.getElementById('toast');
+  let toastTimer = null;
+  function say(msg) {
+    toast.textContent = msg;
+    toast.classList.add('is-on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('is-on'), 2200);
+  }
+  document.getElementById('confirmImport').addEventListener('click', () => {
+    close();
+    say('补丁已保存到本机补丁库，本节课下课后自动生效');
+  });
+  document.getElementById('cancelPending').addEventListener('click', () => say('已取消待生效补丁，仍使用 355 题'));
+  document.getElementById('forceSwitch').addEventListener('click', () => say('紧急切换需要二次确认（原型未展开）'));
+  document.getElementById('rebuild').addEventListener('click', () => say('开始扫描本机题库…（原型演示）'));
+  document.getElementById('enableAll').addEventListener('click', () => {
+    document.querySelectorAll('#typeChips .chip').forEach((c) => c.classList.add('is-on'));
+    say('已按题库分布开启全部 6 类题型');
+  });
+  document.querySelectorAll('#typeChips .chip').forEach((c) => {
+    c.addEventListener('click', () => c.classList.toggle('is-on'));
+  });
+  document.getElementById('checkUpdate').addEventListener('click', () => say('未发现远程更新源，请用「导入更新补丁」'));
+  document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', open));
+</script>
+</body>
+</html>

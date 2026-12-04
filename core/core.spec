@@ -52,7 +52,7 @@ hidden += [
 #   teacher_grade 集中判分；remote/content_admin 是学生端/管理面路由。
 hidden += [
     "src.contentpack", "src.content_builder",
-    "core.content_service", "core.remote_bank",
+    "core.content_service", "core.content_patch", "core.remote_bank",
     "core.services.teacher_grade",
     "core.routers.content_admin", "core.routers.remote", "core.routers.assign",
 ]

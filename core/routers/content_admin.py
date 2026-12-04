@@ -69,3 +69,53 @@ async def enabled_types(types: list[str] = Body(..., embed=True)):
         return cs.set_enabled_types(types)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, str(e))
+
+
+# ---------------------------------------------------------------- 增量补丁 / 版本历史
+@router.post("/patch/preview", response_model=None)
+async def patch_preview(path: str = Body(..., embed=True)):
+    """只试算：返回逐题明细，不改动任何数据。"""
+    _guard()
+    from .. import content_service as cs
+    try:
+        return cs.preview_patch(path)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, str(e))
+
+
+@router.post("/patch/import", response_model=None)
+async def patch_import(path: str = Body(..., embed=True),
+                       now: bool = Body(False, embed=True)):
+    """应用增量补丁。now=False 时有课在上则记为「待生效」。"""
+    _guard()
+    from .. import content_service as cs
+    try:
+        return cs.import_patch(path, now=bool(now))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, str(e))
+
+
+@router.get("/history", response_model=None)
+async def content_history():
+    _guard()
+    from .. import content_service as cs
+    return cs.history()
+
+
+@router.post("/pending/apply", response_model=None)
+async def pending_apply():
+    """紧急立即切换（正常路径是下课时自动切换）。"""
+    _guard()
+    from .. import content_service as cs
+    try:
+        return cs.apply_pending()
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, str(e))
+
+
+@router.post("/pending/clear", response_model=None)
+@router.delete("/pending", response_model=None)
+async def pending_clear():
+    _guard()
+    from .. import content_service as cs
+    return cs.clear_pending()

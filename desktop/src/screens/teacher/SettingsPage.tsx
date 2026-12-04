@@ -1,10 +1,13 @@
-/* 设置页（矩阵 C13 六个分页 / C15 网络 / C16 导入记录）。
+/* 设置页（5.2.1 重排为 5 组）
  *
- * ★ 分页顺序与 3.x 的 ui6._build_settings 一致，**只少了「键鼠浮窗」**：
- *   功能 / 网络设置 / 导入记录 / 使用方法 / 致谢 / 免责声明
- *   （2026-11 用户要求下线演示浮窗功能，这一页随之删除。）
- * ★ 正文由内核 /api/teacher/settings 下发（真源是 3.x 的 src/teacher/version.py），
- *   前端不复制一份文案。
+ * 分组依据是「老师要干什么」，不是技术模块：
+ *   题库与判分   —— 换题库 / 改评分规则 / 开判分题型（最常用，放第一）
+ *   网络与连接   —— 端口、本机 IP、收发统计、连不上怎么查
+ *   数据与归档   —— 成绩库、导入成绩包、归档与清空
+ *   帮助与诊断   —— 使用方法 + 日志路径（出问题时要发给谁）
+ *   关于         —— 版本、运行环境、致谢、免责
+ *
+ * ★ 正文仍由内核 /api/teacher/settings 下发，前端不复制一份文案。
  */
 
 import { useEffect, useState } from "react";
@@ -15,18 +18,17 @@ import { cn } from "@/lib/cn";
 import { ApiError } from "@/lib/api";
 import { teacherApi } from "@/lib/teacherApi";
 import { invoke, isShell } from "@/lib/tauri";
-import type { TeacherNet, TeacherSettings, ContentStatus } from "@/lib/apiTeacher";
+import type { TeacherNet, TeacherSettings } from "@/lib/apiTeacher";
 import UsagePanel from "./settings/UsagePanel";
+import ContentPanel from "./settings/ContentPanel";
 import type { PageKey } from "@/screens/TeacherMain";
 
 const TABS = [
-  { key: "features", label: "功能" },
-  { key: "content", label: "内容" },
-  { key: "net", label: "网络设置" },
-  { key: "io", label: "导入记录" },
-  { key: "usage", label: "使用方法" },
-  { key: "thanks", label: "致谢" },
-  { key: "disclaimer", label: "免责声明" },
+  { key: "content", label: "题库与判分" },
+  { key: "net", label: "网络与连接" },
+  { key: "data", label: "数据与归档" },
+  { key: "help", label: "帮助与诊断" },
+  { key: "about", label: "关于" },
 ];
 
 export default function SettingsPage({
@@ -37,7 +39,7 @@ export default function SettingsPage({
   /** 「使用方法」卡片里的直达链接：切到对应页面 */
   onGoPage?: (p: PageKey) => void;
 }) {
-  const [tab, setTab] = useState("features");
+  const [tab, setTab] = useState("content");
   const [info, setInfo] = useState<TeacherSettings | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -54,9 +56,7 @@ export default function SettingsPage({
 
   if (!info) {
     return (
-      <div className="py-16 text-center text-[13px] text-ink-faint">
-        {err ?? "正在读取设置…"}
-      </div>
+      <div className="py-16 text-center text-[13px] text-ink-faint">{err ?? "正在读取设置…"}</div>
     );
   }
 
@@ -64,74 +64,34 @@ export default function SettingsPage({
     <div className="flex h-full flex-col">
       <Tabs tabs={TABS} active={tab} onChange={setTab} className="mb-4 shrink-0" />
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {tab === "features" ? (
-          <TextPanel
-            text={
-              /* 内核版本较旧 / 接口异常时字段可能缺失，别把 undefined 印给老师看 */
-              `${info.app ?? "信考讲练"}　v${info.version ?? "—"}\n\n` +
-              `配套学生端：${info.student ?? "—"}\n` +
-              `运行环境：${info.office ?? "—"}\n\n` +
-              (info.features ?? "")
-            }
-          />
-        ) : null}
-
-
-        {tab === "net" ? <NetPanel info={info} net={net} /> : null}
-
+      <div className="min-h-0 flex-1 overflow-y-auto pb-4">
         {tab === "content" ? <ContentPanel /> : null}
-
-        {tab === "io" ? <IoPanel info={info} /> : null}
-
-        {tab === "usage" ? (
-          <UsagePanel
-            text={info.usage}
-            onGoPage={onGoPage}
-            onGoNet={() => setTab("net")}
-          />
+        {tab === "net" ? <NetPanel info={info} net={net} /> : null}
+        {tab === "data" ? <DataPanel info={info} /> : null}
+        {tab === "help" ? (
+          <HelpPanel info={info} onGoPage={onGoPage} onGoNet={() => setTab("net")} />
         ) : null}
-        {tab === "thanks" ? <TextPanel text={info.thanks} /> : null}
-        {tab === "disclaimer" ? <TextPanel text={info.disclaimer} /> : null}
+        {tab === "about" ? <AboutPanel info={info} /> : null}
       </div>
     </div>
   );
 }
 
-/* ------------------------------------------------------------------ 纯文本页 */
-function TextPanel({ text }: { text?: string | null }) {
-  return (
-    <Card className="px-4 py-3">
-      <pre className="whitespace-pre-wrap break-words font-sans text-[13px] leading-[1.75] text-ink">
-        {text ?? ""}
-      </pre>
-    </Card>
-  );
-}
-
-/* ------------------------------------------------------------------ 网络设置 */
-/**
- * C15：端口可改并校验占用；显示本机所有 IP；改端口提示重启服务。
- */
+/* ------------------------------------------------------------------ 网络与连接 */
 function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null }) {
-  const [port, setPort] = useState(String(net?.port ?? 19100));
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-
+  const port = String(net?.port ?? 19100);
   const ips = net?.ips ?? [];
   const used = net?.port;
 
   return (
     <div className="space-y-3">
       <Card className="px-4 py-3">
-        <div className="mb-3 text-[13px] font-semibold">网络设置</div>
+        <div className="mb-3 text-[13px] font-semibold">连接</div>
 
         <div className="space-y-3">
           <div className="flex items-center gap-3">
             <span className="w-[92px] shrink-0 text-[13px]">服务端口</span>
-            <TextInput value={port} onChange={setPort} className="w-[110px]" />
-            {/* 2026-11-12 修「假保存」：端口由启动参数决定，界面不能在线改。
-                原来这里只改了提示文字就写「端口已保存」，实际没调任何 API。 */}
+            <TextInput value={port} onChange={() => {}} className="w-[110px]" disabled />
             <Button
               size="sm"
               variant="secondary"
@@ -147,15 +107,9 @@ function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null
 
           <Alert tone="info" title="如何修改监听端口">
             当前端口由启动参数 <code>--teacher-port</code> 或环境变量{" "}
-            <code>XK_TEACHER_PORT</code> 决定，改完需重启教师端服务；这里只用于查看与核对，
-            不会做「保存后生效」的假操作。学生端也要填同一个端口才能上报成绩。
+            <code>XK_TEACHER_PORT</code> 决定，改完需重启教师端服务；这里只用于查看与核对。
+            学生端也要填同一个端口才能上报成绩。
           </Alert>
-
-          {msg ? (
-            <div className="rounded-[8px] border border-brand/20 bg-brand-soft px-3 py-2 text-[12px] text-brand-dark">
-              {msg}
-            </div>
-          ) : null}
 
           <div className="border-t border-line pt-3">
             <div className="mb-1.5 text-[13px]">本机 IP</div>
@@ -170,15 +124,9 @@ function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null
               ) : (
                 ips.map((ip) => (
                   <div key={ip} className="flex items-center gap-2">
-                    <code className="rounded-[8px] bg-card-alt px-2 py-0.5 text-[12px]">
-                      {ip}
-                    </code>
+                    <code className="rounded-[8px] bg-card-alt px-2 py-0.5 text-[12px]">{ip}</code>
                     <span className="text-[11px] text-ink-faint">
-                      {ip.startsWith("192.168.")
-                        ? "局域网地址"
-                        : ip.startsWith("10.")
-                          ? "局域网地址"
-                          : "其他"}
+                      {ip.startsWith("192.168.") || ip.startsWith("10.") ? "局域网地址" : "其他"}
                     </span>
                   </div>
                 ))
@@ -199,12 +147,9 @@ function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null
                 求助 <b className="tnum">{net?.stats?.helps ?? 0}</b>
               </span>
               <span>
-                广播发现{" "}
-                <b className="tnum">{net?.stats?.discover ?? 0}</b>
+                广播发现 <b className="tnum">{net?.stats?.discover ?? 0}</b>
               </span>
-              {net?.error ? (
-                <span className="text-danger">服务异常：{net.error}</span>
-              ) : null}
+              {net?.error ? <span className="text-danger">服务异常：{net.error}</span> : null}
             </div>
             {(net?.stats?.discover ?? 0) === 0 ? (
               <div className="mt-2 rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[12px] text-warn">
@@ -212,29 +157,32 @@ function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null
               </div>
             ) : null}
           </div>
-        </div>
-      </Card>
 
-      <Card className="px-4 py-3">
-        <div className="mb-2 text-[13px] font-semibold">归档目录</div>
-        <div className="text-[12px] text-ink-sub">{info.archiveDir || "（未设置）"}</div>
-        <div className="mt-1 text-[12px] text-ink-faint">
-          一键归档与导入记录都用这个目录。
+          <div className="border-t border-line pt-3">
+            <div className="mb-1 text-[13px]">内容服务</div>
+            <div className="text-[12px] text-ink-sub">
+              学生端从这里拉题面与上传作答快照。防火墙要和 19100 一起放行：
+              <code className="ml-1 rounded bg-card-alt px-1.5 py-0.5">19101</code>
+            </div>
+          </div>
+
+          <div className="border-t border-line pt-3">
+            <div className="mb-1 text-[13px]">归档目录</div>
+            <div className="text-[12px] text-ink-sub break-all">{info.archiveDir || "（未设置）"}</div>
+          </div>
         </div>
       </Card>
     </div>
   );
 }
 
-/* ------------------------------------------------------------------ 导入记录 */
-/** C16：导入学生成绩包；显示导入来源与条数；失败给原因。 */
-function IoPanel({ info }: { info: TeacherSettings }) {
+/* ------------------------------------------------------------------ 数据与归档 */
+function DataPanel({ info }: { info: TeacherSettings }) {
   const [path, setPath] = useState("");
   const [mode, setMode] = useState<"merge" | "replace">("merge");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  /* 站内确认替代 window.confirm / window.prompt */
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiveLabel, setArchiveLabel] = useState("");
@@ -259,8 +207,6 @@ function IoPanel({ info }: { info: TeacherSettings }) {
     void loadArchives();
   }, []);
 
-  /* 真实的一键归档入口（原来 TeacherMain 里那段带 window.prompt 的是死代码）。
-     不可逆 → 站内 Modal 确认，按钮写具体动作。 */
   const doArchive = async () => {
     setArchiveOpen(false);
     setBusy(true);
@@ -282,7 +228,6 @@ function IoPanel({ info }: { info: TeacherSettings }) {
       setErr("先选一个成绩包文件（.json）。");
       return;
     }
-    /* 覆盖导入不可逆：站内 Modal 拦截，按钮写具体动作 */
     if (mode === "replace" && !confirmed) {
       setConfirmReplace(true);
       return;
@@ -305,10 +250,8 @@ function IoPanel({ info }: { info: TeacherSettings }) {
   return (
     <div className="space-y-3">
       <Card className="px-4 py-3">
-        <div className="mb-3 text-[13px] font-semibold">导入记录</div>
-        <div className="text-[12px] text-ink-sub">
-          导入学生成绩包（教师机之间换机器、把归档导回来时用）。
-        </div>
+        <div className="mb-3 text-[13px] font-semibold">导入成绩包</div>
+        <div className="text-[12px] text-ink-sub">教师机之间换机器、把归档导回来时用。</div>
 
         <div className="mt-3 space-y-3">
           <div className="flex items-center gap-3">
@@ -324,13 +267,9 @@ function IoPanel({ info }: { info: TeacherSettings }) {
               variant="secondary"
               onClick={async () => {
                 if (isShell()) {
-                  // 系统文件对话框（3.x 同款）—— 老师不用手贴路径
-                  const p = await invoke<string | null>("pick_file", {
-                    title: "选择成绩包",
-                  });
+                  const p = await invoke<string | null>("pick_file", { title: "选择成绩包" });
                   if (p) setPath(p);
                 } else {
-                  /* 浏览器/评审态没有文件对话框：直接让老师把路径粘到上面的输入框 */
                   setPickHint(true);
                 }
               }}
@@ -363,10 +302,7 @@ function IoPanel({ info }: { info: TeacherSettings }) {
           </div>
 
           {pickHint ? (
-            <Alert
-              tone="info"
-              action={{ label: "知道了", onClick: () => setPickHint(false) }}
-            >
+            <Alert tone="info" action={{ label: "知道了", onClick: () => setPickHint(false) }}>
               浏览器版请把成绩包完整路径粘贴到上面的「成绩包」输入框，再点「导入」。
             </Alert>
           ) : null}
@@ -382,14 +318,14 @@ function IoPanel({ info }: { info: TeacherSettings }) {
             </div>
           ) : null}
 
-          <Button size="sm" variant="primary" disabled={busy} onClick={() => void doImport()}>
-            {busy ? "导入中…" : "导入"}
+          <Button size="sm" variant="primary" loading={busy} onClick={() => void doImport()}>
+            导入
           </Button>
         </div>
       </Card>
 
       <Card className="px-4 py-3">
-        <div className="mb-2 text-[13px] font-semibold">归档区</div>
+        <div className="mb-2 text-[13px] font-semibold">归档</div>
         {archives ? (
           <div className="space-y-1 text-[12px] text-ink-sub">
             <div>
@@ -400,19 +336,21 @@ function IoPanel({ info }: { info: TeacherSettings }) {
             </div>
             <div>
               最近一次：
-              {archives.lastTs
-                ? new Date(archives.lastTs * 1000).toLocaleString("zh-CN")
-                : "—"}
+              {archives.lastTs ? new Date(archives.lastTs * 1000).toLocaleString("zh-CN") : "—"}
             </div>
           </div>
         ) : (
           <div className="text-[12px] text-ink-faint">读取中…</div>
         )}
-        <div className="mt-2 text-[12px] text-ink-faint">
+        <div className="mt-2 break-all text-[12px] text-ink-faint">
           目录：{info.archiveDir || "（未设置）"}
         </div>
         {archiveMsg ? (
-          <Alert tone="ok" className="mt-2" action={{ label: "关闭", onClick: () => setArchiveMsg(null) }}>
+          <Alert
+            tone="ok"
+            className="mt-2"
+            action={{ label: "关闭", onClick: () => setArchiveMsg(null) }}
+          >
             {archiveMsg}
           </Alert>
         ) : null}
@@ -461,252 +399,104 @@ function IoPanel({ info }: { info: TeacherSettings }) {
   );
 }
 
-/* ------------------------------------------------------------------ 内容管理（5.2.0） */
-function ContentPanel() {
-  const [status, setStatus] = useState<ContentStatus | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const [importPath, setImportPath] = useState("");
-  const [confirmRollback, setConfirmRollback] = useState(false);
-
-  const load = async () => {
-    try {
-      setErr(null);
-      const s = await teacherApi.contentStatus();
-      setStatus(s);
-    } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "读取内容状态失败");
-    }
-  };
-
-  useEffect(() => {
-    void load();
-  }, []);
-
-  const doImport = async () => {
-    if (!importPath.trim()) {
-      setErr("先选一个 xkpack 补丁包文件。");
-      return;
-    }
-    setBusy(true);
-    setErr(null);
-    setMsg(null);
-    try {
-      const s = await teacherApi.contentImport(importPath.trim());
-      setStatus(s);
-      setMsg("补丁包导入成功");
-      setImportPath("");
-    } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "导入失败");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const doRollback = async () => {
-    setConfirmRollback(false);
-    setBusy(true);
-    setErr(null);
-    setMsg(null);
-    try {
-      const s = await teacherApi.contentRollback();
-      setStatus(s);
-      setMsg("已回滚到上一版本");
-    } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "回滚失败");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const toggleType = async (type: string, on: boolean) => {
-    const current = new Set(status?.enabled_types ?? []);
-    if (on) current.add(type);
-    else current.delete(type);
-    setBusy(true);
-    setErr(null);
-    try {
-      const s = await teacherApi.contentEnabledTypes(Array.from(current));
-      setStatus(s);
-    } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "设置失败");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // ★ 全量迁移：题库选择题 type=choice（qtype 再分单选/判断），
-  //   白名单口径必须与题库一致，否则 282 道选择题会被集中判分门禁拒绝。
-  const allTypes = [
-    { key: "word", label: "Word" },
-    { key: "excel", label: "Excel" },
-    { key: "ppt", label: "PPT" },
-    { key: "win", label: "Windows" },
-    { key: "net", label: "网络" },
-    { key: "choice", label: "选择 / 判断" },
-  ];
-
+/* ------------------------------------------------------------------ 帮助与诊断 */
+function HelpPanel({
+  info,
+  onGoPage,
+  onGoNet,
+}: {
+  info: TeacherSettings;
+  onGoPage?: (p: PageKey) => void;
+  onGoNet: () => void;
+}) {
   return (
     <div className="space-y-3">
       <Card className="px-4 py-3">
-        <div className="mb-3 text-[13px] font-semibold">内容版本</div>
-        {err ? (
-          <Alert tone="danger" title="错误">
-            {err}
-          </Alert>
-        ) : null}
-        {msg ? (
-          <div className="rounded-[8px] border border-brand/20 bg-brand-soft px-3 py-2 text-[12px] text-brand-dark">
-            {msg}
+        <div className="mb-2 text-[13px] font-semibold">出问题时先看这里</div>
+        <div className="space-y-1.5 text-[12px]">
+          <div className="grid grid-cols-[92px_1fr] gap-2">
+            <span className="text-ink-faint">运行日志</span>
+            <code className="break-all text-[11.5px]">%TEMP%\xk-shell.log</code>
           </div>
-        ) : null}
+          <div className="grid grid-cols-[92px_1fr] gap-2">
+            <span className="text-ink-faint">判分异常</span>
+            <span className="text-ink-sub">
+              先在「题库与判分」核对当前版本与题型开关 —— 题型没开，学生交卷会判分失败。
+            </span>
+          </div>
+          <div className="grid grid-cols-[92px_1fr] gap-2">
+            <span className="text-ink-faint">学生连不上</span>
+            <span className="text-ink-sub">
+              先看本机 IP 与收发统计，再查防火墙是否放行 19100/19101。
+              <button className="ml-1 text-brand-dark underline" onClick={onGoNet}>
+                去网络设置
+              </button>
+            </span>
+          </div>
+        </div>
+      </Card>
 
-        {!status ? (
-          <div className="text-[13px] text-ink-faint">正在读取…</div>
-        ) : (
-          <div className="space-y-3 text-[13px]">
-            <div className="flex items-center gap-2">
-              <span className="w-[92px] shrink-0 text-ink-sub">当前版本</span>
-              <code className="rounded-[8px] bg-card-alt px-2 py-0.5 text-[12px]">
-                {status.version || "（未激活）"}
-              </code>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-[92px] shrink-0 text-ink-sub">题目数量</span>
-              <span className="tnum">{status.question_count}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-[92px] shrink-0 text-ink-sub">服务端口</span>
-              <span className="tnum">{status.port}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-[92px] shrink-0 text-ink-sub">协议版本</span>
-              <span>{status.manifest?.required_student_protocol || "—"}</span>
-            </div>
-            {status.previous_version ? (
-              <div className="flex items-center gap-2">
-                <span className="w-[92px] shrink-0 text-ink-sub">上一版本</span>
-                <code className="rounded-[8px] bg-card-alt px-2 py-0.5 text-[12px]">
-                  {status.previous_version}
-                </code>
-              </div>
-            ) : null}
-            {status.versions.length > 0 ? (
-              <div className="border-t border-line pt-2">
-                <div className="mb-1 text-[12px] text-ink-sub">已安装版本</div>
-                <div className="space-y-1">
-                  {status.versions.map((v) => (
-                    <div key={v} className="flex items-center gap-2">
-                      <code className="rounded-[8px] bg-card-alt px-2 py-0.5 text-[12px]">
-                        {v}
-                      </code>
-                      {v === status.version ? (
-                        <Badge tone="ok">当前</Badge>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
+      <UsagePanel text={info.usage} onGoPage={onGoPage} onGoNet={onGoNet} />
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ 关于 */
+function AboutPanel({ info }: { info: TeacherSettings }) {
+  const [open, setOpen] = useState<"thanks" | "disclaimer" | null>(null);
+  return (
+    <div className="space-y-3">
+      <Card className="px-4 py-3">
+        <div className="mb-2 text-[13px] font-semibold">版本信息</div>
+        <div className="space-y-1.5 text-[12.5px]">
+          <div className="grid grid-cols-[92px_1fr] gap-2">
+            <span className="text-ink-faint">教师端</span>
+            <span>
+              {info.app ?? "信考讲练教师端"}　v{info.version ?? "—"}
+            </span>
           </div>
-        )}
+          <div className="grid grid-cols-[92px_1fr] gap-2">
+            <span className="text-ink-faint">配套学生端</span>
+            <span>{info.student ?? "—"}</span>
+          </div>
+          <div className="grid grid-cols-[92px_1fr] gap-2">
+            <span className="text-ink-faint">运行环境</span>
+            <span>{info.office ?? "—"}</span>
+          </div>
+        </div>
+        {info.features ? (
+          <div className="mt-3 border-t border-line pt-2.5">
+            <div className="mb-1 text-[12px] text-ink-faint">功能说明</div>
+            <pre className="whitespace-pre-wrap break-words font-sans text-[12.5px] leading-[1.7]">
+              {info.features}
+            </pre>
+          </div>
+        ) : null}
       </Card>
 
       <Card className="px-4 py-3">
-        <div className="mb-3 text-[13px] font-semibold">导入补丁包</div>
-        <div className="text-[12px] text-ink-sub">
-          导入 xkpack 内容补丁包（换题库或更新评分规则时用）。
-        </div>
-        <div className="mt-3 flex items-center gap-3">
-          <TextInput
-            value={importPath}
-            onChange={setImportPath}
-            placeholder="选一个 .xkpack 补丁包"
-            className="flex-1"
-          />
+        <div className="flex items-center gap-2">
           <Button
             size="sm"
             variant="secondary"
-            onClick={async () => {
-              if (isShell()) {
-                const p = await invoke<string | null>("pick_file", {
-                  title: "选择内容补丁包",
-                });
-                if (p) setImportPath(p);
-              } else {
-                setErr("浏览器环境不支持文件选择");
-              }
-            }}
+            onClick={() => setOpen(open === "thanks" ? null : "thanks")}
           >
-            浏览…
+            致谢
           </Button>
-          <Button size="sm" disabled={busy} onClick={() => void doImport()}>
-            导入
-          </Button>
-        </div>
-      </Card>
-
-      <Card className="px-4 py-3">
-        <div className="mb-3 text-[13px] font-semibold">版本回滚</div>
-        <div className="text-[12px] text-ink-sub">
-          若新版本有问题，可回滚到上一版本。当前课中正在做的学生不受影响。
-        </div>
-        <div className="mt-3">
           <Button
             size="sm"
-            variant="danger"
-            disabled={busy || !status?.previous_version}
-            onClick={() => setConfirmRollback(true)}
+            variant="secondary"
+            onClick={() => setOpen(open === "disclaimer" ? null : "disclaimer")}
           >
-            回滚到上一版本
+            免责声明
           </Button>
         </div>
+        {open ? (
+          <pre className="mt-2.5 whitespace-pre-wrap break-words border-t border-line pt-2.5 font-sans text-[12.5px] leading-[1.75]">
+            {(open === "thanks" ? info.thanks : info.disclaimer) ?? ""}
+          </pre>
+        ) : null}
       </Card>
-
-      <Card className="px-4 py-3">
-        <div className="mb-3 text-[13px] font-semibold">远程判分题型开关</div>
-        <div className="text-[12px] text-ink-sub">
-          勾选的题型由教师端集中判分；未勾选的题型学生端无法交卷判分（5.2.0 学生端为瘦壳，不带本地判分）。
-        </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {allTypes.map((t) => {
-            const on = (status?.enabled_types ?? []).includes(t.key);
-            return (
-              <label
-                key={t.key}
-                className={cn(
-                  "flex cursor-pointer items-center gap-1.5 rounded-[8px] border px-3 py-1.5 text-[12px]",
-                  on
-                    ? "border-brand bg-brand-soft text-brand-dark"
-                    : "border-line bg-card text-ink-sub",
-                )}
-              >
-                <input
-                  type="checkbox"
-                  checked={on}
-                  disabled={busy}
-                  onChange={(e) => void toggleType(t.key, e.target.checked)}
-                  className="accent-brand"
-                />
-                {t.label}
-              </label>
-            );
-          })}
-        </div>
-      </Card>
-
-      {confirmRollback ? (
-        <ConfirmDialog
-          title="回滚到上一版本？"
-          body="回滚后，新下发的题目将使用上一版本的题库与评分规则。当前课中正在做的学生不受影响。"
-          okText="回滚"
-          cancelText="取消"
-          danger
-          onCancel={() => setConfirmRollback(false)}
-          onOk={() => void doRollback()}
-        />
-      ) : null}
     </div>
   );
 }

@@ -42,6 +42,8 @@ import type {
   RosterHistory,
   SeatPlan,
   ContentStatus,
+  PatchPreview,
+  ContentHistory,
 } from "./apiTeacher";
 
 /** 顶栏筛选：班级 / 日期 / 是否含演示记录 */
@@ -420,4 +422,26 @@ export const teacherApi = {
     post<ContentStatus>("/api/teacher/content/enabled-types", { types }),
   /** 手动重试题库内容自动构建（顶栏失败态按钮） */
   contentRebuild: () => post<ContentStatus>("/api/teacher/content/rebuild", {}),
+
+  // ---- 5.2.1 增量补丁 / 版本历史 / 下课后生效 ----
+  /** 只试算：返回逐题明细，不改动任何数据 */
+  contentPatchPreview: (path: string) =>
+    post<PatchPreview>("/api/teacher/content/patch/preview", { path }),
+  /** 应用增量补丁；now=false 且正在上课时记为「待生效」 */
+  contentPatchImport: (path: string, now = false) =>
+    post<ContentStatus>("/api/teacher/content/patch/import", { path, now }),
+  /** 版本历史（含来源与当前/待生效标记） */
+  contentHistory: () => request<ContentHistory>("/api/teacher/content/history"),
+  /** 紧急立即切换待生效版本 */
+  contentPendingApply: () =>
+    post<{ applied: boolean; version: string; reason?: string }>(
+      "/api/teacher/content/pending/apply",
+      {},
+    ),
+  /** 取消待生效版本 */
+  contentPendingClear: () =>
+    post<{ cleared: boolean; version: string; status: ContentStatus }>(
+      "/api/teacher/content/pending/clear",
+      {},
+    ),
 };

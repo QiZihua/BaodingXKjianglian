@@ -585,6 +585,8 @@ export type ContentStatus = {
     counts?: Record<string, number>;
   };
   versions: string[];
+  /** 待生效版本（导了补丁但还没到下课/没切换）—— 空串表示没有 */
+  pending_version?: string;
   error: string;
   /** 8.1 后台自动构建进度（顶栏状态徽标读这里） */
   build: {
@@ -601,4 +603,66 @@ export type ContentVersion = {
   question_count: number;
   created_at: string;
   counts: Record<string, number>;
+};
+
+/** 增量补丁的逐题明细（预览与导入结果共用） */
+export type PatchChange = {
+  qid: number;
+  code: string;
+  type: string;
+  qtype?: string;
+  title: string;
+  /** add=新增题 del=删除题 mod=题干/素材等改动 score=只改评分口径 */
+  change: "add" | "del" | "mod" | "score";
+  fields: { name: string; old: string; new: string }[];
+  scores: { op: "plus" | "minus" | "edit"; text: string; from: string; to: string; was?: string }[];
+};
+
+export type PatchPreview = {
+  descriptor: {
+    base_version: string;
+    target_version: string;
+    created_at: string;
+    note: string;
+    removes: number;
+    files: number;
+    size: number;
+    name: string;
+  };
+  counts: {
+    added: number;
+    removed: number;
+    modified: number;
+    score_added: number;
+    score_removed: number;
+    score_edited: number;
+    questions_before: number;
+    questions_after: number;
+  };
+  items: PatchChange[];
+  truncated: number;
+  total: number;
+};
+
+/** 版本历史里的一行 */
+export type ContentHistoryItem = {
+  version: string;
+  questions: number;
+  counts: Record<string, number>;
+  rule_patch_version: string;
+  grader_engine_version: string;
+  created_at: string;
+  /** built=安装包内置/自动构建 patch=增量补丁 */
+  source: "built" | "patch" | string;
+  source_name: string;
+  current: boolean;
+  pending: boolean;
+};
+
+export type ContentHistory = {
+  ok: boolean;
+  items: ContentHistoryItem[];
+  pending: string;
+  versions: string[];
+  keep: number;
 };
