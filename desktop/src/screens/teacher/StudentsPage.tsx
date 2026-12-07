@@ -89,6 +89,7 @@ export default function StudentsPage({
   goal = 0,
   autoGoal = true,
   unsignedSeats = [],
+  seatMax = 0,
   onGoalChange,
   /** 由独立的「分组」页以 forceView="group" 调用；学生页自身的 tab 只有网格/列表 */
   forceView,
@@ -104,6 +105,8 @@ export default function StudentsPage({
   autoGoal?: boolean;
   /** 机号范围里没签到的机位（未签到，不算未达标） */
   unsignedSeats?: number[];
+  /** 本堂配置的最大机号；0 = 默认 54 个机位 */
+  seatMax?: number;
   onGoalChange?: (n: number | "auto") => void;
   forceView?: ForceView;
   onRefresh?: () => void;
@@ -455,6 +458,13 @@ export default function StudentsPage({
      分组：进入分组视图时先按当前人数自动分一次
      --------------------------------------------------------------- */
   const listSig = useMemo(() => list.map(keyOf).sort().join("|"), [list]);
+  const gridSeats = useMemo(
+    () => Math.max(54, seatMax || 0, ...students.map((s) => {
+      const no = seatOf(s.ip).no;
+      return no >= 1 && no <= 99 ? no : 0;
+    })),
+    [students, seatMax],
+  );
 
   /* 分组里的空座位（占位卡）不是人，做"名单是否覆盖"的校验时必须排除，
      否则 inGroups.size 永远大于人数 → 每次都判成"名单对不上" →
@@ -751,13 +761,22 @@ export default function StudentsPage({
           </>
         ) : (
           <>
-            <Select
-              value={sort}
-              onChange={changeSort}
-              options={SORTS.map((s) => ({ value: s.key, label: s.label }))}
-              className="w-[124px]"
-              ariaLabel="学生排序方式"
-            />
+            {view === "table" ? (
+              <Select
+                value={sort}
+                onChange={changeSort}
+                options={SORTS.map((s) => ({ value: s.key, label: s.label }))}
+                className="w-[124px]"
+                ariaLabel="学生排序方式"
+              />
+            ) : (
+              <span
+                className="shrink-0 rounded-[6px] border border-line bg-card-alt px-2 py-1 text-[11px] text-ink-faint"
+                title="网格按机号固定定位，不受排序影响；排序只作用于列表视图"
+              >
+                机号固定 · 9 列
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setOnlyOnline((v) => !v)}
@@ -850,6 +869,7 @@ export default function StudentsPage({
             ? ` · 未签到 ${unsignedSeats.length} 机位（不计入未达标）`
             : ""}
           {onlyOnline || onlyBelow ? ` · 当前显示 ${list.length} 人` : ""}
+          {view === "grid" ? ` · ${gridSeats} 个固定机位` : ""}
           {view === "group" && list.length > 0 ? ` · 平均正确率 ${avgRate}%` : ""}
         </span>
       </div>
@@ -862,7 +882,7 @@ export default function StudentsPage({
             callOf={callOf}
             freshOf={freshOf}
             onOpen={onOpenStudent}
-            order={order}
+            seatMax={seatMax}
             onCloseCall={(s) => void closeCall(s)}
           />
         </div>

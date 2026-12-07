@@ -1,26 +1,24 @@
-/* 网格视图：不可见槽位对齐（定稿 T07）
+/* 网格视图：固定机位网格（5.2.2）
  *
- * ★ 4.1.6：**网格不再支持拖动排序**（老师反馈网格卡片拖动容易误触，
- *   而且网格本来就是"按机号看全班"，顺序应该由数据决定）。
- *   现在卡片只做一件事：点击打开该学生详情。
- *   需要手动调位置时去「分组」视图拖 —— 那里拖拽的语义是"换组"，更明确。
+ * 口径（与老师确认）：
+ *   · 一行 9 个机位，默认 6 行 = 54 个卡片；超过 54 号机向下加行；
+ *   · 卡片位置只由**机号**决定：1 号在第一行第一个，10 号在第二行第一个；
+ *   · 空机位不递补，插一张虚线占位卡；未登录也保留在原位；
+ *   · 侧栏折叠/展开只改变可用宽度 → 9 列不变，卡片横向变宽/变窄。
  *
- * 槽位尺寸必须和 **4.1.3 的网格一致**（168×120、间距 10）：
- *   机房教师机要一屏看全班 56 人，1920 宽时是 9 列 × 7 行；
- *   槽位放大到 232/264 就只能排 6 列，一屏只看到 30 来人，老师得来回滚。
+ * 这意味着网格**不再使用历史拖拽顺序**，也不再按"在线/姓名/得分"排序；
+ * 那些排序只作用于列表视图。网格是座位图，顺序必须和机房一致。
  */
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TeacherCall, TeacherStudent } from "@/lib/apiTeacher";
-import { StuCard, keyOf } from "./StuCard";
-import Empty from "@/components/ui/Empty";
+import { StuCard, keyOf, seatOf, seatText } from "./StuCard";
 
-/* 与 4.1.3 的 `repeat(auto-fill,minmax(168px,1fr)) gap-2.5` + `h-[120px]` 对齐 */
 const GAP = 10;
-/* ★ 5.0.3：卡片从 4 行小字压到 3 层，120 的高度会剩一条空白带。
-   收到 104 —— 1366×768 下一屏从 5 行变 6 行，多看到 6 个学生。 */
+const COLS = 9;
 const SLOT_H = 104;
 const MIN_W = 168;
+const DEFAULT_SEATS = 54;
 
 type Props = {
   list: TeacherStudent[];
@@ -28,19 +26,38 @@ type Props = {
   /** 刚刚有提交、需要闪一下的学生 key */
   freshOf: Set<string>;
   onOpen: (s: TeacherStudent) => void;
-  /** 历史遗留的手动顺序（老版本拖出来的）：仍然生效，避免升级后顺序突然变 */
-  order: string[];
+  /** 本堂配置的机号范围（1-56 这类）；没配置时默认 54 */
+  seatMax?: number;
   /** 卡片黄铃一键结束呼叫 */
   onCloseCall?: (s: TeacherStudent) => void;
 };
 
+function EmptySeatCard({ seat, slotW }: { seat: number; slotW: number }) {
+  return (
+    <div
+      className="flex h-full w-full select-none flex-col items-center justify-center rounded-[12px] border border-dashed border-line-strong/60 bg-card-alt/25 text-ink-faint"
+      style={{ width: slotW }}
+      title={`${seatText(seat)} 号机还没有学生登录（固定机位占位）`}
+    >
+      <span className="tnum text-[15px] font-semibold leading-none text-ink-faint/80">
+        {seatText(seat)}
+      </span>
+      <span className="mt-1 text-[10.5px] leading-none">号机 · 未登录</span>
+    </div>
+  );
+}
+
 export default function GridBoard({
-  list, callOf, freshOf, onOpen, order, onCloseCall,
+  list,
+  callOf,
+  freshOf,
+  onOpen,
+  seatMax = 0,
+  onCloseCall,
 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
 
-  /* 列数随容器宽度变：168 宽起步，1920 宽时 9 列、一屏放完 56 人 */
   useLayoutEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
@@ -53,69 +70,106 @@ export default function GridBoard({
     return () => ro.disconnect();
   }, []);
 
-  const cols = Math.max(1, Math.floor((width + GAP) / (MIN_W + GAP)) || 1);
-  const slotW = cols > 0 ? Math.max(MIN_W, (width - GAP * (cols - 1)) / cols) : MIN_W;
+  /* 9 列固定；宽度变化只改每张卡的横向长度，不改变列数。 */
+  const slotW = width > 0
+    ? Math.max(1, (width - GAP * (COLS - 1)) / COLS)
+    : MIN_W;
 
-  /* 渲染顺序：老的手动顺序优先，没在 order 里的（新连上来的学生）补在末尾 */
-  const ordered = useMemo(() => {
-    const byKey = new Map(list.map((s) => [keyOf(s), s]));
-    const out: TeacherStudent[] = [];
-    for (const k of order) {
-      const s = byKey.get(k);
-      if (s) {
-        out.push(s);
-        byKey.delete(k);
+  const { bySeat, unseated, maxSeat } = useMemo(() => {
+    const map = new Map<number, TeacherStudent[]>();
+    const noSeat: TeacherStudent[] = [];
+    let maxNo = DEFAULT_SEATS;
+    for (const s of list) {
+      const { no } = seatOf(s.ip);
+      if (no >= 1 && no <= 99) {
+        const arr = map.get(no);
+        if (arr) arr.push(s);
+        else map.set(no, [s]);
+        if (no > maxNo) maxNo = no;
+      } else {
+        noSeat.push(s);
       }
     }
-    for (const s of byKey.values()) out.push(s);
-    return out;
-  }, [list, order]);
+    if (seatMax > maxNo) maxNo = Math.min(99, seatMax);
+    /* 同一机号有多个班/重名时，优先显示在线的那一个；其余用角标提示走列表。 */
+    for (const [no, arr] of map) {
+      arr.sort((a, b) => Number(b.online) - Number(a.online) || keyOf(a).localeCompare(keyOf(b)));
+      map.set(no, arr);
+    }
+    return { bySeat: map, unseated: noSeat, maxSeat: maxNo };
+  }, [list, seatMax]);
 
-  /* 只有"全部班级"时才逐卡显示班级 —— 一屏 56 张卡重复同一个班名是纯噪音 */
-  const showKlass = new Set(ordered.map((s) => s.klass)).size > 1;
-
-  const rows = Math.max(1, Math.ceil(ordered.length / cols));
+  const rows = Math.max(1, Math.ceil(maxSeat / COLS));
   const height = rows * SLOT_H + (rows - 1) * GAP;
-
-  if (ordered.length === 0) {
-    return (
-      <Empty
-        title="当前没有符合条件的学生"
-        hint="把「只看当前在线」关掉，就能看到全部学生"
-      />
-    );
-  }
+  const showKlass = new Set(list.map((s) => s.klass)).size > 1;
 
   return (
-    <div ref={wrapRef} className="relative" style={{ height }}>
-      {ordered.map((s, i) => {
-        const k = keyOf(s);
-        const x = (i % cols) * (slotW + GAP);
-        const y = Math.floor(i / cols) * (SLOT_H + GAP);
-        return (
-          <button
-            key={k}
-            type="button"
-            onClick={() => onOpen(s)}
-            title={`${s.klass} ${s.student}　　点击查看详情`}
-            /* 与卡片同圆角：透明包装按钮不该再画一圈方形光晕（4.3.1） */
-            className="glow-off absolute left-0 top-0 block cursor-pointer rounded-[12px] text-left"
-            style={{
-              width: slotW,
-              height: SLOT_H,
-              transform: `translate3d(${x}px, ${y}px, 0)`,
-            }}
-          >
-            <StuCard
-              s={s}
-              call={callOf.get(k)}
-              fresh={freshOf.has(k)}
-              showKlass={showKlass}
-              onCloseCall={onCloseCall}
-            />
-          </button>
-        );
-      })}
+    <div ref={wrapRef} className="min-w-0">
+      <div className="relative" style={{ height }}>
+        {Array.from({ length: maxSeat }, (_, i) => {
+          const seat = i + 1;
+          const candidates = bySeat.get(seat);
+          const s = candidates?.[0];
+          const x = (i % COLS) * (slotW + GAP);
+          const y = Math.floor(i / COLS) * (SLOT_H + GAP);
+
+          if (!s) {
+            return (
+              <div
+                key={`seat-${seat}`}
+                className="absolute left-0 top-0"
+                style={{
+                  width: slotW,
+                  height: SLOT_H,
+                  transform: `translate3d(${x}px, ${y}px, 0)`,
+                }}
+              >
+                <EmptySeatCard seat={seat} slotW={slotW} />
+              </div>
+            );
+          }
+
+          const extra = (candidates?.length ?? 1) - 1;
+          return (
+            <button
+              key={`seat-${seat}`}
+              type="button"
+              onClick={() => onOpen(s)}
+              title={`${seatText(seat)} 号机 · ${s.klass} ${s.student}${extra > 0 ? `（同机号还有 ${extra} 人，见列表）` : ""}　　点击查看详情`}
+              aria-label={`${seatText(seat)} 号机 ${s.klass} ${s.student}`}
+              className="glow-off absolute left-0 top-0 block cursor-pointer rounded-[12px] text-left"
+              style={{
+                width: slotW,
+                height: SLOT_H,
+                transform: `translate3d(${x}px, ${y}px, 0)`,
+              }}
+            >
+              <StuCard
+                s={s}
+                call={callOf.get(keyOf(s))}
+                fresh={freshOf.has(keyOf(s))}
+                showKlass={showKlass}
+                onCloseCall={onCloseCall}
+              />
+              {extra > 0 ? (
+                <span className="pointer-events-none absolute right-1.5 top-1.5 rounded-full border border-warn/30 bg-warn-soft px-1.5 py-[1px] text-[9px] font-semibold text-warn shadow-sm">
+                  +{extra}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
+      {unseated.length > 0 ? (
+        <div className="mt-2 rounded-[8px] border border-warn/30 bg-warn-soft px-3 py-2 text-[11px] leading-5 text-warn">
+          另有 {unseated.length} 人没有取到机号，无法放进固定机位：
+          <span className="ml-1 font-medium">
+            {unseated.map((s) => `${s.student}（${s.klass}）`).join("、")}
+          </span>
+          。请在「列表」视图查看或检查学生端 IP。
+        </div>
+      ) : null}
     </div>
   );
 }

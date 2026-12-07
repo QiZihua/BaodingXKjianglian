@@ -333,6 +333,7 @@ export default function TeacherMain() {
   const [assignNow, setAssignNow] = useState(0);
   const [autoGoal, setAutoGoal] = useState(true);
   const [unsignedSeats, setUnsignedSeats] = useState<number[]>([]);
+  const [seatMax, setSeatMax] = useState(0);
   const [calls, setCalls] = useState<TeacherCall[]>([]);
   const [net, setNet] = useState<TeacherNet | null>(null);
   const [banHelp, setBanHelp] = useState(false);
@@ -474,6 +475,7 @@ export default function TeacherMain() {
         setClassGoal(Number(st.goal || 0));
         setAutoGoal(st.autoGoal !== false);
         setUnsignedSeats(Array.isArray(st.unsignedSeats) ? st.unsignedSeats : []);
+        setSeatMax(Number(st.seatMax || 0));
         setCalls(cs.items ?? []);
         setNet(nt);
         setBanHelp(!!ban.on);
@@ -1172,6 +1174,7 @@ export default function TeacherMain() {
               goal={classGoal}
               autoGoal={autoGoal}
               unsignedSeats={unsignedSeats}
+              seatMax={seatMax}
               onGoalChange={changeGoal}
               onRefresh={() => void load(true)}
             />

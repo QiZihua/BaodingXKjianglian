@@ -403,6 +403,7 @@ def students(klass: str | None = None, day: str | None = None,
     # ★ 4.3.3 未达标识别：分子 = 本堂去重作答题数（reports），分母 = 在座名单
     #   （seen，一题不做的人也在里面）。课中才启用；未上课不显示达标线，
     #   免得把历史成绩当成「这堂课」来评判。
+    seat_max = 0
     try:
         d2 = db()
         g = d2.goal_state()
@@ -410,6 +411,7 @@ def students(klass: str | None = None, day: str | None = None,
         ans = d2.answered_map(sk, since) if since else {}
         goal = g["goal"] if since else 0
         unsigned = d2.unsigned_seats(sk, since) if since else []
+        seat_max = max(d2.parse_seats(d2.seats_spec()), default=0)
     except Exception:
         g, ans, goal, unsigned = {"auto": True, "assignCount": 0}, {}, 0, []
     for it in out:
@@ -427,6 +429,7 @@ def students(klass: str | None = None, day: str | None = None,
         "autoGoal": bool(g.get("auto", True)),
         "assignCount": int(g.get("assignCount") or 0),
         "unsignedSeats": unsigned,
+        "seatMax": seat_max,
     }}
 
 

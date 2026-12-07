@@ -109,6 +109,8 @@ export const teacherApi = {
       autoGoal?: boolean;
       assignCount?: number;
       unsignedSeats?: number[];
+      /** 本堂配置的最大机号（如 1-56）；0/缺省时前端按 54 个默认机位显示 */
+      seatMax?: number;
     }>("/api/teacher/students" + qs(f)),
 
   /** 呼叫状态（铃铛 / 红条） */
