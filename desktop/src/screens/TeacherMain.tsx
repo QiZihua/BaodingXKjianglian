@@ -7,7 +7,7 @@
  * ★ 空态、禁用、提示文案都照 3.x 的口径来 —— 老师换版本不该看到陌生的界面。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLiveEvents } from "@/lib/live";
 import { Badge, Button, Select, TextInput } from "@/components/ui/kit";
 import Modal from "@/components/Modal";
@@ -91,44 +91,49 @@ function NavButton({
   const beta = BETA_PAGES.has(pageKey);
   return (
     <button
+      data-nav-key={pageKey}
       onClick={() => onSelect(pageKey)}
       title={collapsed ? `${label}${beta ? " · Beta" : ""}` : beta ? `${label} · Beta 功能` : undefined}
       aria-label={beta ? `${label} Beta` : label}
+      aria-current={active ? "page" : undefined}
       className={cn(
-        "relative flex h-9 w-full items-center gap-2.5 rounded-[8px] px-3 text-[13px] text-left transition-colors",
+        "relative flex h-9 w-full items-center rounded-[8px] text-[13px] text-left transition-colors duration-200 motion-reduce:transition-none",
+        collapsed ? "justify-center gap-0 px-0" : "gap-2.5 px-3",
         active ? "bg-nav-active font-medium text-white" : "hover:bg-nav-hover",
       )}
     >
-      {active ? (
-        <span
-          aria-hidden
-          className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r-[3px] bg-brand shadow-[0_0_10px_rgba(59,130,246,.6)]"
-        />
-      ) : null}
       <NavIcon
         name={pageKey as NavIconName}
-        className={cn("h-4 w-4 shrink-0", active ? "opacity-100" : "opacity-75")}
+        className={cn(
+          "h-4 w-4 shrink-0 transition-opacity duration-200",
+          active ? "opacity-100" : "opacity-75",
+        )}
       />
-      {!collapsed ? (
-        <>
-          <span className="min-w-0 truncate">{label}</span>
-          {beta ? (
-            <span
-              className={cn(
-                "ml-auto shrink-0 rounded-[4px] border px-1 py-[1px] text-[10px] font-semibold leading-none tracking-[0.02em]",
-                active
-                  ? "border-white/25 bg-white/10 text-white/85"
-                  : "border-brand/35 bg-brand/10 text-brand-soft",
-              )}
-            >
-              Beta
-            </span>
-          ) : null}
-        </>
-      ) : beta ? (
+      <span
+        className={cn(
+          "min-w-0 overflow-hidden whitespace-nowrap transition-[max-width,opacity,transform] duration-200 ease-out motion-reduce:transition-none",
+          collapsed
+            ? "max-w-0 -translate-x-1 opacity-0"
+            : "max-w-[120px] translate-x-0 opacity-100",
+        )}
+      >
+        {label}
+      </span>
+      {beta && !collapsed ? (
+        <span
+          className={cn(
+            "ml-auto shrink-0 rounded-[4px] border px-1 py-[1px] text-[10px] font-semibold leading-none tracking-[0.02em] transition-opacity duration-200",
+            active
+              ? "border-white/25 bg-white/10 text-white/85"
+              : "border-brand/35 bg-brand/10 text-brand-soft",
+          )}
+        >
+          Beta
+        </span>
+      ) : beta && collapsed ? (
         <span
           aria-hidden
-          className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-brand ring-2 ring-brand/25"
+          className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-brand ring-2 ring-brand/25"
         />
       ) : null}
     </button>
@@ -270,6 +275,33 @@ export default function TeacherMain() {
     if (page !== "wrong") setWrongHotspot("");
   }, [page]);
   const [navCollapsed, setNavCollapsed] = useState(false);
+  /* ★ 5.2.1：单个滑动选中条。只动 transform，不动 top/height；
+     折叠侧栏、组标题、主题按钮都会改变按钮的 offsetTop，所以要重新量。 */
+  const navInnerRef = useRef<HTMLDivElement | null>(null);
+  const [navIndicatorY, setNavIndicatorY] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const root = navInnerRef.current;
+      if (!root) return;
+      const el = root.querySelector<HTMLElement>(`[data-nav-key="${page}"]`);
+      if (!el) {
+        setNavIndicatorY(null);
+        return;
+      }
+      setNavIndicatorY(el.offsetTop + Math.max(0, (el.offsetHeight - 24) / 2));
+    };
+    measure();
+    const raf = requestAnimationFrame(measure);
+    let ro: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined" && navInnerRef.current) {
+      ro = new ResizeObserver(measure);
+      ro.observe(navInnerRef.current);
+    }
+    return () => {
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+    };
+  }, [page, navCollapsed]);
 
   /* ?page=<键>：直接打开某个页面（回归/截图用；同学生端的 ?q= 一类钩子） */
   useEffect(() => {
@@ -699,29 +731,41 @@ export default function TeacherMain() {
       {/* ------------------------------ 侧栏（C01）------------------------------ */}
       <aside
         className={cn(
-          "flex shrink-0 flex-col bg-nav text-nav-ink transition-[width]",
+          "flex shrink-0 flex-col overflow-hidden bg-nav text-nav-ink transition-[width] duration-300 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none",
           navCollapsed ? "w-[56px]" : "w-[200px]",
         )}
       >
-        <div className="flex items-center gap-2 px-4 pt-4 pb-3">
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[15px] font-semibold text-white">
-              信考讲练
+        <div className={cn("flex items-center gap-2 pt-4 pb-3", navCollapsed ? "justify-center px-2" : "px-4")}>
+          {!navCollapsed ? (
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[15px] font-semibold text-white">
+                信考讲练
+              </div>
+              <div className="mt-0.5 overflow-hidden text-[12px] text-nav-ink/70">
+                {appLabel("教师端")}
+              </div>
             </div>
-            {!navCollapsed ? (
-              <div className="mt-0.5 text-[12px] text-nav-ink/70">{appLabel("教师端")}</div>
-            ) : null}
-          </div>
+          ) : null}
           <button
             onClick={() => setNavCollapsed((v) => !v)}
             title={navCollapsed ? "展开侧栏" : "收起侧栏（只剩图标）"}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[12px] text-nav-ink/70 hover:bg-nav-hover hover:text-white"
+            aria-expanded={!navCollapsed}
+            aria-controls="teacher-nav"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[12px] text-nav-ink/70 transition-colors hover:bg-nav-hover hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/25"
           >
             <SidebarToggleIcon collapsed={navCollapsed} className="h-4 w-4" />
           </button>
         </div>
 
-        <nav className="mt-1 flex-1 overflow-y-auto px-2">
+        <nav id="teacher-nav" className="mt-1 flex-1 overflow-y-auto px-2">
+          <div ref={navInnerRef} className="relative">
+            {navIndicatorY != null ? (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute left-0 top-0 z-10 h-6 w-[3px] rounded-r-[3px] bg-brand shadow-[0_0_10px_rgba(59,130,246,.6)] transition-transform duration-300 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none"
+                style={{ transform: `translateY(${navIndicatorY}px)` }}
+              />
+            ) : null}
           {/* 概览：置顶，不归组 */}
           <div className="space-y-0.5">
             {NAV_TOP.map((k) => (
@@ -739,13 +783,22 @@ export default function TeacherMain() {
           {/* 两个语义分组：上课（进行时）/ 数据（沉淀查看） */}
           {NAV_GROUPS.map((g) => (
             <div key={g.title} className="mt-3">
-              {navCollapsed ? (
-                <div className="mx-2 mb-1.5 border-t border-white/[0.08]" />
-              ) : (
-                <div className="px-3 pb-1.5 text-[10px] font-semibold tracking-[0.14em] text-white/35">
+              <div className="relative mb-1.5 h-4">
+                <div
+                  className={cn(
+                    "absolute inset-x-2 top-1/2 border-t border-white/[0.08] transition-opacity duration-200",
+                    navCollapsed ? "opacity-100" : "opacity-0",
+                  )}
+                />
+                <div
+                  className={cn(
+                    "px-3 text-[10px] font-semibold tracking-[0.14em] text-white/35 transition-opacity duration-200",
+                    navCollapsed ? "opacity-0" : "opacity-100",
+                  )}
+                >
                   {g.title}
                 </div>
-              )}
+              </div>
               <div className="space-y-0.5">
                 {g.keys.map((k) => (
                   <NavButton
@@ -773,6 +826,7 @@ export default function TeacherMain() {
                 onSelect={setPage}
               />
             ))}
+          </div>
           </div>
         </nav>
 
@@ -804,16 +858,19 @@ export default function TeacherMain() {
           </button>
         </div>
 
-        {/* 网络状态（C18）*/}
-        <div className="px-4 py-3 text-[12px] text-nav-ink/70">
-          <div className="flex items-center gap-1.5">
+        {/* 网络状态（C18）：收起时只留状态点，避免 56px 下文字被截成两行 */}
+        <div className={cn("py-3 text-[12px] text-nav-ink/70", navCollapsed ? "px-0 text-center" : "px-4")}>
+          <div
+            className={cn("flex items-center gap-1.5", navCollapsed && "justify-center")}
+            title={net?.running ? `监听中 · ${net.port}` : "未启动"}
+          >
             <span
               className={cn(
-                "h-1.5 w-1.5 rounded-full",
+                "h-1.5 w-1.5 shrink-0 rounded-full",
                 net?.running ? "bg-ok" : "bg-danger",
               )}
             />
-            {net?.running ? `监听中 · ${net.port}` : "未启动"}
+            {!navCollapsed ? (net?.running ? `监听中 · ${net.port}` : "未启动") : null}
           </div>
           {!navCollapsed ? (
             <>
