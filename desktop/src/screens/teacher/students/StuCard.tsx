@@ -459,11 +459,23 @@ export function GroupMemberCard({
   const full = s.lastTotal > 0 && s.lastScore >= s.lastTotal;
   /* 与网格大卡同一套三状态 / 积分，只是压缩到两行 */
   const points = s.points || 0;
-  const total = s.assignTotal || 0;
-  const done = s.assignDone || 0;
-  const inAssign = total > 0 && !s.roundDone;
+  const {
+    total,
+    full: assignFull,
+    answered: assignAnswered,
+    state: assignState,
+  } = assignProgressOf(s);
+  const inAssign = total > 0 && assignState !== "full";
   const roundDone = !!s.roundDone;
   const showScore = inAssign || hasScore;
+  const assignLabel =
+    assignState === "not_started"
+      ? "未开始"
+      : assignState === "all_submitted"
+        ? "已交齐"
+        : assignState === "expired"
+          ? "已截止"
+          : "下发";
 
   return (
     <div
@@ -523,10 +535,21 @@ export function GroupMemberCard({
       <div className="tnum flex items-baseline gap-1 text-[11px] leading-none">
         {inAssign ? (
           <>
-            <span className="shrink-0 rounded-[4px] bg-brand-soft px-0.5 text-[11px] font-semibold text-brand-dark">
-              下发
+            <span
+              className={cn(
+                "shrink-0 rounded-[4px] px-0.5 text-[10.5px] font-semibold",
+                assignState === "not_started"
+                  ? "bg-card-alt text-ink-sub"
+                  : assignState === "all_submitted"
+                    ? "bg-warn-soft text-warn"
+                    : assignState === "expired"
+                      ? "bg-danger-soft text-danger"
+                      : "bg-brand-soft text-brand-dark",
+              )}
+            >
+              {assignLabel}
             </span>
-            <span className="shrink-0 text-ink-faint">全对</span>
+            <span className="shrink-0 text-ink-faint">已交</span>
           </>
         ) : hasScore ? (
           <>
@@ -549,10 +572,13 @@ export function GroupMemberCard({
                 inAssign ? "text-brand-dark" : full ? "text-ok" : "text-ink",
               )}
             >
-              {inAssign ? done : s.lastScore}
+              {inAssign ? assignAnswered : s.lastScore}
               <span className="font-normal text-ink-faint">
                 /{inAssign ? total : s.lastTotal}
               </span>
+              {inAssign ? (
+                <span className="ml-1 font-normal text-ok">全对 {assignFull}</span>
+              ) : null}
             </span>
           </span>
         ) : points > 0 ? (

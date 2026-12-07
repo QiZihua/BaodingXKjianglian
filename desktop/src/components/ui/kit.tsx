@@ -232,6 +232,7 @@ export function Switch({
   label,
   description,
   ariaLabel,
+  title,
   className,
 }: {
   on?: boolean;
@@ -241,6 +242,7 @@ export function Switch({
   label?: ReactNode;
   description?: string;
   ariaLabel?: string;
+  title?: string;
   className?: string;
 }) {
   const track = (
@@ -287,6 +289,7 @@ export function Switch({
       aria-checked={on}
       aria-busy={loading || undefined}
       aria-label={ariaLabel || (typeof label === "string" ? label : undefined)}
+      title={title}
       disabled={disabled || loading}
       onClick={() => onChange(!on)}
       className={cn(
@@ -666,6 +669,7 @@ export function TextArea({
   required = false,
   rows = 4,
   autoFocus,
+  maxLength,
   id,
   name,
   title,
@@ -682,6 +686,7 @@ export function TextArea({
   required?: boolean;
   rows?: number;
   autoFocus?: boolean;
+  maxLength?: number;
   id?: string;
   name?: string;
   title?: string;
@@ -695,6 +700,7 @@ export function TextArea({
       name={name}
       rows={rows}
       value={value}
+      maxLength={maxLength}
       disabled={disabled}
       required={required}
       autoFocus={autoFocus}

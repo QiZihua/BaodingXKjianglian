@@ -27,11 +27,22 @@ import {
   isHole,
   keyOf,
   seatOf,
+  assignProgressOf,
+  type AssignState,
 } from "./StuCard";
 
 export type Group = { id: string; members: string[]; manual?: boolean };
 
 const DRAG_THRESHOLD = 4;
+type MemberFilter = "all" | Exclude<AssignState, "none">;
+const MEMBER_FILTERS: { key: MemberFilter; label: string; active: string }[] = [
+  { key: "all", label: "全部", active: "border-brand/40 bg-brand-soft text-brand-dark" },
+  { key: "not_started", label: "未开始", active: "border-line-strong bg-card-alt text-ink" },
+  { key: "working", label: "作答中", active: "border-brand/40 bg-brand-soft text-brand-dark" },
+  { key: "all_submitted", label: "已交齐", active: "border-warn/40 bg-warn-soft text-warn" },
+  { key: "full", label: "已全对", active: "border-ok/40 bg-ok-soft text-ok" },
+  { key: "expired", label: "已截止", active: "border-danger/40 bg-danger-soft text-danger" },
+];
 
 type Props = {
   /** 当前筛选/排序后的学生（查人 + 算正确率都基于它） */
@@ -117,7 +128,11 @@ function sortMembersBySeat(members: string[], byKey: Map<string, TeacherStudent>
   });
 }
 
-/** 组总体正确率：只算已交卷的人（没交卷的人不参与平均，否则会被拉低） */
+/** 组总体正确率：只算已交卷的人（没交卷的人不参与平均，否则会被拉低）。
+ *
+ * 口径必须和后端 `group_panel` 一致：用学生的**累计正确率 s.rate**，
+ * 不能用“最近一道题”的得分率 —— 否则教师端组头和组内学生端会算出两个名次。
+ */
 function groupRate(
   members: string[],
   byKey: Map<string, TeacherStudent>,
@@ -127,9 +142,8 @@ function groupRate(
   for (const k of members) {
     const s = byKey.get(k);
     if (!s) continue;
-    if (s.lastQid === null || s.lastQid === undefined) continue;
-    if (!(s.lastTotal > 0)) continue;
-    sum += s.lastScore / s.lastTotal;
+    if (s.count <= 0) continue;
+    sum += s.rate || 0;
     n += 1;
   }
   return { rate: n > 0 ? sum / n : null, graded: n };
@@ -249,6 +263,34 @@ export default function GroupBoard({
   onDeduct,
 }: Props) {
   const byKey = useMemo(() => new Map(list.map((s) => [keyOf(s), s])), [list]);
+  const [memberFilter, setMemberFilter] = useState<MemberFilter>("all");
+  const filterActive = memberFilter !== "all";
+  const memberCounts = useMemo(() => {
+    const m: Record<MemberFilter, number> = {
+      all: 0,
+      not_started: 0,
+      working: 0,
+      all_submitted: 0,
+      full: 0,
+      expired: 0,
+    };
+    for (const g of groups) {
+      for (const k of g.members) {
+        if (isHole(k)) continue;
+        const s = byKey.get(k);
+        const state = s ? assignProgressOf(s).state : "none";
+        if (state !== "none") {
+          m[state] += 1;
+          m.all += 1;
+        }
+      }
+    }
+    return m;
+  }, [groups, byKey]);
+  const hasAssign = memberCounts.all > 0;
+  useEffect(() => {
+    if (!hasAssign && memberFilter !== "all") setMemberFilter("all");
+  }, [hasAssign, memberFilter]);
 
   /* 组间排序 + 组内排序都在渲染层做：数据里存的只是"谁在哪组"。
    *
@@ -265,8 +307,9 @@ export default function GroupBoard({
       return { ...g, members, rate, graded };
     });
 
-    if (mode === "sequential") {
-      /* 组序保持生成顺序（g1…gN 即机号升序区间），手动拖人也不会跳组 */
+    /* 手动调整过任一组后固定组序：否则蛇形模式会按正确率重排，
+       老师刚记住的“第 3 组”可能因为一次拖人变成“第 2 组”。 */
+    if (mode === "sequential" || groups.some((g) => g.manual)) {
       return rows;
     }
     return rows.sort((a, b) => {
@@ -499,6 +542,7 @@ export default function GroupBoard({
     return { count: members.length, holes: members.filter(isHole).length, rate };
   };
 
+  const hasManual = view.some((g) => g.manual);
   if (view.length === 0) {
     return (
       <Empty
@@ -538,15 +582,58 @@ export default function GroupBoard({
         >
           撤销
         </button>
-        <button
-          type="button"
-          onClick={onRestore}
-          title="按当前人数重新自动分组（手动调整过的组会恢复）"
-          className="rounded-[8px] border border-line bg-card px-2.5 py-1 text-ink-sub transition-colors dur-fast hover:bg-card-alt"
-        >
-          恢复自动分组
-        </button>
+        {hasManual ? (
+          <button
+            type="button"
+            onClick={onRestore}
+            title="清掉手动调整，按当前参数重新自动分组"
+            className="rounded-[8px] border border-line bg-card px-2.5 py-1 text-ink-sub transition-colors dur-fast hover:bg-card-alt"
+          >
+            恢复自动分组
+          </button>
+        ) : null}
       </div>
+
+      {hasAssign ? (
+        <div
+          className="mb-2 flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="按成员本轮下发状态筛选"
+          title="只筛选成员卡，不改变分组结构；筛选中暂停拖拽"
+        >
+          <span className="shrink-0 text-[11px] text-ink-faint">成员状态</span>
+          {MEMBER_FILTERS.map((f) => {
+            const n = memberCounts[f.key];
+            const active = memberFilter === f.key;
+            const empty = f.key !== "all" && n === 0;
+            return (
+              <button
+                key={f.key}
+                type="button"
+                aria-pressed={active}
+                disabled={empty && !active}
+                onClick={() => {
+                  if (active && f.key !== "all") setMemberFilter("all");
+                  else setMemberFilter(f.key);
+                }}
+                className={cn(
+                  "h-6 shrink-0 rounded-full border px-2 text-[11px] font-medium transition-[background-color,border-color,color,opacity] duration-150",
+                  active
+                    ? cn(f.active, "font-semibold shadow-sm")
+                    : "border-line bg-card text-ink-sub hover:border-brand/40 hover:text-ink",
+                  empty && !active && "cursor-not-allowed opacity-40",
+                )}
+              >
+                {f.label}
+                <span className="tnum ml-1 font-normal opacity-70">{n}</span>
+              </button>
+            );
+          })}
+          {filterActive ? (
+            <span className="ml-1 text-[10px] text-warn">筛选中 · 拖拽暂停</span>
+          ) : null}
+        </div>
+      ) : null}
 
       <div
         ref={wrapRef}
@@ -555,16 +642,27 @@ export default function GroupBoard({
         {view.map((g, gi) => {
           const preview = previewOf(g);
           /* 组头人数 = 机位数（空座占名额），与「每组 N 人」设置同一个口径 */
-          const count = preview?.count ?? g.members.length;
-          const holes = preview?.holes ?? g.members.filter((k) => isHole(k)).length;
-          const rate = preview ? preview.rate : g.rate;
+          const visibleMembers = filterActive
+            ? g.members.filter((k) => {
+                if (isHole(k)) return false;
+                const member = byKey.get(k);
+                return !!member && assignProgressOf(member).state === memberFilter;
+              })
+            : g.members;
+          const count = preview?.count ?? (filterActive ? visibleMembers.length : g.members.length);
+          const holes = preview?.holes ?? (filterActive ? 0 : g.members.filter((k) => isHole(k)).length);
+          const rate = preview
+            ? preview.rate
+            : filterActive
+              ? groupRate(visibleMembers, byKey).rate
+              : g.rate;
           const online = g.members.filter((k) => byKey.get(k)?.online).length;
           const help = g.members.filter((k) => {
             const c = callOf.get(k);
             return c?.src === "student" && c.kind === "help" && c.state === "open";
           }).length;
           const drops = drop?.groupId === g.id;
-          const pct = rate === null ? 0 : Math.round(rate * 100);
+          const pct = rate === null ? null : Math.round(rate * 100);
 
           return (
             <section
@@ -579,13 +677,13 @@ export default function GroupBoard({
                 flashId === g.id && "anim-group-flash",
               )}
             >
-              {/* 组动作：悬停才出现（不占常态布局，56 人一屏时不挤） */}
-              {(onPushGroup || onReviewGroup) && (
-                <div className="absolute right-1.5 top-1.5 z-10 flex gap-1 opacity-0 transition-opacity dur-fast group-hover:opacity-100">
+              {/* 组动作：常驻在组头下方，不再依赖 hover（触摸屏/键盘也能用） */}
+              {(onPushGroup || onReviewGroup) ? (
+                <div className="mb-1 flex justify-end gap-1">
                   {onPushGroup ? (
                     <button
                       type="button"
-                      title="把本组信息（人数、整体正确率、错题最多的人）发到组内学生端"
+                      title="把本组信息（人数、整体正确率）发到组内学生端"
                       onClick={() =>
                         onPushGroup({
                           id: g.id,
@@ -596,9 +694,9 @@ export default function GroupBoard({
                           count,
                         })
                       }
-                      className="rounded-[8px] border border-line bg-card px-1.5 py-0.5 text-[11px] text-ink-sub hover:bg-card-alt"
+                      className="rounded-[6px] border border-line bg-card px-2 py-0.5 text-[10.5px] text-ink-sub transition-colors hover:border-brand/40 hover:bg-brand-soft hover:text-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
                     >
-                      下发
+                      下发组信息
                     </button>
                   ) : null}
                   {onReviewGroup ? (
@@ -615,13 +713,13 @@ export default function GroupBoard({
                           count,
                         })
                       }
-                      className="rounded-[8px] border border-line bg-card px-1.5 py-0.5 text-[11px] text-ink-sub hover:bg-card-alt"
+                      className="rounded-[6px] border border-line bg-card px-2 py-0.5 text-[10.5px] text-ink-sub transition-colors hover:border-brand/40 hover:bg-brand-soft hover:text-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
                     >
-                      评价
+                      评价全组
                     </button>
                   ) : null}
                 </div>
-              )}
+              ) : null}
               {/* ---------------- 组头（压缩成两行：组名/人数/正确率 + 细进度条） ---------------- */}
               <header className="mb-1.5 rounded-[8px] bg-card px-2 py-1.5 shadow-[0_1px_2px_rgba(27,34,51,.04)]">
                 <div className="flex items-baseline gap-1.5">
@@ -630,9 +728,9 @@ export default function GroupBoard({
                   </span>
                   <span
                     className="tnum shrink-0 text-[11px] text-ink-faint"
-                    title={`${count} 个机位${holes ? `，其中 ${holes} 个空座` : ""}`}
+                    title={`${count} 个机位${holes ? `，其中 ${holes} 个空位` : ""}`}
                   >
-                    {count} 人
+                    {count} 机位
                     {holes ? (
                       <b className="ml-0.5 font-normal opacity-70">空{holes}</b>
                     ) : null}
@@ -649,20 +747,13 @@ export default function GroupBoard({
                     / {view.length} 综合
                   </span>
                 </div>
-                <div className="mt-1 flex items-center gap-1 text-[11px] text-ink-faint">
-                  <span className="tnum">
-                    正确率 {pct}%
-                    <b className="ml-1 rounded-[4px] bg-card-alt px-1 font-semibold text-ink-sub">
-                      第{scored.rankRate.get(g.id) ?? "—"}
-                    </b>
-                  </span>
+                <div
+                  className="mt-1 flex items-center gap-1 text-[11px] text-ink-faint"
+                  title={`正确率第 ${scored.rankRate.get(g.id) ?? "—"} · 表现分第 ${scored.rankPerf.get(g.id) ?? "—"}`}
+                >
+                  <span className="tnum">正确率 {pct === null ? "—" : `${pct}%`}</span>
                   <span className="text-line-strong">·</span>
-                  <span className="tnum">
-                    表现 {scored.byId.get(g.id)?.score10 ?? 10} 分
-                    <b className="ml-1 rounded-[4px] bg-card-alt px-1 font-semibold text-ink-sub">
-                      第{scored.rankPerf.get(g.id) ?? "—"}
-                    </b>
-                  </span>
+                  <span className="tnum">表现 {scored.byId.get(g.id)?.score10 ?? 10} 分</span>
                   {scored.byId.get(g.id)?.deduct ? (
                     <span className="tnum ml-auto text-danger">
                       -{scored.byId.get(g.id)?.deduct}
@@ -673,16 +764,19 @@ export default function GroupBoard({
                   <div
                     className={cn(
                       "h-full rounded-full transition-[width] dur-data",
-                      pct >= 85 ? "bg-ok" : pct >= 60 ? "bg-brand" : "bg-warn",
+                      pct === null ? "bg-line" : pct >= 85 ? "bg-ok" : pct >= 60 ? "bg-brand" : "bg-warn",
                     )}
-                    style={{ width: `${pct}%` }}
+                    style={{ width: `${pct ?? 0}%` }}
                   />
                 </div>
               </header>
 
               {/* ---------------- 成员 ---------------- */}
               <div className="flex flex-col gap-1">
-                {g.members.map((k, mi) => {
+                {filterActive && visibleMembers.length === 0 ? (
+                  <div className="py-2 text-center text-[10.5px] text-ink-faint">本组没有匹配成员</div>
+                ) : null}
+                {visibleMembers.map((k, mi) => {
                   const showLine = drops && drop?.index === mi;
 
                   /* 空座位：只占位，不可拖、不可点、不可扣分 */
@@ -706,8 +800,12 @@ export default function GroupBoard({
                         <div className="mb-1 h-[2px] rounded-full bg-brand shadow-[0_0_0_3px_rgba(59,130,246,.15)]" />
                       ) : null}
                       <div
-                        onPointerDown={(e) => onDown(e, s, g.id)}
-                        className={cn("touch-none", drag?.key === k && "opacity-30")}
+                        onPointerDown={filterActive ? undefined : (e) => onDown(e, s, g.id)}
+                        className={cn(
+                          "touch-none",
+                          filterActive && "cursor-default",
+                          drag?.key === k && "opacity-30",
+                        )}
                       >
                         <GroupMemberCard
                           s={s}

@@ -16,7 +16,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Badge, Button, Select, TextInput } from "@/components/ui/kit";
+import { Badge, Button, Select, Switch, TextArea, TextInput } from "@/components/ui/kit";
 import { Tooltip } from "@/components/ui/feedback";
 import { useToast } from "@/components/ui/feedback";
 import { ApiError } from "@/lib/api";
@@ -28,7 +28,7 @@ import { teacherApi } from "@/lib/teacherApi";
 import type { TeacherCall, TeacherStudent } from "@/lib/apiTeacher";
 import { useLiveEvents } from "@/lib/live";
 import GridBoard from "./students/GridBoard";
-import GroupBoard, { buildGroups, type Group } from "./students/GroupBoard";
+import GroupBoard, { buildGroups, type Group, type GroupAction } from "./students/GroupBoard";
 import { assignProgressOf, callStateOf, fmtDur, isHole, keyOf, seatOf, type AssignState } from "./students/StuCard";
 import Empty from "@/components/ui/Empty";
 
@@ -63,6 +63,7 @@ const VIEWS: { key: View; label: string }[] = [
 const ORDER_KEY = "xk.stuorder.v1";
 const GROUP_SIZE_KEY = "xk.groupsize.v1";
 const GROUP_MODE_KEY = "xk.groupmode.v1";
+const GROUP_UNDO_KEY = "xk.groupundo.v1";
 
 function loadOrder(): string[] {
   try {
@@ -77,6 +78,31 @@ function loadOrder(): string[] {
 function saveOrder(v: string[]) {
   try {
     localStorage.setItem(ORDER_KEY, JSON.stringify(v.slice(0, 400)));
+  } catch {
+    /* 存储不可用就只保留内存态 */
+  }
+}
+
+function loadGroupUndo(): Group[][] {
+  try {
+    const raw = localStorage.getItem(GROUP_UNDO_KEY);
+    const arr = raw ? (JSON.parse(raw) as unknown) : null;
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter(Array.isArray)
+      .map((snap) => (snap as unknown[])
+        .filter((g): g is Group => !!g && typeof g === "object" && Array.isArray((g as Group).members))
+        .map((g) => ({ id: String(g.id || ""), members: g.members.map(String), manual: !!g.manual })))
+      .filter((snap) => snap.length > 0)
+      .slice(-5);
+  } catch {
+    return [];
+  }
+}
+
+function saveGroupUndo(v: Group[][]) {
+  try {
+    localStorage.setItem(GROUP_UNDO_KEY, JSON.stringify(v.slice(-5)));
   } catch {
     /* 存储不可用就只保留内存态 */
   }
@@ -157,7 +183,8 @@ export default function StudentsPage({
     }
   });
   const [groups, setGroups] = useState<Group[] | null>(null);
-  const [undoStack, setUndoStack] = useState<Group[][]>([]);
+  const [undoStack, setUndoStack] = useState<Group[][]>(() => loadGroupUndo());
+  useEffect(() => saveGroupUndo(undoStack), [undoStack]);
 
   /* ---------------- 课堂扣分（只扣分，一人扣分全组连坐） ---------------- */
   const [deductions, setDeductions] = useState<TeacherDeduction[]>([]);
@@ -168,7 +195,14 @@ export default function StudentsPage({
   const [raceMsg, setRaceMsg] = useState("");
   /* ★ 分组模式总开关（L0/L1）：开着分组页才可操作；WS 实时同步两端 */
   const [groupMode, setGroupMode] = useState(false);
+  const [groupModeBusy, setGroupModeBusy] = useState(false);
   const [groupModeMsg, setGroupModeMsg] = useState("");
+  const [groupsDirty, setGroupsDirty] = useState(false);
+  const [reviewGroup, setReviewGroup] = useState<GroupAction | null>(null);
+  const [reviewLevel, setReviewLevel] = useState("");
+  const [reviewText, setReviewText] = useState("");
+  const [reviewError, setReviewError] = useState("");
+  const [reviewBusy, setReviewBusy] = useState(false);
   const [deductTarget, setDeductTarget] = useState<{ s: TeacherStudent; group: string } | null>(
     null,
   );
@@ -218,12 +252,15 @@ export default function StudentsPage({
   const toggleGroupMode = async () => {
     const next = !groupMode;
     setGroupMode(next);
+    setGroupModeBusy(true);
     try {
       const r = await teacherApi.setGroupMode(next);
       setGroupModeMsg(r.message || "");
     } catch {
       setGroupMode(!next);
       setGroupModeMsg("开关没生效：内核没连上");
+    } finally {
+      setGroupModeBusy(false);
     }
     window.setTimeout(() => setGroupModeMsg(""), 4000);
   };
@@ -535,6 +572,7 @@ export default function StudentsPage({
           ? pg
           : buildGroups(list, groupSize, assignMode),
       );
+      setGroupsDirty(false);
       return;
     }
     setGroups((cur) => {
@@ -546,6 +584,7 @@ export default function StudentsPage({
       }
       return buildGroups(list, groupSize, assignMode);
     });
+    setGroupsDirty(false);
     /* 只在进入分组视图或名单变化时重建；人数/分配方式由"自动分组"按钮显式触发 */
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, listSig, pendingGroups, hydrated]);
@@ -555,6 +594,7 @@ export default function StudentsPage({
       if (cur) setUndoStack((st) => [...st.slice(-19), cur]);
       return buildGroups(list, groupSize, assignMode);
     });
+    setGroupsDirty(false);
   }, [list, groupSize, assignMode]);
 
   const applyGroups = useCallback((next: Group[], opts?: { manual?: boolean }) => {
@@ -569,10 +609,102 @@ export default function StudentsPage({
     setUndoStack((st) => {
       if (st.length === 0) return st;
       const prev = st[st.length - 1];
-      setGroups(prev);
+      /* 历史快照可能来自上一个班/上一条名单：只恢复当前名单里还存在的人，
+         空座保留。这样刷新后撤销不会把别班学生带进来。 */
+      const valid = new Set(list.map(keyOf));
+      const safe = prev
+        .map((g) => ({
+          ...g,
+          members: g.members.filter((k) => isHole(k) || valid.has(k)),
+        }))
+        .filter((g) => g.members.some((k) => !isHole(k)));
+      setGroups(safe);
       return st.slice(0, -1);
     });
+  }, [list]);
+
+  /** 把组内键映射回真实学生；空座位不是人，不能发给学生端。 */
+  const realMembersOf = useCallback(
+    (g: GroupAction) =>
+      g.members
+        .filter((k) => !isHole(k))
+        .map((k) => students.find((s) => keyOf(s) === k))
+        .filter((s): s is TeacherStudent => !!s)
+        .map((s) => ({ klass: s.klass, student: s.student })),
+    [students],
+  );
+
+  const pushGroupInfo = useCallback(
+    async (g: GroupAction) => {
+      const members = realMembersOf(g);
+      if (!members.length) {
+        toastApi.push({ message: "这一组没有学生，发不出去", tone: "warn" });
+        return;
+      }
+      try {
+        const r = await teacherApi.pushGroup({
+          name: g.name,
+          count: members.length,
+          rate: g.rate,
+          members,
+        });
+        toastApi.push({
+          message: `已发到 ${r.sent} 个学生端：${r.text}`,
+          tone: r.sent > 0 ? "ok" : "warn",
+        });
+      } catch (e) {
+        toastApi.push({
+          message: e instanceof ApiError ? e.message : "组信息发送失败",
+          tone: "danger",
+        });
+      }
+    },
+    [realMembersOf, toastApi],
+  );
+
+  const openGroupReview = useCallback((g: GroupAction) => {
+    setReviewGroup(g);
+    setReviewLevel("");
+    setReviewText("");
+    setReviewError("");
   }, []);
+
+  const sendGroupReview = async () => {
+    if (!reviewGroup) return;
+    const members = realMembersOf(reviewGroup);
+    if (!members.length) {
+      setReviewError("这一组没有学生，无法评价");
+      return;
+    }
+    if (!reviewLevel && !reviewText.trim()) {
+      setReviewError("至少选择一个等级，或写一句评语");
+      return;
+    }
+    setReviewBusy(true);
+    setReviewError("");
+    let sent = 0;
+    try {
+      for (const m of members) {
+        const r = await teacherApi.review({
+          klass: m.klass,
+          student: m.student,
+          level: reviewLevel,
+          text: reviewText.trim(),
+          push: true,
+        });
+        sent += Number(r.sent || 0);
+      }
+      toastApi.push({
+        message: `已评价 ${members.length} 人${sent ? `，下发到 ${sent} 个学生端` : ""}`,
+        tone: "ok",
+      });
+      setReviewGroup(null);
+    } catch (e) {
+      setReviewError(e instanceof ApiError ? e.message : "评价保存失败，请检查内核是否在运行");
+    } finally {
+      setReviewBusy(false);
+    }
+  };
 
   /* Ctrl+Z 撤销分组调整 */
   useEffect(() => {
@@ -609,10 +741,11 @@ export default function StudentsPage({
 
   const onlineCount = students.filter((s) => s.online).length;
   const belowCount = students.filter((s) => s.level === "zero" || s.level === "below").length;
+  const graded = list.filter((s) => (s.count || 0) > 0);
   const avgRate =
-    list.length > 0
-      ? Math.round((list.reduce((n, s) => n + (s.rate || 0), 0) / list.length) * 100)
-      : 0;
+    graded.length > 0
+      ? Math.round((graded.reduce((n, s) => n + (s.rate || 0), 0) / graded.length) * 100)
+      : null;
 
   return (
     <>
@@ -690,6 +823,67 @@ export default function StudentsPage({
         </Modal>
       ) : null}
 
+      {/* 组级评价：一次写入本组每位真实学生，并默认下发到学生端 */}
+      {reviewGroup ? (
+        <Modal
+          title={`评价${reviewGroup.name}`}
+          subtitle={`本组 ${realMembersOf(reviewGroup).length} 人。评价会写入每位学生，默认下发到学生端。`}
+          onClose={() => { if (!reviewBusy) setReviewGroup(null); }}
+          width={460}
+          footer={
+            <>
+              <Button variant="ghost" disabled={reviewBusy} onClick={() => setReviewGroup(null)}>
+                取消
+              </Button>
+              <Button variant="primary" className="ml-auto" loading={reviewBusy} onClick={() => void sendGroupReview()}>
+                保存并下发
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <span className="w-[64px] shrink-0 text-[12px] text-ink-sub">等级</span>
+              <Select
+                value={reviewLevel}
+                onChange={setReviewLevel}
+                options={[
+                  { value: "", label: "不设等级" },
+                  { value: "A", label: "A · 优秀" },
+                  { value: "B", label: "B · 良好" },
+                  { value: "C", label: "C · 待加强" },
+                  { value: "D", label: "D · 需重点帮助" },
+                ]}
+                className="w-[190px]"
+                ariaLabel="本组评价等级"
+              />
+            </div>
+            <div>
+              <label htmlFor="group-review-text" className="mb-1.5 block text-[12px] text-ink-sub">
+                评语 <span className="text-ink-faint">（可只选等级）</span>
+              </label>
+              <TextArea
+                id="group-review-text"
+                value={reviewText}
+                onChange={setReviewText}
+                rows={4}
+                maxLength={500}
+                placeholder="例如：分工清楚，遇到问题能先组内讨论，继续保持。"
+                ariaLabel="本组评语"
+                invalid={!!reviewError}
+                ariaDescribedBy={reviewError ? "group-review-error" : undefined}
+              />
+              <div className="mt-1 text-right text-[10.5px] text-ink-faint">{reviewText.length}/500</div>
+            </div>
+            {reviewError ? (
+              <div id="group-review-error" role="alert" className="text-[11px] text-danger">
+                {reviewError}
+              </div>
+            ) : null}
+          </div>
+        </Modal>
+      ) : null}
+
       {/* ------------------------------ 工具条 ------------------------------ */}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {/* 三视图分段控件（定稿：网格 / 列表）；分组视图由独立的「分组」页承载 */}
@@ -717,28 +911,16 @@ export default function StudentsPage({
           <>
             {/* 分组模式总开关（两级语义：开模式 → 再点开始竞赛） */}
             <span className="ml-1 flex items-center gap-2 border-l border-line pl-3">
-              <span className="text-[12px] font-medium text-ink-sub">分组模式</span>
-              <button
-                type="button"
-                aria-pressed={groupMode}
-                onClick={() => void toggleGroupMode()}
-                title={
-                  groupMode
-                    ? "关闭后分组页收起，学生端无任何分组 / 竞赛 UI"
-                    : "开启后分组布局可用（分好组、评价、下发、扣分）"
-                }
-                className={cn(
-                  "relative h-[20px] w-[36px] rounded-full transition-colors dur-fast",
-                  groupMode ? "bg-ok" : "bg-line-strong",
-                )}
-              >
-                <span
-                  className={cn(
-                    "absolute top-[2px] h-[16px] w-[16px] rounded-full bg-white shadow-sm transition-[left] dur-fast",
-                    groupMode ? "left-[18px]" : "left-[2px]",
-                  )}
-                />
-              </button>
+              <Switch
+                on={groupMode}
+                loading={groupModeBusy}
+                label="分组模式"
+                ariaLabel="分组模式"
+                title={groupMode
+                  ? "关闭后分组页收起，学生端无任何分组 / 竞赛 UI"
+                  : "开启后分组布局可用（分好组、评价、下发、扣分）"}
+                onChange={() => void toggleGroupMode()}
+              />
               {groupMode ? (
                 <button
                   type="button"
@@ -767,7 +949,10 @@ export default function StudentsPage({
                 <span className="ml-1 text-[12px] text-ink-faint">每组</span>
                 <Select
                   value={String(groupSize)}
-                  onChange={(v) => setGroupSize(Number(v))}
+                  onChange={(v) => {
+                    setGroupSize(Number(v));
+                    setGroupsDirty(true);
+                  }}
                   /* 2~30 全可选（机房班级人数从几个到几十个都有，别只给几个预设） */
                   options={Array.from({ length: 29 }, (_, i) => i + 2).map((n) => ({
                     value: String(n),
@@ -778,7 +963,10 @@ export default function StudentsPage({
                 />
                 <Select
                   value={assignMode}
-                  onChange={(v) => setAssignMode(v as "sequential" | "snake")}
+                  onChange={(v) => {
+                    setAssignMode(v as "sequential" | "snake");
+                    setGroupsDirty(true);
+                  }}
                   options={[
                     { value: "sequential", label: "按机号顺序" },
                     { value: "snake", label: "蛇形均衡" },
@@ -789,8 +977,12 @@ export default function StudentsPage({
                 <Button size="sm" variant="primary" onClick={regroups}>
                   自动分组
                 </Button>
-                <span className="text-[12px] text-ink-faint">
-                  {groups ? `已生成 ${groups.length} 组` : "尚未分组"}
+                <span className={cn("text-[12px]", groupsDirty ? "font-medium text-warn" : "text-ink-faint")}>
+                  {groupsDirty
+                    ? "参数已改，点「自动分组」生效"
+                    : groups
+                      ? `已生成 ${groups.length} 组`
+                      : "尚未分组"}
                 </span>
                 {raceMsg ? (
                   <span className="text-[11px] text-brand-dark">{raceMsg}</span>
@@ -969,7 +1161,9 @@ export default function StudentsPage({
             : ""}
           {onlyOnline || onlyBelow || assignFilter !== "all" ? ` · 当前显示 ${list.length} 人` : ""}
           {view === "grid" ? ` · ${gridSeats} 个固定机位` : ""}
-          {view === "group" && list.length > 0 ? ` · 平均正确率 ${avgRate}%` : ""}
+          {view === "group" && list.length > 0
+            ? ` · 平均正确率 ${avgRate === null ? "—" : `${avgRate}%`}`
+            : ""}
         </span>
       </div>
 
@@ -1008,6 +1202,8 @@ export default function StudentsPage({
               onRestore={regroups}
               deductOf={deductOf}
               onDeduct={(st, groupId) => setDeductTarget({ s: st, group: groupId })}
+              onPushGroup={(g) => void pushGroupInfo(g)}
+              onReviewGroup={openGroupReview}
               canUndo={undoStack.length > 0}
               onUndo={undo}
             />
