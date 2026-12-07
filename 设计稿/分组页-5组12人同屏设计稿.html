@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>分组页 · 5 组 × 12 人同屏设计稿</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root {
+      --bg: #f3f5f9;
+      --card: #ffffff;
+      --ink: #1f2937;
+      --sub: #64748b;
+      --faint: #94a3b8;
+      --line: #e2e8f0;
+      --line-strong: #cbd5e1;
+      --brand: #2563eb;
+      --brand-soft: #eff6ff;
+      --ok: #16a34a;
+      --ok-soft: #f0fdf4;
+      --warn: #d97706;
+      --warn-soft: #fffbeb;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --nav: #0f172a;
+      --nav-2: #162033;
+      --radius: 10px;
+    }
+    html, body { margin: 0; background: var(--bg); color: var(--ink); }
+    body {
+      font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      padding: 34px 0 50px;
+    }
+    .page { width: 1540px; margin: 0 auto; }
+    .kicker { color: var(--brand); font-size: 12px; letter-spacing: .16em; font-weight: 700; }
+    h1 { margin: 8px 0 6px; font-size: 28px; letter-spacing: -.02em; }
+    .lede { color: var(--sub); font-size: 13px; line-height: 1.9; margin: 0; max-width: 980px; }
+    .meta { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+    .pill { border: 1px solid var(--line); background: var(--card); border-radius: 99px; padding: 6px 10px; font-size: 11.5px; color: var(--sub); }
+    .pill b { color: var(--ink); font-weight: 600; }
+    .section { margin-top: 30px; }
+    .section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+    .section-head h2 { margin: 0; font-size: 17px; }
+    .section-head span { color: var(--faint); font-size: 12px; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; box-shadow: 0 2px 10px rgba(15,23,42,.035); }
+    .panel h3 { margin: 0 0 8px; font-size: 14px; }
+    .panel p { margin: 0; color: var(--sub); font-size: 12px; line-height: 1.8; }
+    .metric { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+    .metric div { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; background: #fbfcfe; }
+    .metric b { display: block; font-size: 18px; margin-bottom: 3px; }
+    .metric span { color: var(--faint); font-size: 10.5px; }
+    .note { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--warn-soft); border: 1px solid #fde68a; color: #92400e; font-size: 11.5px; line-height: 1.7; }
+    .note.red { background: var(--danger-soft); border-color: #fecaca; color: #991b1b; }
+    .browser { width: 1366px; margin: 0 auto; border: 1px solid #cfd8e3; border-radius: 14px; overflow: hidden; box-shadow: 0 16px 45px rgba(15,23,42,.12); background: #fff; }
+    .browser-bar { height: 30px; background: #e9eef5; border-bottom: 1px solid #d9e2ec; display: flex; align-items: center; padding: 0 12px; gap: 6px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #cbd5e1; }
+    .addr { margin-left: 10px; height: 18px; flex: 1; max-width: 410px; border-radius: 5px; background: #fff; border: 1px solid #d9e2ec; color: #94a3b8; font-size: 9px; display: flex; align-items: center; padding: 0 8px; }
+    .app { display: flex; height: 768px; background: var(--bg); }
+    .side { width: 200px; flex: none; background: var(--nav); color: #cbd5e1; display: flex; flex-direction: column; }
+    .brand { padding: 16px 16px 12px; color: #fff; font-size: 15px; font-weight: 700; }
+    .brand small { display: block; margin-top: 2px; color: #64748b; font-size: 11px; font-weight: 400; }
+    .nav { padding: 10px 8px; font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+    .nav .item { height: 30px; display: flex; align-items: center; gap: 9px; padding: 0 10px; border-radius: 7px; color: #94a3b8; }
+    .nav .item .ico { width: 14px; text-align: center; opacity: .8; }
+    .nav .item.active { background: #1e293b; color: #fff; }
+    .nav .group { padding: 14px 10px 4px; font-size: 9px; letter-spacing: .14em; color: #475569; font-weight: 700; }
+    .side-foot { margin-top: auto; padding: 12px 14px; border-top: 1px solid #1e293b; color: #64748b; font-size: 10px; line-height: 1.8; }
+    .main { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+    .top { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; background: var(--card); border-bottom: 1px solid var(--line); }
+    .top .class { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 13px; }
+    .select { height: 24px; border: 1px solid var(--line); border-radius: 6px; padding: 0 8px; color: var(--sub); font-size: 10.5px; display: flex; align-items: center; gap: 14px; background: #fff; }
+    .top .right { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+    .btn { height: 25px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--sub); font-size: 10.5px; display: inline-flex; align-items: center; padding: 0 9px; }
+    .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+    .toolbar { flex: none; padding: 8px 14px 4px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .seg { display: flex; background: #e8edf5; border-radius: 7px; padding: 2px; gap: 2px; }
+    .seg span { font-size: 10.5px; padding: 4px 9px; border-radius: 6px; color: var(--sub); }
+    .seg .on { background: #fff; color: var(--brand); font-weight: 700; box-shadow: 0 1px 3px rgba(15,23,42,.1); }
+    .toolbar .label { color: var(--faint); font-size: 10.5px; }
+    .switch { width: 36px; height: 20px; border-radius: 99px; background: var(--ok); position: relative; }
+    .switch::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 2px; left: 18px; box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+    .race { background: var(--brand); color: #fff; border-radius: 6px; padding: 5px 8px; font-size: 10.5px; font-weight: 600; }
+    .summary { flex: none; padding: 4px 14px 7px; color: var(--faint); font-size: 10.5px; display: flex; align-items: center; gap: 5px; }
+    .summary b { color: var(--sub); font-weight: 600; }
+    .filterbar { flex: none; padding: 0 14px 8px; display: flex; gap: 5px; align-items: center; }
+    .chip { height: 23px; border: 1px solid var(--line); border-radius: 99px; background: #fff; color: var(--sub); font-size: 10.5px; padding: 0 8px; display: inline-flex; align-items: center; gap: 4px; }
+    .chip b { color: var(--faint); font-weight: 500; }
+    .chip.on { border-color: #93c5fd; background: var(--brand-soft); color: #1d4ed8; font-weight: 700; }
+    .chip.quiet { background: #f8fafc; color: #94a3b8; }
+    .groups { flex: 1; min-height: 0; padding: 0 14px 12px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; align-items: start; }
+    .group { border: 1px solid var(--line); border-radius: 10px; background: #f8fafc; padding: 6px; min-width: 0; }
+    .group.flash { border-color: #86efac; box-shadow: 0 0 0 2px rgba(22,163,74,.08); }
+    .ghead { background: #fff; border-radius: 8px; padding: 7px 7px 6px; box-shadow: 0 1px 2px rgba(15,23,42,.04); position: relative; }
+    .gline1 { display: flex; align-items: center; gap: 5px; }
+    .gname { font-size: 12px; font-weight: 800; white-space: nowrap; }
+    .gcount { font-size: 10px; color: var(--faint); white-space: nowrap; }
+    .manual { font-size: 9px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); padding: 1px 5px; font-weight: 600; }
+    .rank { margin-left: auto; font-size: 12px; font-weight: 800; color: var(--brand); white-space: nowrap; }
+    .rank small { color: var(--faint); font-size: 9px; font-weight: 500; }
+    .more { width: 20px; height: 20px; border: 1px solid var(--line); border-radius: 5px; background: #fff; color: var(--faint); font-size: 12px; display: grid; place-items: center; }
+    .gline2 { margin-top: 5px; display: flex; align-items: center; gap: 5px; color: var(--faint); font-size: 9.5px; white-space: nowrap; }
+    .gline2 b { color: var(--ink); font-weight: 700; }
+    .gline2 .muted { color: var(--faint); font-weight: 500; }
+    .unsubmit { margin-left: auto; border-radius: 99px; background: var(--warn-soft); color: var(--warn); font-size: 9px; padding: 1px 5px; font-weight: 700; }
+    .gbar { height: 3px; border-radius: 99px; background: #e8edf5; margin-top: 6px; overflow: hidden; }
+    .gbar i { display: block; height: 100%; border-radius: 99px; background: var(--brand); }
+    .members { margin-top: 4px; display: flex; flex-direction: column; gap: 2px; }
+    .member { height: 31px; border: 1px solid #e7edf5; border-radius: 7px; background: #fff; display: flex; align-items: center; gap: 5px; padding: 0 5px; font-size: 10.5px; min-width: 0; }
+    .member:hover { border-color: #bfdbfe; box-shadow: 0 2px 6px rgba(37,99,235,.08); }
+    .seat { flex: none; width: 22px; height: 18px; border-radius: 4px; background: #f1f5f9; color: #475569; font-size: 9.5px; font-weight: 700; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
+    .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--ok); flex: none; }
+    .dot.off { background: #cbd5e1; }
+    .dot.help { background: var(--danger); }
+    .status { margin-left: auto; flex: none; font-size: 9px; color: var(--faint); font-variant-numeric: tabular-nums; }
+    .status.working { color: var(--brand); font-weight: 700; }
+    .status.done { color: var(--ok); font-weight: 700; }
+    .status.warn { color: var(--warn); font-weight: 700; }
+    .status.danger { color: var(--danger); font-weight: 700; }
+    .member.help { border-color: #fca5a5; background: #fff7f7; }
+    .member.calling { border-color: #fcd34d; background: #fffdf3; }
+    .member.full { border-color: #86efac; }
+    .hole { height: 31px; border: 1px dashed #cbd5e1; border-radius: 7px; background: #f8fafc; color: #94a3b8; font-size: 9px; display: flex; align-items: center; justify-content: center; gap: 4px; }
+    .menu { position: absolute; right: 4px; top: 28px; z-index: 5; width: 112px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: #fff; box-shadow: 0 10px 24px rgba(15,23,42,.14); }
+    .menu div { padding: 6px 7px; border-radius: 5px; color: var(--sub); font-size: 10px; }
+    .menu div:first-child { color: var(--ink); background: #f8fafc; }
+    .menu div:hover { background: var(--brand-soft); color: var(--brand); }
+    .callout { margin-top: 10px; border-radius: 8px; background: #eff6ff; border: 1px solid #bfdbfe; padding: 8px 10px; color: #1e40af; font-size: 10.5px; line-height: 1.7; }
+    .spec { display: grid; grid-template-columns: 1.05fr 1fr; gap: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+    th, td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--faint); font-weight: 600; font-size: 10px; }
+    td b { font-weight: 700; }
+    .tag { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 9.5px; font-weight: 700; }
+    .tag.ok { color: var(--ok); background: var(--ok-soft); }
+    .tag.warn { color: var(--warn); background: var(--warn-soft); }
+    .tag.info { color: var(--brand); background: var(--brand-soft); }
+    .tag.muted { color: var(--sub); background: #f1f5f9; }
+    .option { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
+    .option-head { padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+    .option-head b { font-size: 13px; }
+    .option-head span { color: var(--faint); font-size: 11px; }
+    .option-body { padding: 12px; background: #f8fafc; }
+    .mini-group { width: 250px; }
+    .mini-group .member { height: 31px; }
+    .two-col .members { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+    .two-col .member { height: 38px; padding: 0 4px; }
+    .two-col .seat { width: 20px; }
+    .two-col .name { font-size: 10px; }
+    .two-col .status { font-size: 8.5px; }
+    .footnote { margin-top: 12px; color: var(--faint); font-size: 10.5px; line-height: 1.8; }
+    .motion-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+    .motion { border: 1px solid var(--line); border-radius: 9px; padding: 10px; background: #fbfcfe; }
+    .motion b { display: block; font-size: 11px; margin-bottom: 4px; }
+    .motion span { color: var(--faint); font-size: 10px; line-height: 1.6; }
+  </style>
+</head>
+<body>
+<div class="page">
+  <div class="kicker">XK TEACHER · GROUP PAGE / DESIGN DRAFT</div>
+  <h1>分组页：5 组 × 12 人同屏设计稿</h1>
+  <p class="lede">
+    目标不是把现有分组卡缩小，而是把分组页从“卡片列表”改成“课堂座位分组板”：
+    一屏同时看到 5 个组、每组 12 个机位，组头和组员都能快速扫读，拖拽和状态更新不打断视线。
+  </p>
+  <div class="meta">
+    <span class="pill">设计目标 <b>1366 × 768 可用</b></span>
+    <span class="pill">分组上限 <b>5 组 × 12 人</b></span>
+    <span class="pill">当前内容区 <b>1166px</b>（侧栏展开）</span>
+    <span class="pill">建议组宽 <b>约 218–226px</b></span>
+  </div>
+
+  <div class="section">
+    <div class="section-head">
+      <h2>一、尺寸判断：为什么现在放不下</h2>
+      <span>现状 vs 目标</span>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <h3>现状</h3>
+        <p>
+          分组容器是 <b>minmax(232px, 1fr)</b>，1366 宽内容区实际只能排 4 列；
+          第 5 组被挤到第二行。组员卡 42px，12 人需要 504px，加上组头会超过一屏高度。
+        </p>
+        <div class="metric">
+          <div><b>4 + 1</b><span>组被拆成两行</span></div>
+          <div><b>42px</b><span>当前组员卡高</span></div>
+          <div><b>504px</b><span>12 人仅成员区</span></div>
+          <div><b>需要滚动</b><span>老师看不到全班</span></div>
+        </div>
+        <div class="note red">
+          结果：老师要上下滚动才能看到第 5 组，组间比较和拖人都会断。
+        </div>
+      </div>
+      <div class="panel">
+        <h3>建议</h3>
+        <p>
+          固定 <b>5 列</b>，组员卡压到 <b>31px</b>，组头压到 <b>52–56px</b>；
+          5 组在同一行，组内 12 人一列到底。宽屏只增加卡片横向长度，不增加行数。
+        </p>
+        <div class="metric">
+          <div><b>5 列</b><span>固定一屏</span></div>
+          <div><b>31px</b><span>组员卡高</span></div>
+          <div><b>≈446px</b><span>单组总高</span></div>
+          <div><b>≈570px</b><span>内容区可用高</span></div>
+        </div>
+        <div class="note">
+          1366 宽时单组约 226px；1920 宽时单组变宽，但仍然是 5 列、12 行，不改变阅读顺序。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-head">
+      <h2>二、方案 A（推荐）：五列同屏 · 单列 12 人</h2>
+      <span>组内按机号从上到下，最符合机房巡场</span>
+    </div>
+    <div class="browser">
+      <div class="browser-bar">
+        <i class="dot"></i><i class="dot"></i><i class="dot"></i>
+        <div class="addr">信考讲练教师端 / 分组</div>
+      </div>
+      <div class="app">
+        <aside class="side">
+          <div class="brand">信考讲练<small>教师端 5.2.1</small></div>
+          <div class="nav">
+            <div class="item"><span class="ico">▦</span>概览</div>
+            <div class="group">上课</div>
+            <div class="item"><span class="ico">▤</span>学生</div>
+            <div class="item active"><span class="ico">▥</span>分组 <span style="margin-left:auto;font-size:9px;background:#1d4ed8;padding:1px 4px;border-radius:99px;color:#fff">Beta</span></div>
+            <div class="item"><span class="ico">☆</span>奖励</div>
+            <div class="item"><span class="ico">▷</span>讲题</div>
+            <div class="item"><span class="ico">✕</span>错题</div>
+            <div class="group">数据</div>
+            <div class="item"><span class="ico">☷</span>名单</div>
+            <div class="item"><span class="ico">≡</span>排名</div>
+            <div class="item"><span class="ico">⌁</span>学情</div>
+            <div class="item"><span class="ico">◴</span>进度</div>
+            <div class="item"><span class="ico">⚙</span>设置</div>
+          </div>
+          <div class="side-foot">深色主题<br>监听中 · 19100<br>本机 172.16.23.204</div>
+        </aside>
+        <main class="main">
+          <div class="top">
+            <div class="class">26 班</div>
+            <div class="select">26 班 <span>⌄</span></div>
+            <div class="select">全部日期 <span>⌄</span></div>
+            <div class="right"><span class="btn">刷新</span><span class="btn primary">上课</span><span class="btn">禁止请教</span></div>
+          </div>
+          <div class="toolbar">
+            <div class="seg"><span>网格</span><span>列表</span></div>
+            <span class="label" style="margin-left:8px;border-left:1px solid var(--line);padding-left:10px">分组模式</span>
+            <span class="switch"></span>
+            <span class="race">开始竞赛</span>
+            <span class="label">每组</span>
+            <div class="select">12 人 <span>⌄</span></div>
+            <div class="select">按机号顺序 <span>⌄</span></div>
+            <span class="btn primary">自动分组</span>
+            <span class="label">已生成 5 组</span>
+          </div>
+          <div class="summary">
+            共 <b>59</b> 人 · 60 机位 · 5 行 × 12 机位 · 当前同一屏
+          </div>
+          <div class="filterbar">
+            <span class="label">成员状态</span>
+            <span class="chip on">全部 <b>60</b></span>
+            <span class="chip">未开始 <b>4</b></span>
+            <span class="chip">作答中 <b>18</b></span>
+            <span class="chip">已交齐 <b>12</b></span>
+            <span class="chip">已全对 <b>26</b></span>
+            <span class="chip quiet">已截止 <b>0</b></span>
+            <span class="label" style="margin-left:auto">再点一次取消</span>
+          </div>
+          <div class="groups">
+            <!-- group 1 -->
+            <section class="group">
+              <div class="ghead">
+                <div class="gline1">
+                  <span class="gname">第 1 组</span>
+                  <span class="gcount">12 机位</span>
+                  <span class="manual">手动</span>
+                  <span class="rank">2<small>/5 综合</small></span>
+                  <span class="more">⋯</span>
+                </div>
+                <div class="gline2"><span>正确率 <b>78%</b></span><span>·</span><span>表现 <b>10</b> 分</span><span class="unsubmit">未交 2</span></div>
+                <div class="gbar"><i style="width:78%"></i></div>
+                <div class="menu"><div>下发组信息</div><div>评价本组</div><div>查看本组</div></div>
+              </div>
+              <div class="members">
+                <div class="member"><span class="seat">01</span><span class="name">张小明</span><i class="dot"></i><span class="status working">5/8</span></div>
+                <div class="member"><span class="seat">02</span><span class="name">李欣怡</span><i class="dot"></i><span class="status done">全对</span></div>
+                <div class="member"><span class="seat">03</span><span class="name">王浩然</span><i class="dot off"></i><span class="status">未开始</span></div>
+                <div class="member full"><span class="seat">04</span><span class="name">赵雨桐</span><i class="dot"></i><span class="status done">全对✓</span></div>
+                <div class="member"><span class="seat">05</span><span class="name">陈子涵</span><i class="dot"></i><span class="status working">3/8</span></div>
+                <div class="member"><span class="seat">06</span><span class="name">周俊杰</span><i class="dot"></i><span class="status warn">8/8 未全对</span></div>
+                <div class="member"><span class="seat">07</span><span class="name">吴梦瑶</span><i class="dot"></i><span class="status working">6/8</span></div>
+                <div class="member"><span class="seat">08</span><span class="name">徐子轩</span><i class="dot off"></i><span class="status">未开始</span></div>
+                <div class="member"><span class="seat">09</span><span class="name">孙可欣</span><i class="dot"></i><span class="status done">全对✓</span></div>
+                <div class="member"><span class="seat">10</span><span class="name">马天宇</span><i class="dot"></i><span class="status working">4/8</span></div>
+                <div class="member help"><span class="seat">11</span><span class="name">高梓涵</span><i class="dot help"></i><span class="status danger">求助</span></div>
+                <div class="member"><span class="seat">12</span><span class="name">林子豪</span><i class="dot"></i><span class="status working">7/8</span></div>
+              </div>
+            </section>
+
+            <!-- group 2 -->
+            <section class="group">
+              <div class="ghead">
+                <div class="gline1"><span class="gname">第 2 组</span><span class="gcount">12 机位</span><span class="rank">3<small>/5 综合</small></span><span class="more">⋯</span></div>
+                <div class="gline2"><span>正确率 <b>72%</b></span><span>·</span><span>表现 <b>10</b> 分</span><span class="unsubmit">未交 1</span></div>
+                <div class="gbar"><i style="width:72%"></i></div>
+              </div>
+              <div class="members">
+                <div class="member"><span class="seat">13</span><span class="name">何雨欣</span><i class="dot"></i><span class="status working">6/8</span></div>
+                <div class="member full"><span class="seat">14</span><span class="name">郭俊熙</span><i class="dot"></i><span class="status done">全对✓</span></div>
+                <div class="member"><span class="seat">15</span><span class="name">唐嘉怡</span><i class="dot"></i><span class="status working">2/8</span></div>
+                <div class="member"><span class="seat">16</span><span class="name">冯子墨</span><i class="dot"></i><span class="status warn">8/8 未全对</span></div>
+                <div class="member"><span class="seat">17</span><span class="name">许若彤</span><i class="dot"></i><span class="status done">全对</span></div>
+                <div class="member"><span class="seat">18</span><span class="name">邓宇航</span><i class="dot off"></i><span class="status">未开始</span></div>
+                <div class="member"><span class="seat">19</span><span class="name">曹欣妍</span><i class="dot"></i><span class="status working">5/8</span></div>
+                <div class="member"><span class="seat">20</span><span class="name">彭子豪</span><i class="dot"></i><span class="status working">4/8</span></div>
+                <div class="member"><span class="seat">21</span><span class="name">曾诗涵</span><i class="dot"></i><span class="status done">全对</span></div>
+                <div class="member"><span class="seat">22</span><span class="name">肖宇轩</span><i class="dot"></i><span class="status working">7/8</span></div>
+                <div class="member"><span class="seat">23</span><span class="name">田雨萌</span><i class="dot"></i><span class="status working">3/8</span></div>
+                <div class="member"><span class="seat">24</span><span class="name">董家豪</span><i class="dot"></i><span class="status working">6/8</span></div>
+              </div>
+            </section>
+
+            <!-- group 3 -->
+            <section class="group">
+              <div class="ghead">
+                <div class="gline1"><span class="gname">第 3 组</span><span class="gcount">12 机位</span><span class="rank">1<small>/5 综合</small></span><span class="more">⋯</span></div>
+                <div class="gline2"><span>正确率 <b>85%</b></span><span>·</span><span>表现 <b>9</b> 分</span><span class="unsubmit">未交 0</span></div>
+                <div class="gbar"><i style="width:85%;background:var(--ok)"></i></div>
+              </div>
+              <div class="members">
+                <div class="member full"><span class="seat">25</span><span class="name">袁梦琪</span><i class="dot"></i><span class="status done">全对✓</span></div>
+                <div class="member full"><span class="seat">26</span><span class="name">蒋昊天</span><i class="dot"></i><span class="status done">全对✓</span></div>
+                <div class="member"><span class="seat">27</span><span class="name">余思远</span><i class="dot"></i><span class="status working">7/8</span></div>
+                <div class="member full"><span class="seat">28</span><span class="name">杜雨萱</span><i class="dot"></i><span class="status done">全对✓</span></div>
+                <div class="member"><span class="seat">29</span><span class="name">卢子涵</span><i class="dot"></i><span class="status working">6/8</span></div>
+                <div class="member full"><span class="seat">30</span><span class="name">魏嘉豪</span><i class="dot"></i><span class="status done">全对✓</span></div>
+                <div class="member"><span class="seat">31</span><span class="name">方雅静</span><i class="dot"></i><span class="status working">5/8</span></div>
+                <div class="member full"><span class="seat">32</span><span class="name">石俊杰</span><i class="dot"></i><span class="status done">全对✓</span></div>
+                <div class="member"><span class="seat">33</span><span class="name">姚可心</span><i class="dot"></i><span class="status working">8/8 未全对</span></div>
+                <div class="member full"><span class="seat">34</span><span class="name">谭子轩</span><i class="dot"></i><span class="status done">全对✓</span></div>
+                <div class="member"><span class="seat">35</span><span class="name">贺雨桐</span><i class="dot"></i><span class="status working">6/8</span></div>
+                <div class="member full"><span class="seat">36</span><span class="name">龚浩宇</span><i class="dot"></i><span class="status done">全对✓</span></div>
+              </div>
+            </section>
+
+            <!-- group 4 -->
+            <section class="group">
+              <div class="ghead">
+                <div class="gline1"><span class="gname">第 4 组</span><span class="gcount">12 机位</span><span class="rank">4<small>/5 综合</small></span><span class="more">⋯</span></div>
+                <div class="gline2"><span>正确率 <b>69%</b></span><span>·</span><span>表现 <b>8</b> 分</span><span class="unsubmit">未交 3</span></div>
+                <div class="gbar"><i style="width:69%;background:var(--warn)"></i></div>
+              </div>
+              <div class="members">
+                <div class="member"><span class="seat">37</span><span class="name">罗子涵</span><i class="dot"></i><span class="status working">5/8</span></div>
+                <div class="member"><span class="seat">38</span><span class="name">梁欣怡</span><i class="dot off"></i><span class="status">未开始</span></div>
+                <div class="member"><span class="seat">39</span><span class="name">宋家豪</span><i class="dot"></i><span class="status working">4/8</span></div>
+                <div class="member"><span class="seat">40</span><span class="name">谢雨欣</span><i class="dot"></i><span class="status warn">8/8 未全对</span></div>
+                <div class="member"><span class="seat">41</span><span class="name">韩子轩</span><i class="dot"></i><span class="status working">2/8</span></div>
+                <div class="member"><span class="seat">42</span><span class="name">崔梦瑶</span><i class="dot"></i><span class="status working">6/8</span></div>
+                <div class="member"><span class="seat">43</span><span class="name">潘俊熙</span><i class="dot off"></i><span class="status">未开始</span></div>
+                <div class="member"><span class="seat">44</span><span class="name">范可欣</span><i class="dot"></i><span class="status working">5/8</span></div>
+                <div class="member"><span class="seat">45</span><span class="name">彭浩然</span><i class="dot"></i><span class="status working">3/8</span></div>
+                <div class="member"><span class="seat">46</span><span class="name">陆雨桐</span><i class="dot"></i><span class="status working">7/8</span></div>
+                <div class="member"><span class="seat">47</span><span class="name">金子豪</span><i class="dot off"></i><span class="status">未开始</span></div>
+                <div class="member"><span class="seat">48</span><span class="name">顾欣妍</span><i class="dot"></i><span class="status working">6/8</span></div>
+              </div>
+            </section>
+
+            <!-- group 5 -->
+            <section class="group flash">
+              <div class="ghead">
+                <div class="gline1"><span class="gname">第 5 组</span><span class="gcount">12 机位</span><span class="rank">5<small>/5 综合</small></span><span class="more">⋯</span></div>
+                <div class="gline2"><span>正确率 <b>61%</b></span><span>·</span><span>表现 <b>10</b> 分</span><span class="unsubmit">未交 2</span></div>
+                <div class="gbar"><i style="width:61%;background:var(--warn)"></i></div>
+              </div>
+              <div class="members">
+                <div class="member"><span class="seat">49</span><span class="name">沈子墨</span><i class="dot"></i><span class="status working">4/8</span></div>
+                <div class="member"><span class="seat">50</span><span class="name">苏雨欣</span><i class="dot off"></i><span class="status">未开始</span></div>
+                <div class="member"><span class="seat">51</span><span class="name">叶俊杰</span><i class="dot"></i><span class="status working">5/8</span></div>
+                <div class="member"><span class="seat">52</span><span class="name">蒋可欣</span><i class="dot"></i><span class="status warn">8/8 未全对</span></div>
+                <div class="member"><span class="seat">53</span><span class="name">黄子轩</span><i class="dot"></i><span class="status working">6/8</span></div>
+                <div class="member"><span class="seat">54</span><span class="name">陈雨桐</span><i class="dot"></i><span class="status working">3/8</span></div>
+                <div class="member"><span class="seat">55</span><span class="name">周浩宇</span><i class="dot"></i><span class="status working">7/8</span></div>
+                <div class="member"><span class="seat">56</span><span class="name">吴欣怡</span><i class="dot off"></i><span class="status">未开始</span></div>
+                <div class="hole"><span>57 号机</span><span>· 空位</span></div>
+                <div class="member"><span class="seat">58</span><span class="name">郑子涵</span><i class="dot"></i><span class="status working">5/8</span></div>
+                <div class="member"><span class="seat">59</span><span class="name">王雨萌</span><i class="dot"></i><span class="status done">全对</span></div>
+                <div class="member"><span class="seat">60</span><span class="name">李俊熙</span><i class="dot"></i><span class="status working">2/8</span></div>
+              </div>
+            </section>
+          </div>
+        </main>
+      </div>
+    </div>
+    <div class="callout">
+      <b>方案 A 关键：</b>组内保持机号从上到下的单列顺序，12 人正好一列；
+      组头只保留“第几组 / 综合名次 / 正确率 / 表现 / 未交”，其余名次进 tooltip。
+      5 组固定一行，宽屏只增加组宽，不换行。
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-head">
+      <h2>三、组员卡与组头细节</h2>
+      <span>31px 单行卡，状态优先于分数</span>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <h3>组员卡：31px 单行</h3>
+        <p>
+          机号固定在左、姓名居中、状态在右。正常状态只显示“未开始 / 5/8 / 全对”；
+          求助和点名用底色和点强调；离线只把点变灰，不整行压暗，避免 60 张卡里“灰一片”看不清名字。
+        </p>
+        <div style="margin-top:12px;display:flex;flex-direction:column;gap:3px">
+          <div class="member"><span class="seat">01</span><span class="name">张小明</span><i class="dot"></i><span class="status working">5/8</span></div>
+          <div class="member"><span class="seat">02</span><span class="name">李欣怡</span><i class="dot"></i><span class="status done">全对✓</span></div>
+          <div class="member"><span class="seat">03</span><span class="name">王浩然</span><i class="dot off"></i><span class="status">未开始</span></div>
+          <div class="member help"><span class="seat">04</span><span class="name">赵雨桐</span><i class="dot help"></i><span class="status danger">求助</span></div>
+          <div class="member"><span class="seat">05</span><span class="name">陈子涵</span><i class="dot"></i><span class="status warn">8/8 未全对</span></div>
+        </div>
+        <div class="note">
+          拖动时只抬起 1px + 1.5% 缩放；落点画 2px 蓝色插入线，组头实时显示“人数 / 正确率 / 未交”预览。
+        </div>
+      </div>
+      <div class="panel">
+        <h3>组头：两行 + 一个更多菜单</h3>
+        <p>
+          组头不再塞三套名次。综合名次保留在主行；正确率名次、表现名次放进 tooltip。
+          “下发组信息 / 评价本组 / 查看本组”收进 <b>⋯</b> 菜单，避免 hover 才出现。
+        </p>
+        <div style="margin-top:12px;padding:8px;background:#f8fafc;border:1px solid var(--line);border-radius:10px">
+          <div class="ghead">
+            <div class="gline1"><span class="gname">第 1 组</span><span class="gcount">12 机位</span><span class="manual">手动</span><span class="rank">2<small>/5 综合</small></span><span class="more">⋯</span></div>
+            <div class="gline2"><span>正确率 <b>78%</b></span><span>·</span><span>表现 <b>10</b> 分</span><span class="unsubmit">未交 2</span></div>
+            <div class="gbar"><i style="width:78%"></i></div>
+          </div>
+        </div>
+        <div class="note">
+          没有已交卷学生时：正确率显示 <b>—</b>，不显示 0%；正确率名次同样显示 —，
+          不参与排名。组人数统一写“机位”，空位单独标注。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-head">
+      <h2>四、备选方案 B：双列 6 行</h2>
+      <span>更矮，但会打断按机号扫读</span>
+    </div>
+    <div class="grid2">
+      <div class="option two-col">
+        <div class="option-head"><b>B · 双列 6 行</b><span>适合只看组间对比，不适合巡场找人</span></div>
+        <div class="option-body">
+          <div class="mini-group group" style="width:100%">
+            <div class="ghead">
+              <div class="gline1"><span class="gname">第 1 组</span><span class="gcount">12 机位</span><span class="rank">2<small>/5</small></span><span class="more">⋯</span></div>
+              <div class="gline2"><span>正确率 <b>78%</b></span><span>·</span><span>表现 <b>10</b></span><span class="unsubmit">未交 2</span></div>
+              <div class="gbar"><i style="width:78%"></i></div>
+            </div>
+            <div class="members">
+              <div class="member"><span class="seat">01</span><span class="name">张小明</span><i class="dot"></i><span class="status working">5/8</span></div>
+              <div class="member"><span class="seat">02</span><span class="name">李欣怡</span><i class="dot"></i><span class="status done">全对</span></div>
+              <div class="member"><span class="seat">03</span><span class="name">王浩然</span><i class="dot off"></i><span class="status">未开始</span></div>
+              <div class="member"><span class="seat">04</span><span class="name">赵雨桐</span><i class="dot"></i><span class="status done">全对</span></div>
+              <div class="member"><span class="seat">05</span><span class="name">陈子涵</span><i class="dot"></i><span class="status working">3/8</span></div>
+              <div class="member"><span class="seat">06</span><span class="name">周俊杰</span><i class="dot"></i><span class="status warn">8/8</span></div>
+              <div class="member"><span class="seat">07</span><span class="name">吴梦瑶</span><i class="dot"></i><span class="status working">6/8</span></div>
+              <div class="member"><span class="seat">08</span><span class="name">徐子轩</span><i class="dot off"></i><span class="status">未开始</span></div>
+              <div class="member"><span class="seat">09</span><span class="name">孙可欣</span><i class="dot"></i><span class="status done">全对</span></div>
+              <div class="member"><span class="seat">10</span><span class="name">马天宇</span><i class="dot"></i><span class="status working">4/8</span></div>
+              <div class="member"><span class="seat">11</span><span class="name">高梓涵</span><i class="dot help"></i><span class="status danger">求助</span></div>
+              <div class="member"><span class="seat">12</span><span class="name">林子豪</span><i class="dot"></i><span class="status working">7/8</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>为什么不推荐 B</h3>
+        <p>
+          12 人拆成两列后，阅读顺序变成“左 1→右 1→左 2→右 2”，
+          老师按机号巡场时视线要 Z 字跳；组宽 218px 时每张卡只剩约 102px，
+          姓名和“已交 5/8”很容易被截断。
+        </p>
+        <div class="note">
+          如果以后要显示“每组 20+ 人”，可以再考虑双列；当前 12 人上限，A 更稳。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-head">
+      <h2>五、交互与动效清单</h2>
+      <span>不增加动画噪音，只强化操作反馈</span>
+    </div>
+    <div class="motion-row">
+      <div class="motion"><b>组员 hover</b><span>边框变蓝、阴影 1px；不放大卡片，避免 12 行网格抖动。</span></div>
+      <div class="motion"><b>拖拽中</b><span>浮起 1px / 1.5%；落点画 2px 插入线；组头实时预览人数、正确率、未交。</span></div>
+      <div class="motion"><b>松手</b><span>组头高亮 800ms；组员顺序按当前模式重排；空组卡片淡出移除。</span></div>
+      <div class="motion"><b>状态变化</b><span>正确率条/已交进度条 240ms；数据更新不改变组宽和行高。</span></div>
+    </div>
+    <div class="grid2" style="margin-top:14px">
+      <div class="panel">
+        <h3>尺寸与响应式</h3>
+        <table>
+          <tr><th>项目</th><th>规格</th></tr>
+          <tr><td>组列数</td><td><b>5 列固定</b>，不换行</td></tr>
+          <tr><td>组宽</td><td>1366 宽约 218–226px；1920 宽随容器变宽</td></tr>
+          <tr><td>组头</td><td>52–56px；两行 + 进度条</td></tr>
+          <tr><td>组员卡</td><td>31px 高，间距 2px</td></tr>
+          <tr><td>单组总高</td><td>≈ 52 + 12×31 + 11×2 ≈ 446px</td></tr>
+          <tr><td>窄屏</td><td>&lt;1280 允许横向滚动；组最小宽 190px，不拆行</td></tr>
+        </table>
+      </div>
+      <div class="panel">
+        <h3>操作入口</h3>
+        <table>
+          <tr><th>动作</th><th>入口</th></tr>
+          <tr><td>下发组信息</td><td>组头 <b>⋯</b> 菜单 → 下发组信息</td></tr>
+          <tr><td>评价全组</td><td>组头 <b>⋯</b> 菜单 → 评价本组</td></tr>
+          <tr><td>扣分</td><td>组员卡右侧「−」；hover/focus 都可见</td></tr>
+          <tr><td>撤销</td><td>分组工具栏“撤销” + <b>Ctrl+Z</b></td></tr>
+          <tr><td>筛选</td><td>成员状态 chip；筛选中暂停拖拽</td></tr>
+          <tr><td>无数据</td><td>正确率 / 名次显示 <b>—</b>，不显示 0% / 第 1</td></tr>
+        </table>
+      </div>
+    </div>
+    <div class="footnote">
+      设计稿只定义视觉与交互，不改分组、判分、下发、扣分的数据口径。
+      确认后再落代码；建议先按方案 A 实现，B 仅作为后续大组场景的备选。
+    </div>
+  </div>
+</div>
+</body>
+</html>
