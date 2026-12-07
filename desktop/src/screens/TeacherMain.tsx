@@ -1197,6 +1197,7 @@ export default function TeacherMain() {
               goal={classGoal}
               autoGoal={autoGoal}
               unsignedSeats={unsignedSeats}
+              seatMax={seatMax}
               onGoalChange={changeGoal}
             />
           ) : null}

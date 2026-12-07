@@ -22,6 +22,7 @@ type Props = {
   autoGoal?: boolean;
   /** 机号范围里没签到的机位（未签到，不算未达标） */
   unsignedSeats?: number[];
+  seatMax?: number;
   onGoalChange?: (n: number | "auto") => void;
 };
 

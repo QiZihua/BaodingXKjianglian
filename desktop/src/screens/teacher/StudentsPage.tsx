@@ -28,7 +28,7 @@ import { teacherApi } from "@/lib/teacherApi";
 import type { TeacherCall, TeacherStudent } from "@/lib/apiTeacher";
 import { useLiveEvents } from "@/lib/live";
 import GridBoard from "./students/GridBoard";
-import GroupBoard, { buildGroups, type Group, type GroupAction } from "./students/GroupBoard";
+import GroupBoard, { buildGroups, syncGroupsWithSeats, type Group, type GroupAction } from "./students/GroupBoard";
 import { assignProgressOf, callStateOf, fmtDur, isHole, keyOf, seatOf, type AssignState } from "./students/StuCard";
 import Empty from "@/components/ui/Empty";
 
@@ -570,7 +570,7 @@ export default function StudentsPage({
       setGroups(
         covers && inGroups.size === list.length
           ? pg
-          : buildGroups(list, groupSize, assignMode),
+          : buildGroups(list, groupSize, assignMode, seatMax),
       );
       setGroupsDirty(false);
       return;
@@ -578,24 +578,28 @@ export default function StudentsPage({
     setGroups((cur) => {
       /* 已经分过、且当前小组覆盖的人和现在名单一致 → 保留老师的手动调整 */
       if (cur) {
+        /* 后来上线的学生优先原地补进 hole（22 号上线 → hole(22) 变真人），
+           只有补不进去时才重建，避免冲掉老师手动调过的分组。 */
+        const synced = syncGroupsWithSeats(cur, list);
+        if (synced !== cur) return synced;
         const inGroups = realKeys(cur);
         const all = list.every((s) => inGroups.has(keyOf(s)));
         if (all && inGroups.size === list.length) return cur;
       }
-      return buildGroups(list, groupSize, assignMode);
+      return buildGroups(list, groupSize, assignMode, seatMax);
     });
     setGroupsDirty(false);
     /* 只在进入分组视图或名单变化时重建；人数/分配方式由"自动分组"按钮显式触发 */
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, listSig, pendingGroups, hydrated]);
+  }, [view, listSig, pendingGroups, hydrated, seatMax]);
 
   const regroups = useCallback(() => {
     setGroups((cur) => {
       if (cur) setUndoStack((st) => [...st.slice(-19), cur]);
-      return buildGroups(list, groupSize, assignMode);
+      return buildGroups(list, groupSize, assignMode, seatMax);
     });
     setGroupsDirty(false);
-  }, [list, groupSize, assignMode]);
+  }, [list, groupSize, assignMode, seatMax]);
 
   const applyGroups = useCallback((next: Group[], opts?: { manual?: boolean }) => {
     void opts;

@@ -149,22 +149,17 @@ function groupRate(
   return { rate: n > 0 ? sum / n : null, graded: n };
 }
 
-/** 座位断档最多补几张空卡。
- *  超过这个数说明不是"个别机器没人坐"，而是两排 / 两个区之间的整段空档，
- *  补出来会把一整组糊成虚线卡，反而看不清。
- *  这时直接跳过这段空档（当作两个区断开），不让它占名额。 */
-const MAX_HOLES = 4;
-
 /**
- * 把全班座位排成一条序列（小断档补空座），供「按机号」分组切块用。
+ * 把全班座位排成一条序列（**完整 1..最大机号**，任何空位都补空卡），
+ * 供「按机号」分组切块用。
  *
  * ★ 空座是**占名额**的：老师说的"每组 11 人"指 11 个**机位**，
- *   不是 11 个登录学生。某组有 2 台空机，就是 9 个学生 + 2 张空卡 = 11 个机位。
- *   否则组内卡片数会变成 13、跟座位表对不上，巡场反而找不到人。
+ *   不是 11 个登录学生。1 号空着也要占第一组第一个位置，不能把 2 号往前递补。
+ *   这和网格页的固定机位口径一致。
  *
  * 返回 null = 有机号读不出来，调用方退回"按学生数切"的旧口径。
  */
-function seatSlots(list: TeacherStudent[]): string[] | null {
+function seatSlots(list: TeacherStudent[], seatMax = 0): string[] | null {
   const bySeat = new Map<number, string[]>();
   for (const s of list) {
     const n = seatOf(s.ip).no;
@@ -173,20 +168,15 @@ function seatSlots(list: TeacherStudent[]): string[] | null {
     if (arr) arr.push(keyOf(s));
     else bySeat.set(n, [keyOf(s)]);
   }
-  const nums = [...bySeat.keys()].sort((a, b) => a - b);
-  if (nums.length === 0) return null;
+  let maxNo = Math.max(0, Math.min(99, Math.round(seatMax || 0)));
+  for (const n of bySeat.keys()) if (n > maxNo) maxNo = n;
+  if (maxNo <= 0) return null;
 
   const out: string[] = [];
-  let prev: number | null = null;
-  for (const n of nums) {
-    if (prev !== null) {
-      const gap = n - prev - 1;
-      if (gap > 0 && gap <= MAX_HOLES) {
-        for (let g = prev + 1; g <= n - 1; g += 1) out.push(holeKey(g));
-      }
-    }
-    out.push(...(bySeat.get(n) as string[]));
-    prev = n;
+  for (let n = 1; n <= maxNo; n += 1) {
+    const arr = bySeat.get(n);
+    if (arr) out.push(...arr);
+    else out.push(holeKey(n));
   }
   return out;
 }
@@ -208,6 +198,7 @@ export function buildGroups(
   list: TeacherStudent[],
   size: number,
   mode: "sequential" | "snake",
+  seatMax = 0,
 ): Group[] {
   const per = Math.max(1, Math.min(50, Math.round(size)));
 
@@ -231,18 +222,83 @@ export function buildGroups(
       .map((b, i) => ({ id: `g${i + 1}`, members: b }));
   }
 
-  const slots = seatSlots(list);
+  const slots = seatSlots(list, seatMax);
   if (!slots) return chunkByCount(list, per);
 
   /* 按机位切块：每 per 个座位一组，空座跟着占名额 */
   const out: Group[] = [];
   for (let i = 0; i < slots.length; i += per) {
     const chunk = slots.slice(i, i + per);
-    /* 整块都是空座的（大断档残留）直接丢掉，不占组号 */
-    if (!chunk.some((k) => !isHole(k))) continue;
+    /* 即使一整组都是空位也要保留：固定机位分组必须让“第 3 组”
+       始终对应 23–33，后面有人上线才能原地补进来。 */
     out.push({ id: `g${out.length + 1}`, members: chunk });
   }
   return out;
+}
+
+/** 把后来上线的学生补进固定机位里的空位。
+ *
+ * 关键场景：分组时 22 号不在，组里留下 hole(22)；之后 22 号登记上线，
+ * 这里把 hole(22) 原地替换成真实学生，**不重排、不重建其它组**，
+ * 老师手动调过的分组也不会丢。
+ */
+export function syncGroupsWithSeats(
+  groups: Group[],
+  list: TeacherStudent[],
+): Group[] {
+  if (!groups.length) return groups;
+  const byKey = new Map(list.map((s) => [keyOf(s), s]));
+  const bySeat = new Map<number, TeacherStudent[]>();
+  for (const s of list) {
+    const n = seatOf(s.ip).no;
+    if (n < 1 || n >= 999) continue;
+    const arr = bySeat.get(n);
+    if (arr) arr.push(s);
+    else bySeat.set(n, [s]);
+  }
+  const used = new Set<string>();
+  for (const g of groups) {
+    for (const k of g.members) if (!isHole(k) && byKey.has(k)) used.add(k);
+  }
+
+  let changed = false;
+  const next = groups.map((g) => ({ ...g, members: [...g.members] }));
+
+  /* 1) 空位 → 真实学生：只替换对应机号的 hole，位置不变 */
+  for (const g of next) {
+    for (let i = 0; i < g.members.length; i += 1) {
+      const k = g.members[i];
+      const seat = holeSeatOf(k);
+      if (seat === null) continue;
+      const candidate = (bySeat.get(seat) || []).find((s) => !used.has(keyOf(s)));
+      if (!candidate) continue;
+      g.members[i] = keyOf(candidate);
+      used.add(keyOf(candidate));
+      changed = true;
+    }
+  }
+
+  /* 2) 极端情况：分组数据里没有这个机位的 hole（老数据/手动删过），
+        按组内机号范围把人插进去，仍然不重建整组。 */
+  for (const [seat, arr] of bySeat) {
+    for (const s of arr) {
+      const k = keyOf(s);
+      if (used.has(k)) continue;
+      const target = next.find((g) => {
+        const nums = g.members
+          .map((m) => holeSeatOf(m) ?? seatNoOf(m, byKey))
+          .filter((n) => n >= 1 && n < 999);
+        return nums.length > 0 && Math.min(...nums) <= seat && seat <= Math.max(...nums);
+      });
+      if (!target) continue;
+      const at = target.members.findIndex((m) => (holeSeatOf(m) ?? seatNoOf(m, byKey)) > seat);
+      target.members.splice(at < 0 ? target.members.length : at, 0, k);
+      used.add(k);
+      changed = true;
+    }
+  }
+
+  return changed ? next : groups;
 }
 
 /* ---------------------------------------------------------------- 组件 */
