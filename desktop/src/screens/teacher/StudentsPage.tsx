@@ -29,13 +29,23 @@ import type { TeacherCall, TeacherStudent } from "@/lib/apiTeacher";
 import { useLiveEvents } from "@/lib/live";
 import GridBoard from "./students/GridBoard";
 import GroupBoard, { buildGroups, type Group } from "./students/GroupBoard";
-import { callStateOf, fmtDur, isHole, keyOf, seatOf } from "./students/StuCard";
+import { assignProgressOf, callStateOf, fmtDur, isHole, keyOf, seatOf, type AssignState } from "./students/StuCard";
 import Empty from "@/components/ui/Empty";
 
 type View = "grid" | "table" | "group";
 /** 分组视图现在由独立的「分组」页承载（forceView="group"），学生页自身只剩网格/列表 */
 type ForceView = "grid" | "table" | "group";
 type SortKey = "seat" | "name" | "rate" | "count" | "time";
+type AssignFilter = "all" | Exclude<AssignState, "none">;
+
+const ASSIGN_FILTERS: { key: AssignFilter; label: string; active: string }[] = [
+  { key: "all", label: "全部", active: "border-brand/40 bg-brand-soft text-brand-dark" },
+  { key: "not_started", label: "未开始", active: "border-line-strong bg-card-alt text-ink" },
+  { key: "working", label: "作答中", active: "border-brand/40 bg-brand-soft text-brand-dark" },
+  { key: "all_submitted", label: "已交齐", active: "border-warn/40 bg-warn-soft text-warn" },
+  { key: "full", label: "已全对", active: "border-ok/40 bg-ok-soft text-ok" },
+  { key: "expired", label: "已截止", active: "border-danger/40 bg-danger-soft text-danger" },
+];
 
 const SORTS: { key: SortKey; label: string }[] = [
   { key: "seat", label: "按机号" },
@@ -126,6 +136,8 @@ export default function StudentsPage({
   const [onlyOnline, setOnlyOnline] = useState(false);
   /** 4.3.3 只看本堂未达标（零作答 + 做得少），课中才有效 */
   const [onlyBelow, setOnlyBelow] = useState(false);
+  /** 5.2.2 本轮下发状态筛选：与「只看在线 / 只看未达标」叠加，不互斥 */
+  const [assignFilter, setAssignFilter] = useState<AssignFilter>("all");
 
   /* 网格手动顺序（拖动结果） */
   const [order, setOrder] = useState<string[]>(() => loadOrder());
@@ -401,10 +413,41 @@ export default function StudentsPage({
     return m;
   }, [calls]);
 
+  /* 本轮状态计数：用全班学生算，不跟着"只看在线"缩水 —— 否则按钮上的数字
+     会随着另一个筛选跳来跳去，老师没法判断全班还剩多少人没交。 */
+  const assignCounts = useMemo(() => {
+    const m: Record<AssignFilter, number> = {
+      all: students.length,
+      not_started: 0,
+      working: 0,
+      all_submitted: 0,
+      full: 0,
+      expired: 0,
+    };
+    for (const s of students) {
+      const { state } = assignProgressOf(s);
+      if (state !== "none") m[state] += 1;
+    }
+    return m;
+  }, [students]);
+  const hasAssign = useMemo(
+    () => students.some((s) => {
+      const { total, state } = assignProgressOf(s);
+      return total > 0 || state === "full";
+    }),
+    [students],
+  );
+  useEffect(() => {
+    if (!hasAssign && assignFilter !== "all") setAssignFilter("all");
+  }, [hasAssign, assignFilter]);
+
   /* 列表：排序只作用于副本，不改动父组件传进来的数组 */
   const list = useMemo(() => {
     let base = onlyOnline ? students.filter((s) => s.online) : students;
     if (onlyBelow && goal > 0) base = base.filter((s) => s.level !== "ok");
+    if (assignFilter !== "all") {
+      base = base.filter((s) => assignProgressOf(s).state === assignFilter);
+    }
     const arr = base.slice();
     arr.sort((a, b) => {
       switch (sort) {
@@ -425,7 +468,7 @@ export default function StudentsPage({
       }
     });
     return arr;
-  }, [students, onlyOnline, onlyBelow, goal, sort]);
+  }, [students, onlyOnline, onlyBelow, goal, sort, assignFilter]);
 
   /* ---------------------------------------------------------------
      新提交高亮（定稿：浅蓝底 1.6s 回到白色）
@@ -861,6 +904,62 @@ export default function StudentsPage({
         </span>
       </div>
 
+      {/* 本轮下发状态筛选：单行、可叠加；再点当前项取消回「全部」 */}
+      {hasAssign && view !== "group" ? (
+        <div
+          className="mb-2 flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="按本轮下发状态筛选"
+          title="计数按全班；与「只看在线」「只看未达标」叠加生效"
+        >
+          <span className="shrink-0 text-[11px] text-ink-faint">本轮状态</span>
+          {ASSIGN_FILTERS.map((f) => {
+            const n = assignCounts[f.key];
+            const active = assignFilter === f.key;
+            const empty = f.key !== "all" && n === 0;
+            return (
+              <button
+                key={f.key}
+                type="button"
+                aria-pressed={active}
+                disabled={empty && !active}
+                title={
+                  f.key === "all"
+                    ? "显示全部学生"
+                    : `${f.label} ${n} 人${empty ? "（当前没有）" : ""}；再点当前项取消`
+                }
+                onClick={() => {
+                  if (active && f.key !== "all") setAssignFilter("all");
+                  else setAssignFilter(f.key);
+                }}
+                className={cn(
+                  "h-6 shrink-0 rounded-full border px-2 text-[11px] font-medium transition-[background-color,border-color,color,opacity] duration-150",
+                  active
+                    ? cn(f.active, "font-semibold shadow-sm")
+                    : "border-line bg-card text-ink-sub hover:border-brand/40 hover:text-ink",
+                  empty && !active && "cursor-not-allowed opacity-40",
+                )}
+              >
+                {f.label}
+                <span className="tnum ml-1 font-normal opacity-70">{n}</span>
+              </button>
+            );
+          })}
+          {assignFilter !== "all" ? (
+            <button
+              type="button"
+              onClick={() => setAssignFilter("all")}
+              className="h-6 shrink-0 rounded-full px-1.5 text-[10.5px] text-ink-faint hover:text-brand-dark"
+            >
+              清除筛选
+            </button>
+          ) : null}
+          <span className="ml-auto hidden text-[10px] text-ink-faint/80 sm:inline">
+            再点一次取消
+          </span>
+        </div>
+      ) : null}
+
       <div className="mb-2 flex items-center gap-2 text-[12px] text-ink-faint">
         <span>
           共 {students.length} 人 · 在线 {onlineCount} 人
@@ -868,7 +967,7 @@ export default function StudentsPage({
           {unsignedSeats.length > 0
             ? ` · 未签到 ${unsignedSeats.length} 机位（不计入未达标）`
             : ""}
-          {onlyOnline || onlyBelow ? ` · 当前显示 ${list.length} 人` : ""}
+          {onlyOnline || onlyBelow || assignFilter !== "all" ? ` · 当前显示 ${list.length} 人` : ""}
           {view === "grid" ? ` · ${gridSeats} 个固定机位` : ""}
           {view === "group" && list.length > 0 ? ` · 平均正确率 ${avgRate}%` : ""}
         </span>
@@ -918,7 +1017,12 @@ export default function StudentsPage({
         </div>
       ) : (
         <div key="table" className="anim-view-in">
-          <StudentTable list={list} callOf={callOf} onOpen={onOpenStudent} />
+          <StudentTable
+            list={list}
+            callOf={callOf}
+            onOpen={onOpenStudent}
+            emptyHint={assignFilter !== "all" ? "本轮没有该状态的学生" : undefined}
+          />
         </div>
       )}
     </>
@@ -931,15 +1035,17 @@ function StudentTable({
   list,
   callOf,
   onOpen,
+  emptyHint,
 }: {
   list: TeacherStudent[];
   callOf: Map<string, TeacherCall>;
   onOpen: (s: TeacherStudent) => void;
+  emptyHint?: string;
 }) {
   if (list.length === 0) {
     return (
       <div className="py-16 text-center text-[13px] text-ink-faint">
-        当前没有在线的学生。把「只看当前在线」关掉就能看到全部。
+        {emptyHint || "当前没有在线的学生。把「只看当前在线」关掉就能看到全部。"}
       </div>
     );
   }

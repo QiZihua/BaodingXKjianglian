@@ -35,6 +35,35 @@ export function keyOf(s: TeacherStudent): string {
   return `${s.klass}\u0000${s.student}`;
 }
 
+export type AssignState = NonNullable<TeacherStudent["assignState"]>;
+
+/** 本轮下发进度：已交 / 全对 / 总题数 / 状态。
+ *  网格、分组、状态筛选按钮共用同一口径，避免三处各算一套。 */
+export function assignProgressOf(s: TeacherStudent): {
+  total: number;
+  full: number;
+  answered: number;
+  state: AssignState;
+} {
+  const total = Math.max(0, s.assignTotal || 0);
+  const full = Math.min(total, Math.max(0, s.assignFull ?? s.assignDone ?? 0));
+  const answered = Math.min(total, Math.max(full, s.assignAnswered ?? full));
+  const state: AssignState =
+    s.assignState ??
+    (total <= 0
+      ? s.roundDone
+        ? "full"
+        : "none"
+      : s.roundDone || full >= total
+        ? "full"
+        : answered >= total
+          ? "all_submitted"
+          : answered > 0
+            ? "working"
+            : "not_started");
+  return { total, full, answered, state };
+}
+
 /* ------------------------------------------------------- 空座位（占位卡） */
 
 /* 机房座位常常不连续（某台机器坏了 / 那排只坐了一半）。
@@ -127,21 +156,13 @@ export function StuCard({
      老师要先看出"谁还没动"（未开始），再看"做到哪了"（已交），
      最后才是"做对了多少"（全对）。旧版只有全对，0/8 和 5/8 看起来都像没动。 */
   const points = s.points || 0;
-  const assignTotal = s.assignTotal || 0;
-  const assignFull = Math.min(assignTotal, s.assignFull ?? s.assignDone ?? 0);
-  const assignAnswered = Math.min(assignTotal, s.assignAnswered ?? assignFull);
+  const {
+    total: assignTotal,
+    full: assignFull,
+    answered: assignAnswered,
+    state: assignState,
+  } = assignProgressOf(s);
   const roundDone = !!s.roundDone;
-  const assignState: NonNullable<TeacherStudent["assignState"]> =
-    s.assignState ??
-    (assignTotal <= 0
-      ? "none"
-      : roundDone || assignFull >= assignTotal
-        ? "full"
-        : assignAnswered >= assignTotal
-          ? "all_submitted"
-          : assignAnswered > 0
-            ? "working"
-            : "not_started");
   const showAssignLine = assignTotal > 0 && assignState !== "full";
   const assignAnsweredPct = assignTotal > 0
     ? Math.max(0, Math.min(100, (assignAnswered / assignTotal) * 100))
