@@ -2733,6 +2733,50 @@ SELECT a.nk, a.ns, COALESCE(sp.host,''), COALESCE(sp.ip,''), a.last_seen,
         return {(r[0] or "", r[1] or ""): min(n, int(r[2] or 0))
                 for r in rows}
 
+    def assign_round_answered(self, ids, since=0, klass=None, base_id=0):
+        """本轮下发题里「学生至少提交过一次」的去重题数 → ``{(klass, student): n}``。
+
+        与 ``assign_round_progress`` 的区别：后者只数**满分**题；这里数**已交**
+        （部分得分也算），用于卡片区分“未开始 / 作答中 / 已交齐”。
+        下发前已经满分的题仍按 5.1.3 的口径算已交，否则会出现“全对 1 题但
+        已交 0 题”的矛盾。
+        """
+        if not ids:
+            return {}
+        ph = ",".join("?" * len(ids))
+        w_k = " AND klass=?" if klass else ""
+        extra = [klass] if klass else []
+        base = int(base_id or 0)
+        since = int(since or 0)
+        if base:
+            inner = (
+                "SELECT klass, student, qid FROM reports "
+                "WHERE qid IN (%s) AND id > ? AND ts >= ?%s"
+                " UNION "
+                "SELECT r.klass, r.student, r.qid FROM reports r "
+                "WHERE r.qid IN (%s) AND r.total>0 AND r.score>=r.total "
+                "AND r.id <= ? AND r.ts >= ?"
+                " AND NOT EXISTS (SELECT 1 FROM reports r2"
+                "   WHERE r2.klass=r.klass AND r2.student=r.student"
+                "   AND r2.qid=r.qid AND r2.id > ?)%s"
+                % (ph, w_k, ph, w_k)
+            )
+            args = (list(ids) + [base, since] + extra
+                    + list(ids) + [base, since, base] + extra)
+        else:
+            inner = ("SELECT klass, student, qid FROM reports "
+                     "WHERE qid IN (%s) AND ts >= ?%s" % (ph, w_k))
+            args = list(ids) + [since] + extra
+        try:
+            rows = self.q.execute(
+                "SELECT klass, student, COUNT(DISTINCT qid) FROM (%s) "
+                "GROUP BY 1,2" % inner, args).fetchall()
+        except Exception:
+            return {}
+        n = len(ids)
+        return {(r[0] or "", r[1] or ""): min(n, int(r[2] or 0))
+                for r in rows}
+
     def mark_round_completions(self, ts, ids, since=0, klass=None, base_id=0):
         """把本轮已经全对的人**全部**落库（自动清 assign 之前必须调用）。
 

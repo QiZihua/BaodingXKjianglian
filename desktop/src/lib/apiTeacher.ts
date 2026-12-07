@@ -32,8 +32,16 @@ export type TeacherStudent = {
   points?: number;
   /** 本轮下发题中已全对的题数；null = 当前没有下发 */
   assignDone?: number | null;
+  /** 本轮下发题中已全对的题数（新语义别名，保留 assignDone 兼容） */
+  assignFull?: number | null;
+  /** 本轮下发题中至少提交过一次的去重题数 */
+  assignAnswered?: number | null;
   /** 本轮下发的总题数；null = 当前没有下发 */
   assignTotal?: number | null;
+  /** 本轮状态；old backend 缺省时前端按字段兜底 */
+  assignState?: "none" | "not_started" | "working" | "all_submitted" | "full" | "expired";
+  /** 本轮截止时间（Unix 秒）；0 = 不计时 */
+  assignDeadline?: number;
   /** 本轮已全部满分 → 完成态（绿边 + ✓ 角标） */
   roundDone?: boolean;
   /* ★ 4.3.3 本堂达标线（课中才有）：分子 = 本堂去重作答题数，

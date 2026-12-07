@@ -117,19 +117,54 @@ export function StuCard({
   const helping = state === "help";
   const calling = state === "calling";
   const hasScore = s.lastQid !== null && s.lastQid !== undefined;
-  const full = s.lastTotal > 0 && s.lastScore >= s.lastTotal;
+  const lastFull = s.lastTotal > 0 && s.lastScore >= s.lastTotal;
   const pct =
     s.lastTotal > 0 ? Math.max(0, Math.min(100, (s.lastScore / s.lastTotal) * 100)) : 0;
 
-  /* ★ 4.3.1 三状态：常规 / 下发中（蓝色 N/M）/ 本轮已完成（绿边 ✓）。
-     下发中只换"成绩那一行 + 色条"，姓名、机号、在线、角标位置都不动；
-     完成态回到常规数字（本堂口径），只换外观。积分三种状态都常驻。 */
+  /* ★ 5.2.2：本轮下发状态细化。
+       已交(assignAnswered) = 至少提交过一次的去重题数；
+       全对(assignFull)    = 最近一次提交满分的题数。
+     老师要先看出"谁还没动"（未开始），再看"做到哪了"（已交），
+     最后才是"做对了多少"（全对）。旧版只有全对，0/8 和 5/8 看起来都像没动。 */
   const points = s.points || 0;
-  const total = s.assignTotal || 0;
-  const done = s.assignDone || 0;
-  const inAssign = total > 0 && !s.roundDone;
+  const assignTotal = s.assignTotal || 0;
+  const assignFull = Math.min(assignTotal, s.assignFull ?? s.assignDone ?? 0);
+  const assignAnswered = Math.min(assignTotal, s.assignAnswered ?? assignFull);
   const roundDone = !!s.roundDone;
-  const assignPct = total > 0 ? Math.max(0, Math.min(100, (done / total) * 100)) : 0;
+  const assignState: NonNullable<TeacherStudent["assignState"]> =
+    s.assignState ??
+    (assignTotal <= 0
+      ? "none"
+      : roundDone || assignFull >= assignTotal
+        ? "full"
+        : assignAnswered >= assignTotal
+          ? "all_submitted"
+          : assignAnswered > 0
+            ? "working"
+            : "not_started");
+  const showAssignLine = assignTotal > 0 && assignState !== "full";
+  const assignAnsweredPct = assignTotal > 0
+    ? Math.max(0, Math.min(100, (assignAnswered / assignTotal) * 100))
+    : 0;
+  const assignFullPct = assignTotal > 0
+    ? Math.max(0, Math.min(100, (assignFull / assignTotal) * 100))
+    : 0;
+  const assignStateLabel = {
+    none: "",
+    not_started: "未开始",
+    working: "下发",
+    all_submitted: "已交齐",
+    full: "全对完成",
+    expired: "已截止",
+  }[assignState];
+  const assignStateClass =
+    assignState === "not_started"
+      ? "bg-card-alt text-ink-sub"
+      : assignState === "all_submitted"
+        ? "bg-warn-soft text-warn"
+        : assignState === "expired"
+          ? "bg-danger-soft text-danger"
+          : "bg-brand-soft text-brand-dark";
 
   return (
     <div
@@ -237,17 +272,26 @@ export function StuCard({
         ) : null}
       </div>
 
-      {/* 第二行：下发中换成蓝色「全对 N/M」；完成态加 ✓ 角标后回到常规数字 */}
-      <div className="mt-auto flex items-baseline gap-1">
-        {inAssign ? (
+      {/* 第二行：本轮下发状态。已交是主数字，全对是副数字；
+          全对完成后回到最近题号/得分，保留原来的成绩信息。 */}
+      <div className="mt-auto flex items-center gap-1">
+        {showAssignLine ? (
           <>
-            <span className="shrink-0 rounded-[4px] bg-brand-soft px-1 text-[11px] font-semibold text-brand-dark">
-              下发
+            <span className={cn("shrink-0 rounded-[4px] px-1 text-[10px] font-semibold", assignStateClass)}>
+              {assignStateLabel}
             </span>
-            <span className="shrink-0 text-[11px] text-ink-faint">全对</span>
-            <span className="tnum ml-auto text-[20px] font-semibold leading-none text-brand-dark">
-              {done}
-              <span className="text-[12px] font-normal text-ink-faint">/{total}</span>
+            <span className="flex min-w-0 flex-col leading-none">
+              <span className="text-[8.5px] text-ink-faint">已交</span>
+              <span className="tnum text-[17px] font-semibold leading-none text-ink">
+                {assignAnswered}
+                <span className="text-[10.5px] font-normal text-ink-faint">/{assignTotal}</span>
+              </span>
+            </span>
+            <span className="ml-auto flex shrink-0 flex-col text-right leading-none">
+              <span className="text-[8.5px] text-ink-faint">全对</span>
+              <span className={cn("tnum text-[12px] font-semibold leading-none", assignFull > 0 ? "text-ok" : "text-ink-faint")}>
+                {assignFull}
+              </span>
             </span>
           </>
         ) : !hasScore ? (
@@ -268,7 +312,7 @@ export function StuCard({
             <span
               className={cn(
                 "tnum ml-auto text-[20px] font-semibold leading-none transition-colors dur-data",
-                full ? "text-ok" : "text-ink",
+                lastFull ? "text-ok" : "text-ink",
               )}
             >
               {s.lastScore}
@@ -280,16 +324,32 @@ export function StuCard({
 
       {/* 色条：下发中画「本轮完成度」（蓝），其余仍是得分率（满分绿 / 不满分浅红）。
           宽度变化走 320ms 数据更新节奏。 */}
-      {inAssign || hasScore ? (
+      {showAssignLine ? (
+        <div
+          className="relative mt-1.5 h-[5px] w-full overflow-hidden rounded-full bg-viz-0"
+          title={`已交 ${assignAnswered}/${assignTotal} · 全对 ${assignFull}/${assignTotal}`}
+        >
+          {/* 绿段=全对，蓝段=已交未全对，剩下灰段=未交 */}
+          <div
+            className="absolute inset-y-0 left-0 rounded-full bg-ok transition-[width] dur-data"
+            style={{ width: `${assignFullPct}%` }}
+          />
+          <div
+            className="absolute inset-y-0 rounded-full bg-brand transition-[left,width] dur-data"
+            style={{
+              left: `${assignFullPct}%`,
+              width: `${Math.max(0, assignAnsweredPct - assignFullPct)}%`,
+            }}
+          />
+        </div>
+      ) : hasScore ? (
         <div className="mt-1.5 h-[5px] w-full overflow-hidden rounded-full bg-viz-0">
           <div
             className={cn(
               "h-full rounded-full transition-[width] dur-data",
-              /* 新一批下发：色条从 0 涨起（origin-left + scaleX）。尺寸不变，只动 transform。 */
-              inAssign && "origin-left animate-[xk-bar-rise_var(--motion-data)_var(--ease-standard)]",
-              inAssign ? "bg-brand" : full ? "bg-ok" : "bg-viz-2",
+              lastFull ? "bg-ok" : "bg-viz-2",
             )}
-            style={{ width: `${inAssign ? assignPct : pct}%` }}
+            style={{ width: `${pct}%` }}
           />
         </div>
       ) : null}

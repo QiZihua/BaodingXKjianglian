@@ -387,18 +387,38 @@ def students(klass: str | None = None, day: str | None = None,
         #   （学生端 16/17、卡片第二行 16/17 同源，这里不一起改就会两边不一致）
         prog = (d.assign_round_progress(a["ids"], since, sk,
                                         a.get("base_id") or 0) if a else {})
+        ansr = (d.assign_round_answered(a["ids"], since, sk,
+                                        a.get("base_id") or 0) if a else {})
     except Exception:
-        a, pts, comp, prog = None, {}, set(), {}
+        a, pts, comp, prog, ansr = None, {}, set(), {}, {}
     total = len(a["ids"]) if a else 0
     for it in out:
         key = "%s\u0000%s" % (it["klass"], it["student"])
         done = int(prog.get((it["klass"], it["student"])) or 0) if a else 0
+        attempted = int(ansr.get((it["klass"], it["student"])) or 0) if a else 0
         it["points"] = int(pts.get(key) or 0)
         it["assignDone"] = done if a else None
+        it["assignFull"] = done if a else None
+        it["assignAnswered"] = attempted if a else None
         it["assignTotal"] = total if a else None
         # 下发已结束（全班完成自动清 / 老师手动结束）也要保住已完成者的
         # 绿边 ✓；新一轮下发时 comp 只认新 ts，历史完成态自然退掉。
-        it["roundDone"] = bool(key in comp or (a and done >= total))
+        round_done = bool(key in comp or (a and done >= total))
+        it["roundDone"] = round_done
+        deadline = float(a.get("deadline_ts") or 0) if a else 0
+        it["assignDeadline"] = deadline
+        if not a:
+            it["assignState"] = "full" if round_done else "none"
+        elif done >= total:
+            it["assignState"] = "full"
+        elif deadline and now > deadline:
+            it["assignState"] = "expired"
+        elif attempted >= total:
+            it["assignState"] = "all_submitted"
+        elif attempted > 0:
+            it["assignState"] = "working"
+        else:
+            it["assignState"] = "not_started"
 
     # ★ 4.3.3 未达标识别：分子 = 本堂去重作答题数（reports），分母 = 在座名单
     #   （seen，一题不做的人也在里面）。课中才启用；未上课不显示达标线，
