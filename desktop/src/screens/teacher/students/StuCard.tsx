@@ -446,145 +446,100 @@ export function GroupMemberCard({
   call,
   dragging = false,
   manual = false,
+  variant = "row",
 }: {
   s: TeacherStudent;
   call?: TeacherCall;
   dragging?: boolean;
-  /** 手动调整过的组：卡片右上角显示抓手点，暗示可以拖 */
+  /** 手动调整过的组：卡片右侧显示抓手点，暗示可以拖 */
   manual?: boolean;
+  /** row = 12 人以内单行 31px；tile = 13–20 人双列两行 37px */
+  variant?: "row" | "tile";
 }) {
   const seat = seatOf(s.ip);
   const state = callStateOf(call);
   const hasScore = s.lastQid !== null && s.lastQid !== undefined;
-  const full = s.lastTotal > 0 && s.lastScore >= s.lastTotal;
-  /* 与网格大卡同一套三状态 / 积分，只是压缩到两行 */
+  const { total, full, answered, state: assignState } = assignProgressOf(s);
   const points = s.points || 0;
-  const {
-    total,
-    full: assignFull,
-    answered: assignAnswered,
-    state: assignState,
-  } = assignProgressOf(s);
-  const inAssign = total > 0 && assignState !== "full";
-  const roundDone = !!s.roundDone;
-  const showScore = inAssign || hasScore;
-  const assignLabel =
-    assignState === "not_started"
-      ? "未开始"
-      : assignState === "all_submitted"
-        ? "已交齐"
-        : assignState === "expired"
-          ? "已截止"
-          : "下发";
+  const label =
+    state === "help"
+      ? "求助"
+      : state === "calling"
+        ? "点名"
+        : assignState === "full"
+          ? "全对✓"
+          : assignState === "all_submitted"
+            ? "已交齐"
+            : assignState === "working"
+              ? `${answered}/${total}`
+              : assignState === "expired"
+                ? "已截止"
+                : assignState === "not_started"
+                  ? "未开始"
+                  : hasScore
+                    ? `${s.lastScore}/${s.lastTotal}`
+                    : "还没做题";
+  const tone =
+    state === "help"
+      ? "text-danger"
+      : state === "calling"
+        ? "text-warn"
+        : assignState === "full"
+          ? "text-ok"
+          : assignState === "all_submitted"
+            ? "text-warn"
+            : assignState === "expired"
+              ? "text-danger"
+              : assignState === "working"
+                ? "text-brand-dark"
+                : "text-ink-faint";
+  const title =
+    `${seat.text ? `${seat.text} 号机` : "未知机号"} ${s.student} · ${s.online ? "在线" : "离线"}` +
+    (total > 0 ? ` · 已交 ${answered}/${total} · 全对 ${full}/${total}` : "") +
+    (points > 0 ? ` · 积分 ${points}` : "") +
+    (manual ? " · 手动调整" : "");
 
   return (
     <div
+      title={title}
       className={cn(
-        "relative flex h-[42px] w-full cursor-grab flex-col justify-center gap-0.5 overflow-hidden rounded-[8px] border bg-card px-2 py-1",
+        "relative flex w-full cursor-grab flex-col justify-center overflow-hidden rounded-[7px] border bg-card",
+        variant === "tile" ? "h-[37px] px-1.5 py-0.5" : "h-[31px] px-1.5 py-0",
         "select-none transition-[box-shadow,border-color,transform] dur-fast",
-        /* 与网格卡同一套指向反馈：抬 1px + 边框提亮 + 同色淡光晕。
-           分组卡更小，光晕是主要的"指到了"信号，位移只留 1px。 */
         !dragging && "lift-hover",
         s.online ? "border-line" : "border-line/60",
-        state === "help" && "border-danger/45 bg-danger-soft/40",
-        state === "calling" && "border-warn/45 bg-warn-soft/40",
-        roundDone && state !== "help" && state !== "calling" && "glow-ok border-ok/55",
-        dragging && "cursor-grabbing scale-[1.03] shadow-[0_14px_30px_rgba(27,34,51,.20)]",
+        state === "help" && "border-danger/45 bg-danger-soft/45",
+        state === "calling" && "border-warn/45 bg-warn-soft/45",
+        assignState === "full" && state !== "help" && state !== "calling" && "glow-ok border-ok/55",
+        dragging && "cursor-grabbing scale-[1.02] shadow-[0_12px_26px_rgba(27,34,51,.18)]",
       )}
     >
-      {/* ① 机号 · 姓名 · 在线状态 */}
-      <div className="flex items-center gap-1">
-        <span
-          className={cn(
-            "tnum shrink-0 text-[11px] font-semibold",
-            seat.text ? "text-brand-dark" : "text-ink-faint",
-          )}
-        >
-          {seat.text ? `${seat.text}号` : "—"}
-        </span>
-        <span className="min-w-0 truncate text-[12px] font-medium">{s.student}</span>
-        {/* 4.3.3 分组小卡只放得下一个点：零作答红 / 未达标橙，详情去网格卡看 */}
-        {s.goal && s.level !== "ok" ? (
-          <span
-            title={`本堂作答 ${s.answered ?? 0}/${s.goal} 题，${s.level === "zero" ? "零作答" : "未达标"}`}
-            className={cn(
-              "h-1.5 w-1.5 shrink-0 rounded-full",
-              s.level === "zero" ? "bg-danger" : "bg-warn",
-            )}
-          />
-        ) : null}
-        {state === "help" ? (
-          <span className="shrink-0 text-[11px] font-semibold text-danger">求助</span>
-        ) : state === "calling" ? (
-          <span className="shrink-0 text-[11px] font-semibold text-warn">点名</span>
-        ) : null}
-        <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px] text-ink-faint">
-          <span
-            className={cn("h-1.5 w-1.5 rounded-full", s.online ? "bg-ok" : "bg-line-strong")}
-          />
-          {s.online ? "在线" : "离线"}
-        </span>
-        {manual ? (
-          <span className="shrink-0 text-[11px] leading-none text-ink-faint" aria-hidden>
-            ⠿
-          </span>
-        ) : null}
-      </div>
-
-      {/* ② 下发中：蓝色全对 N/M；完成态：✓ + 常规本堂数字；积分常驻 */}
-      <div className="tnum flex items-baseline gap-1 text-[11px] leading-none">
-        {inAssign ? (
-          <>
-            <span
-              className={cn(
-                "shrink-0 rounded-[4px] px-0.5 text-[10.5px] font-semibold",
-                assignState === "not_started"
-                  ? "bg-card-alt text-ink-sub"
-                  : assignState === "all_submitted"
-                    ? "bg-warn-soft text-warn"
-                    : assignState === "expired"
-                      ? "bg-danger-soft text-danger"
-                      : "bg-brand-soft text-brand-dark",
-              )}
-            >
-              {assignLabel}
+      {variant === "tile" ? (
+        <>
+          <div className="flex min-w-0 items-center gap-1">
+            <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[4px] bg-card-alt text-[9px] font-bold", seat.text ? "text-ink-sub" : "text-ink-faint")}>
+              {seat.text ? `${seat.text}号` : "—"}
             </span>
-            <span className="shrink-0 text-ink-faint">已交</span>
-          </>
-        ) : hasScore ? (
-          <>
-            {roundDone ? (
-              <span title="本轮下发题已全部满分" className="shrink-0 text-[11px] font-semibold text-ok">
-                ✓
-              </span>
-            ) : null}
-            <span className="min-w-0 truncate text-ink-sub">{s.lastQid}</span>
-          </>
-        ) : (
-          <span className="text-ink-faint">还没做题</span>
-        )}
-        {showScore ? (
-          <span className="ml-auto flex shrink-0 items-baseline gap-1">
-            {points > 0 ? <PointsBadge n={points} compact /> : null}
-            <span
-              className={cn(
-                "font-semibold",
-                inAssign ? "text-brand-dark" : full ? "text-ok" : "text-ink",
-              )}
-            >
-              {inAssign ? assignAnswered : s.lastScore}
-              <span className="font-normal text-ink-faint">
-                /{inAssign ? total : s.lastTotal}
-              </span>
-              {inAssign ? (
-                <span className="ml-1 font-normal text-ok">全对 {assignFull}</span>
-              ) : null}
-            </span>
+            <span className="min-w-0 truncate text-[10.5px] font-semibold">{s.student}</span>
+            <i className={cn("h-[5px] w-[5px] shrink-0 rounded-full", s.online ? "bg-ok" : "bg-line-strong")} />
+          </div>
+          <div className={cn("truncate pl-[27px] text-[9px] font-medium leading-none", tone)}>
+            {state === "help" || state === "calling" ? label : assignState === "working" || assignState === "all_submitted" ? `已交 ${label}` : label}
+          </div>
+        </>
+      ) : (
+        <div className="flex min-w-0 items-center gap-1">
+          <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[4px] bg-card-alt text-[9.5px] font-bold", seat.text ? "text-ink-sub" : "text-ink-faint")}>
+            {seat.text ? `${seat.text}号` : "—"}
           </span>
-        ) : points > 0 ? (
-          <PointsBadge n={points} compact className="ml-auto" />
-        ) : null}
-      </div>
+          <span className="min-w-0 truncate text-[11.5px] font-semibold">{s.student}</span>
+          <i className={cn("h-[5px] w-[5px] shrink-0 rounded-full", s.online ? "bg-ok" : "bg-line-strong")} />
+          <span className={cn("ml-auto shrink-0 text-[9.5px] font-semibold", tone)}>{label}</span>
+          {manual ? (
+            <span className="shrink-0 text-[9px] leading-none text-ink-faint" aria-hidden>⠿</span>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }
@@ -598,11 +553,14 @@ export function GroupMemberCard({
  * 只显示「31 号机 · 空座」：老师要的是"这个位置是空的"，不需要更多信息；
  * 写太多反而在一屏几十张卡里显得吵。
  */
-export function SeatHoleCard({ seat }: { seat: number }) {
+export function SeatHoleCard({ seat, variant = "row" }: { seat: number; variant?: "row" | "tile" }) {
   return (
     <div
       title={`${seat} 号机没有学生（座位空缺），仅作占位`}
-      className="flex h-[42px] w-full select-none items-center justify-center gap-1 rounded-[8px] border border-dashed border-line-strong/60 bg-card-alt/30 text-[11px] text-ink-faint"
+      className={cn(
+        "flex w-full select-none items-center justify-center gap-1 rounded-[7px] border border-dashed border-line-strong/60 bg-card-alt/30 text-[10px] text-ink-faint",
+        variant === "tile" ? "h-[37px]" : "h-[31px]",
+      )}
     >
       <span className="tnum">{seatText(seat)} 号机</span>
       <span className="opacity-55">· 空座</span>

@@ -981,6 +981,15 @@ export default function StudentsPage({
                 <Button size="sm" variant="primary" onClick={regroups}>
                   自动分组
                 </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={undoStack.length === 0}
+                  title="撤销上一次分组调整（Ctrl+Z）"
+                  onClick={undo}
+                >
+                  撤销
+                </Button>
                 <span className={cn("text-[12px]", groupsDirty ? "font-medium text-warn" : "text-ink-faint")}>
                   {groupsDirty
                     ? "参数已改，点「自动分组」生效"
@@ -1203,13 +1212,10 @@ export default function StudentsPage({
               mode={assignMode}
               onChange={applyGroups}
               onOpen={onOpenStudent}
-              onRestore={regroups}
               deductOf={deductOf}
               onDeduct={(st, groupId) => setDeductTarget({ s: st, group: groupId })}
               onPushGroup={(g) => void pushGroupInfo(g)}
               onReviewGroup={openGroupReview}
-              canUndo={undoStack.length > 0}
-              onUndo={undo}
             />
           ) : (
             <div className="py-16 text-center text-[13px] text-ink-faint">正在分组…</div>
