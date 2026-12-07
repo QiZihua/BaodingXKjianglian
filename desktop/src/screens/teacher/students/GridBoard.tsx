@@ -144,6 +144,7 @@ export default function GridBoard({
                 transform: `translate3d(${x}px, ${y}px, 0)`,
               }}
             >
+              {/* 卡片内容完全沿用原来的 StuCard；这里只负责按机号放到槽位。 */}
               <StuCard
                 s={s}
                 call={callOf.get(keyOf(s))}
@@ -151,11 +152,6 @@ export default function GridBoard({
                 showKlass={showKlass}
                 onCloseCall={onCloseCall}
               />
-              {extra > 0 ? (
-                <span className="pointer-events-none absolute right-1.5 top-1.5 rounded-full border border-warn/30 bg-warn-soft px-1.5 py-[1px] text-[9px] font-semibold text-warn shadow-sm">
-                  +{extra}
-                </span>
-              ) : null}
             </button>
           );
         })}
