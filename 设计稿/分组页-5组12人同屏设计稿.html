@@ -151,6 +151,19 @@
     .two-col .name { font-size: 10px; }
     .two-col .status { font-size: 8.5px; }
     .footnote { margin-top: 12px; color: var(--faint); font-size: 10.5px; line-height: 1.8; }
+    .side-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 12px; }
+    .layout-demo { border: 1px solid var(--line); border-radius: 9px; background: #fbfcfe; padding: 9px; height: 122px; display: flex; gap: 5px; }
+    .demo-side { background: var(--nav); border-radius: 5px; color: #64748b; font-size: 8px; padding: 5px; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+    .demo-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
+    .demo-top { height: 12px; background: #fff; border: 1px solid var(--line); border-radius: 3px; }
+    .demo-toolbar { height: 9px; background: #e8edf5; border-radius: 3px; width: 78%; }
+    .demo-filter { height: 7px; background: #f1f5f9; border-radius: 3px; width: 60%; }
+    .demo-cols { flex: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; min-height: 0; }
+    .demo-col { background: #fff; border: 1px solid var(--line); border-radius: 4px; padding: 3px; display: flex; flex-direction: column; gap: 2px; }
+    .demo-col i { display: block; height: 4px; border-radius: 2px; background: #e8edf5; }
+    .demo-col i:first-child { background: #bfdbfe; width: 70%; margin-bottom: 2px; }
+    .demo-label { display: flex; justify-content: space-between; color: var(--faint); font-size: 9.5px; margin-bottom: 5px; }
+    .demo-label b { color: var(--ink); }
     .motion-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
     .motion { border: 1px solid var(--line); border-radius: 9px; padding: 10px; background: #fbfcfe; }
     .motion b { display: block; font-size: 11px; margin-bottom: 4px; }
@@ -169,7 +182,7 @@
     <span class="pill">设计目标 <b>1366 × 768 可用</b></span>
     <span class="pill">分组上限 <b>5 组 × 12 人</b></span>
     <span class="pill">当前内容区 <b>1166px</b>（侧栏展开）</span>
-    <span class="pill">建议组宽 <b>约 218–226px</b></span>
+    <span class="pill">建议组宽 <b>约 221–250px</b></span>
   </div>
 
   <div class="section">
@@ -207,7 +220,7 @@
           <div><b>≈570px</b><span>内容区可用高</span></div>
         </div>
         <div class="note">
-          1366 宽时单组约 226px；1920 宽时单组变宽，但仍然是 5 列、12 行，不改变阅读顺序。
+          1366 宽、侧栏展开时单组约 221px；侧栏折叠后约 250px，仍然固定 5 列、12 行，只改变卡片横向长度。
         </div>
       </div>
     </div>
@@ -499,7 +512,74 @@
 
   <div class="section">
     <div class="section-head">
-      <h2>五、交互与动效清单</h2>
+      <h2>五、侧栏折叠 / 展开的尺寸影响</h2>
+      <span>只允许横向变宽；行数、组高和工具栏高度不变</span>
+    </div>
+    <div class="side-compare">
+      <div class="panel">
+        <div class="demo-label"><b>侧栏展开 200px · 基准态</b><span>内容区 1166px</span></div>
+        <div class="layout-demo">
+          <div class="demo-side" style="width:62px"><span>信考</span><span>概览</span><span>学生</span><span>分组</span><span>名单</span></div>
+          <div class="demo-main">
+            <div class="demo-top"></div><div class="demo-toolbar"></div><div class="demo-filter"></div>
+            <div class="demo-cols">
+              <div class="demo-col"><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="demo-col"><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="demo-col"><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="demo-col"><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="demo-col"><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+          </div>
+        </div>
+        <div class="note">5 组 × 单组约 221px；组员 31px 高；12 行总高不变。</div>
+      </div>
+      <div class="panel">
+        <div class="demo-label"><b>侧栏折叠 56px</b><span>内容区 1310px</span></div>
+        <div class="layout-demo">
+          <div class="demo-side" style="width:24px"><span>▦</span><span>▤</span><span>▥</span><span>≡</span></div>
+          <div class="demo-main">
+            <div class="demo-top"></div><div class="demo-toolbar"></div><div class="demo-filter"></div>
+            <div class="demo-cols">
+              <div class="demo-col"><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="demo-col"><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="demo-col"><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="demo-col"><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="demo-col"><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+          </div>
+        </div>
+        <div class="note">仍是 5 列、12 行；单组约 250px，成员卡只是变宽，不换行。</div>
+      </div>
+    </div>
+    <div class="grid2" style="margin-top:14px">
+      <div class="panel">
+        <h3>实现约束</h3>
+        <table>
+          <tr><th>变化</th><th>允许</th><th>禁止</th></tr>
+          <tr><td>侧栏 200↔56</td><td>组宽、卡片横向长度</td><td>组数列数变化、组高变化、工具栏换行</td></tr>
+          <tr><td>5 列布局</td><td><b>repeat(5, minmax(0,1fr))</b></td><td>auto-fill / auto-fit 自动降到 4 列</td></tr>
+          <tr><td>组员卡</td><td>高度固定 31px，文字截断</td><td>因字体换行把组撑高</td></tr>
+          <tr><td>&lt; 1200px</td><td>横向滚动，仍 5 列</td><td>拆成两行或把第 5 组藏起来</td></tr>
+        </table>
+      </div>
+      <div class="panel">
+        <h3>为什么不能 auto-fill</h3>
+        <p>
+          侧栏展开时内容区只有 1166px，<b>auto-fill + minmax(232px,1fr)</b> 只能排 4 列；
+          第 5 组被挤到第二行，整页高度立刻超过一屏。
+          固定 5 列后，宽度变化只落在每组的横向尺寸上，组高和 12 行结构不变。
+        </p>
+        <div class="note red">
+          所以基准态要按“侧栏展开 + 1366 宽”设计，而不是按 1920 宽设计；
+          侧栏折叠只是额外加宽，不应当触发任何重排。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-head">
+      <h2>六、交互与动效清单</h2>
       <span>不增加动画噪音，只强化操作反馈</span>
     </div>
     <div class="motion-row">
@@ -514,7 +594,7 @@
         <table>
           <tr><th>项目</th><th>规格</th></tr>
           <tr><td>组列数</td><td><b>5 列固定</b>，不换行</td></tr>
-          <tr><td>组宽</td><td>1366 宽约 218–226px；1920 宽随容器变宽</td></tr>
+          <tr><td>组宽</td><td>1366 宽：展开约 221px / 折叠约 250px；1920 宽随容器变宽</td></tr>
           <tr><td>组头</td><td>52–56px；两行 + 进度条</td></tr>
           <tr><td>组员卡</td><td>31px 高，间距 2px</td></tr>
           <tr><td>单组总高</td><td>≈ 52 + 12×31 + 11×2 ≈ 446px</td></tr>
