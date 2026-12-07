@@ -164,6 +164,19 @@
     .demo-col i:first-child { background: #bfdbfe; width: 70%; margin-bottom: 2px; }
     .demo-label { display: flex; justify-content: space-between; color: var(--faint); font-size: 9.5px; margin-bottom: 5px; }
     .demo-label b { color: var(--ink); }
+    .member.two { height: 37px; flex-direction: column; align-items: stretch; justify-content: center; gap: 1px; padding: 3px 5px; }
+    .member.two .row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+    .member.two .name { font-size: 10px; }
+    .member.two .row .dot { margin-left: 1px; }
+    .member.two .sub { color: var(--faint); font-size: 8.5px; padding-left: 27px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .member.two .sub b { color: var(--brand); font-weight: 700; }
+    .member.two .sub.done { color: var(--ok); }
+    .member.two .sub.warn { color: var(--warn); }
+    .member.two .sub.danger { color: var(--danger); }
+    .two-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 3px; }
+    .two-grid .member { min-width: 0; }
+    .overflow-wrap { padding: 10px; background: #f8fafc; border: 1px solid var(--line); border-radius: 10px; }
+    .overflow-wrap .ghead { margin-bottom: 4px; }
     .motion-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
     .motion { border: 1px solid var(--line); border-radius: 9px; padding: 10px; background: #fbfcfe; }
     .motion b { display: block; font-size: 11px; margin-bottom: 4px; }
@@ -617,6 +630,68 @@
     <div class="footnote">
       设计稿只定义视觉与交互，不改分组、判分、下发、扣分的数据口径。
       确认后再落代码；建议先按方案 A 实现，B 仅作为后续大组场景的备选。
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-head">
+      <h2>七、超员保护：13–20 人时组内改双列</h2>
+      <span>组宽、组高不变；只把成员区从 1 列变 2 列</span>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <h3>双列 13–20 人</h3>
+        <p>
+          组总体尺寸保持 221×446px 左右；成员区改成 2 列，每张卡两行：
+          第一行机号 + 姓名 + 在线点，第二行状态。16 人 = 8 行，20 人 = 10 行。
+        </p>
+        <div class="overflow-wrap" style="width:222px;margin-top:12px">
+          <div class="ghead">
+            <div class="gline1"><span class="gname">第 1 组</span><span class="gcount">16 机位</span><span class="rank">2<small>/5</small></span><span class="more">⋯</span></div>
+            <div class="gline2"><span>正确率 <b>78%</b></span><span>·</span><span>表现 <b>10</b> 分</span><span class="unsubmit">未交 2</span></div>
+            <div class="gbar"><i style="width:78%"></i></div>
+          </div>
+          <div class="two-grid">
+            <div class="member two"><div class="row"><span class="seat">01</span><span class="name">张小明</span><i class="dot"></i></div><div class="sub">已交 <b>5/8</b></div></div>
+            <div class="member two"><div class="row"><span class="seat">02</span><span class="name">李欣怡</span><i class="dot"></i></div><div class="sub done">全对 8/8</div></div>
+            <div class="member two"><div class="row"><span class="seat">03</span><span class="name">王浩然</span><i class="dot off"></i></div><div class="sub">未开始</div></div>
+            <div class="member two"><div class="row"><span class="seat">04</span><span class="name">赵雨桐</span><i class="dot"></i></div><div class="sub done">全对 8/8</div></div>
+            <div class="member two"><div class="row"><span class="seat">05</span><span class="name">陈子涵</span><i class="dot"></i></div><div class="sub">已交 <b>3/8</b></div></div>
+            <div class="member two"><div class="row"><span class="seat">06</span><span class="name">周俊杰</span><i class="dot"></i></div><div class="sub warn">已交 8/8 · 未全对</div></div>
+            <div class="member two"><div class="row"><span class="seat">07</span><span class="name">吴梦瑶</span><i class="dot"></i></div><div class="sub">已交 <b>6/8</b></div></div>
+            <div class="member two"><div class="row"><span class="seat">08</span><span class="name">徐子轩</span><i class="dot off"></i></div><div class="sub">未开始</div></div>
+            <div class="member two"><div class="row"><span class="seat">09</span><span class="name">孙可欣</span><i class="dot"></i></div><div class="sub done">全对 8/8</div></div>
+            <div class="member two"><div class="row"><span class="seat">10</span><span class="name">马天宇</span><i class="dot"></i></div><div class="sub">已交 <b>4/8</b></div></div>
+            <div class="member two"><div class="row"><span class="seat">11</span><span class="name">高梓涵</span><i class="dot help"></i></div><div class="sub danger">求助</div></div>
+            <div class="member two"><div class="row"><span class="seat">12</span><span class="name">林子豪</span><i class="dot"></i></div><div class="sub">已交 <b>7/8</b></div></div>
+            <div class="member two"><div class="row"><span class="seat">13</span><span class="name">何雨欣</span><i class="dot"></i></div><div class="sub">已交 <b>6/8</b></div></div>
+            <div class="member two"><div class="row"><span class="seat">14</span><span class="name">郭俊熙</span><i class="dot"></i></div><div class="sub done">全对 8/8</div></div>
+            <div class="member two"><div class="row"><span class="seat">15</span><span class="name">唐嘉怡</span><i class="dot"></i></div><div class="sub">已交 <b>2/8</b></div></div>
+            <div class="member two"><div class="row"><span class="seat">16</span><span class="name">冯子墨</span><i class="dot"></i></div><div class="sub warn">已交 8/8 · 未全对</div></div>
+          </div>
+        </div>
+        <div class="note">16 人示例：2 列 × 8 行，组高仍有约 70px 余量；20 人时 2 列 × 10 行，刚好接近 446px。</div>
+      </div>
+      <div class="panel">
+        <h3>会不会太挤？</h3>
+        <p>
+          组宽 221px、2 列后每张卡约 <b>102px</b>。机号 22px + 姓名 3–4 字 + 状态点还能放下；
+          第二行的“已交 5/8 / 全对 / 未开始”也够。但 5 字以上姓名会截断，
+          “已交 8/8·未全对”这类长状态需要缩写。
+        </p>
+        <table style="margin-top:10px">
+          <tr><th>人数</th><th>建议</th><th>可读性</th></tr>
+          <tr><td>≤ 12</td><td>单列 31px</td><td><span class="tag ok">最佳</span></td></tr>
+          <tr><td>13–20</td><td>双列两行卡 37px</td><td><span class="tag info">可用，姓名/状态略紧</span></td></tr>
+          <tr><td>21–24</td><td>双列 31px 单行卡</td><td><span class="tag warn">偏挤，只建议临时用</span></td></tr>
+          <tr><td>&gt; 24</td><td>组内滚动或强制拆组</td><td><span class="tag muted">不建议再压</span></td></tr>
+        </table>
+        <div class="note red">
+          结论：13–20 人双列可接受；超过 20 人不要继续缩小字体或塞三列，
+          应提示“本组超过 20 人，建议拆组”，或让组内成员区独立滚动。
+          这样组总体大小不变，但不会牺牲姓名和状态的可读性。
+        </div>
+      </div>
     </div>
   </div>
 </div>
