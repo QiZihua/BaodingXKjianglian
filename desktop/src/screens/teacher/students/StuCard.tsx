@@ -518,7 +518,7 @@ export function GroupMemberCard({
         <>
           <div className="flex min-w-0 items-center gap-1">
             <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[4px] bg-card-alt text-[9px] font-bold", seat.text ? "text-ink-sub" : "text-ink-faint")}>
-              {seat.text ? `${seat.text}号` : "—"}
+              {seat.text ? seat.text : "—"}
             </span>
             <span className="min-w-0 truncate text-[10.5px] font-semibold">{s.student}</span>
             <i className={cn("h-[5px] w-[5px] shrink-0 rounded-full", s.online ? "bg-ok" : "bg-line-strong")} />
@@ -530,7 +530,7 @@ export function GroupMemberCard({
       ) : (
         <div className="flex min-w-0 items-center gap-1">
           <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[4px] bg-card-alt text-[9.5px] font-bold", seat.text ? "text-ink-sub" : "text-ink-faint")}>
-            {seat.text ? `${seat.text}号` : "—"}
+            {seat.text ? seat.text : "—"}
           </span>
           <span className="min-w-0 truncate text-[11.5px] font-semibold">{s.student}</span>
           <i className={cn("h-[5px] w-[5px] shrink-0 rounded-full", s.online ? "bg-ok" : "bg-line-strong")} />
