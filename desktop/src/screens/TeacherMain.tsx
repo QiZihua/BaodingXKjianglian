@@ -379,6 +379,7 @@ export default function TeacherMain() {
     { klass: "", label: "", seats: "" },
   );
   const [sessionBusy, setSessionBusy] = useState(false);
+  const [sessionTouched, setSessionTouched] = useState(false);
   useEffect(() => {
     void (async () => {
       try {
@@ -554,6 +555,7 @@ export default function TeacherMain() {
         label: f.label || "",
         seats: f.seats || book.seats[0] || "",
       }));
+      setSessionTouched(false);
       setSessionOpen(true);
       return;
     }
@@ -585,6 +587,8 @@ export default function TeacherMain() {
     const k = sessionForm.klass.trim();
     const label = sessionForm.label.trim();
     const seats = sessionForm.seats.trim();
+    setSessionTouched(true);
+    if (!k || !/^[0-9]+$/.test(k)) return;
     setSessionBusy(true);
     try {
       const r = await teacherApi.session("start", { klass: k, label, seats });
@@ -939,6 +943,8 @@ export default function TeacherMain() {
                 placeholder="全部班级"
                 options={classes.map((c) => ({ value: c, label: c }))}
                 className="w-[120px]"
+                ariaLabel="按班级筛选"
+                title="按班级筛选"
               />
               <Select
                 value={day}
@@ -946,6 +952,8 @@ export default function TeacherMain() {
                 placeholder="全部日期"
                 options={days.map((d) => ({ value: d, label: d }))}
                 className="w-[136px]"
+                ariaLabel="按日期筛选"
+                title="按日期筛选"
               />
             </div>
           )}
@@ -1260,10 +1268,17 @@ export default function TeacherMain() {
                 （只能填数字，学生端填同一个数字）
               </span>
               <TextInput
+                id="session-klass"
                 value={sessionForm.klass}
                 onChange={(v) => setSessionForm((f) => ({ ...f, klass: v }))}
                 placeholder="例如：3"
                 autoFocus
+                required
+                inputMode="numeric"
+                ariaLabel="上课班级（必填，只能填数字）"
+                invalid={sessionTouched && (!sessionForm.klass.trim() || !/^[0-9]+$/.test(sessionForm.klass.trim()))}
+                ariaDescribedBy={sessionTouched && (!sessionForm.klass.trim() || !/^[0-9]+$/.test(sessionForm.klass.trim())) ? "session-klass-error" : "session-klass-hint"}
+                onBlur={() => setSessionTouched(true)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !sessionBusy) void submitSessionStart();
                 }}
@@ -1295,14 +1310,14 @@ export default function TeacherMain() {
                   ))}
                 </div>
               ) : null}
-              <span className="text-[11px] leading-relaxed text-ink-faint">
+              <span id="session-klass-hint" className="text-[11px] leading-relaxed text-ink-faint">
                 用过的班级会自动记住，下次点一下即可。学生端只能敲数字，
                 所以这里也必须是数字 —— 否则学生登记时对不上，会被拒绝。
               </span>
-              {!sessionForm.klass.trim() ? (
-                <span className="text-[11px] text-danger">上课前必须填班级</span>
-              ) : !/^[0-9]+$/.test(sessionForm.klass.trim()) ? (
-                <span className="text-[11px] text-danger">
+              {sessionTouched && !sessionForm.klass.trim() ? (
+                <span id="session-klass-error" role="alert" className="text-[11px] text-danger">上课前必须填班级</span>
+              ) : sessionTouched && !/^[0-9]+$/.test(sessionForm.klass.trim()) ? (
+                <span id="session-klass-error" role="alert" className="text-[11px] text-danger">
                   班级只能填数字，例如 3
                 </span>
               ) : null}
@@ -1310,9 +1325,11 @@ export default function TeacherMain() {
             <div className="flex flex-col gap-1.5">
               <span className="text-[12px] text-ink-faint">节次（可留空，如"第 3 节"）</span>
               <TextInput
+                id="session-label"
                 value={sessionForm.label}
                 onChange={(v) => setSessionForm((f) => ({ ...f, label: v }))}
                 placeholder="例如：周三第 3 节"
+                ariaLabel="节次（可选）"
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !sessionBusy) void submitSessionStart();
                 }}
@@ -1340,9 +1357,11 @@ export default function TeacherMain() {
                 机号范围（可选，例如 <span className="tnum">1-56</span>）
               </span>
               <TextInput
+                id="session-seats"
                 value={sessionForm.seats}
                 onChange={(v) => setSessionForm((f) => ({ ...f, seats: v }))}
                 placeholder="留空 = 不检查未签到；也支持 01,03,05-12"
+                ariaLabel="机号范围（可选）"
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !sessionBusy) void submitSessionStart();
                 }}
@@ -1382,14 +1401,10 @@ export default function TeacherMain() {
             </Button>
             <Button
               variant="primary"
-              disabled={
-                sessionBusy ||
-                !sessionForm.klass.trim() ||
-                !/^[0-9]+$/.test(sessionForm.klass.trim())
-              }
+              loading={sessionBusy}
               onClick={() => void submitSessionStart()}
             >
-              {sessionBusy ? "开始中…" : "开始上课"}
+              开始上课
             </Button>
           </div>
         </Modal>

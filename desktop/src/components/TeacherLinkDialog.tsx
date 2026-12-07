@@ -1,6 +1,7 @@
+import { useState } from "react";
 import { useDraft } from "@/components/ui/feedback";
 import Modal from "@/components/Modal";
-import { Button } from "@/components/ui/kit";
+import { Button, Switch, TextInput } from "@/components/ui/kit";
 
 /* 教师机连接设置（3.x「设置 → 网络设置」搬过来的）。
 
@@ -43,8 +44,16 @@ export default function TeacherLinkDialog({
   const setIp = (v: string) => setDraft((d) => ({ ...d, host: v }));
   const setP = (v: string) => setDraft((d) => ({ ...d, port: v }));
   const setOn = (v: boolean) => setDraft((d) => ({ ...d, enabled: v }));
+  const [touched, setTouched] = useState(false);
+  const portError = p.trim()
+    ? !/^\d+$/.test(p.trim()) || Number(p) < 1 || Number(p) > 65535
+      ? "端口需为 1–65535 的数字"
+      : ""
+    : "";
 
   const save = () => {
+    setTouched(true);
+    if (portError) return;
     const num = Number(p);
     onSave({
       host: ip.trim(),
@@ -81,44 +90,48 @@ export default function TeacherLinkDialog({
 
         <label className="flex items-center gap-3">
           <span className="w-[92px] shrink-0 text-[13px] text-ink-sub">教师机 IP：</span>
-          <input
+          <TextInput
             value={ip}
-            onChange={(e) => setIp(e.target.value)}
+            onChange={setIp}
             placeholder="留空 = 自动发现"
-            className="h-9 flex-1 rounded-[8px] border border-line bg-card px-3 text-sm text-ink outline-none placeholder:text-ink-faint focus:border-brand/50"
+            ariaLabel="教师机 IP（留空自动发现）"
+            className="flex-1"
           />
         </label>
 
-        <label className="flex items-center gap-3">
-          <span className="w-[92px] shrink-0 text-[13px] text-ink-sub">端口：</span>
-          <input
-            value={p}
-            onChange={(e) => setP(e.target.value)}
-            placeholder="默认 19100"
-            className="tnum h-9 w-[120px] rounded-[8px] border border-line bg-card px-3 text-sm text-ink outline-none placeholder:text-ink-faint focus:border-brand/50"
-          />
-        </label>
-
-        <label className="flex items-center gap-3">
-          <span className="w-[92px] shrink-0 text-[13px] text-ink-sub">上报开关：</span>
-          <button
-            type="button"
-            onClick={() => setOn(!on)}
-            className={`flex h-6 w-11 items-center rounded-full transition-colors ${
-              on ? "bg-brand" : "bg-line-strong"
-            }`}
-            title={on ? "已开启：判分结果会报给教师端" : "已关闭：成绩只存在本机"}
-          >
-            <span
-              className={`h-5 w-5 rounded-full bg-white shadow transition-all ${
-                on ? "ml-5" : "ml-0.5"
-              }`}
+        <div className="flex items-start gap-3">
+          <span className="w-[92px] shrink-0 pt-2 text-[13px] text-ink-sub">端口：</span>
+          <div className="min-w-0 flex-1">
+            <TextInput
+              value={p}
+              onChange={setP}
+              placeholder="默认 19100"
+              ariaLabel="教师端端口"
+              inputMode="numeric"
+              invalid={touched && !!portError}
+              ariaDescribedBy={touched && portError ? "teacher-link-port-error" : undefined}
+              className="tnum w-[140px]"
+              onBlur={() => setTouched(true)}
             />
-          </button>
-          <span className="text-[12px] text-ink-sub">
-            {on ? "已开启（教师端开着就自动生效）" : "已关闭（成绩只存本机）"}
-          </span>
-        </label>
+            {touched && portError ? (
+              <div id="teacher-link-port-error" role="alert" className="mt-1 text-[11px] text-danger">
+                {portError}
+              </div>
+            ) : (
+              <div className="mt-1 text-[10.5px] text-ink-faint">默认 19100；留空 = 使用默认端口。</div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-start gap-3">
+          <span className="w-[92px] shrink-0 pt-0.5 text-[13px] text-ink-sub">上报开关：</span>
+          <Switch
+            on={on}
+            onChange={setOn}
+            label={on ? "已开启（教师端开着就自动生效）" : "已关闭（成绩只存本机）"}
+            ariaLabel="上报开关"
+          />
+        </div>
 
         <div className="text-[12px] leading-5 text-ink-faint">
           在家练习连不上教师端时，本功能自动跳过，做题、判分、成绩记录完全不受影响。

@@ -139,6 +139,7 @@ export default function RankPage({
           value={qid === null ? "" : String(qid)}
           onChange={(v) => setQid(v ? Number(v) : null)}
           placeholder="选择题目"
+          ariaLabel="选择要排名的题目"
           options={questions.map((q) => ({
             value: String(q.qid),
             // ★ 题面文字**不显示**（用户要求：选题控件里只要 ID）。

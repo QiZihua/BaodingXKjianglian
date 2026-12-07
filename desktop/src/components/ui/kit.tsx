@@ -224,21 +224,86 @@ export function Progress({
   );
 }
 
-export function Switch({ on = false }: { on?: boolean }) {
-  return (
+export function Switch({
+  on = false,
+  onChange,
+  disabled = false,
+  loading = false,
+  label,
+  description,
+  ariaLabel,
+  className,
+}: {
+  on?: boolean;
+  onChange?: (next: boolean) => void;
+  disabled?: boolean;
+  loading?: boolean;
+  label?: ReactNode;
+  description?: string;
+  ariaLabel?: string;
+  className?: string;
+}) {
+  const track = (
     <span
       className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
-        on ? "bg-brand" : "bg-line-strong",
+        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-200",
+        on ? "border-brand bg-brand" : "border-line-strong bg-card-alt",
+        disabled && "opacity-50",
       )}
     >
       <span
         className={cn(
-          "absolute h-4 w-4 rounded-full bg-white shadow transition-all",
-          on ? "left-[18px]" : "left-0.5",
+          "absolute left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ease-[cubic-bezier(.2,0,0,1)]",
+          on && "translate-x-4",
+          loading && "opacity-60",
         )}
-      />
+      >
+        {loading ? (
+          <span className="absolute inset-0 m-auto h-2.5 w-2.5 animate-spin rounded-full border-2 border-brand/40 border-t-brand" />
+        ) : null}
+      </span>
     </span>
+  );
+
+  if (!onChange) {
+    return (
+      <span
+        role="switch"
+        aria-checked={on}
+        aria-label={ariaLabel}
+        className={cn("inline-flex items-center gap-2", disabled && "cursor-not-allowed", className)}
+      >
+        {track}
+        {label ? <span className="text-[12px] text-ink-sub">{label}</span> : null}
+        {description ? <span className="text-[11px] text-ink-faint">{description}</span> : null}
+      </span>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-busy={loading || undefined}
+      aria-label={ariaLabel || (typeof label === "string" ? label : undefined)}
+      disabled={disabled || loading}
+      onClick={() => onChange(!on)}
+      className={cn(
+        "group inline-flex items-center gap-2 rounded-[6px] text-left outline-none transition-opacity",
+        "focus-visible:ring-2 focus-visible:ring-brand/35 focus-visible:ring-offset-2 focus-visible:ring-offset-card",
+        disabled || loading ? "cursor-not-allowed opacity-55" : "cursor-pointer",
+        className,
+      )}
+    >
+      {track}
+      {label ? (
+        <span className="min-w-0">
+          <span className="block text-[12px] leading-4 text-ink-sub group-hover:text-ink">{label}</span>
+          {description ? <span className="mt-0.5 block text-[10.5px] leading-4 text-ink-faint">{description}</span> : null}
+        </span>
+      ) : null}
+    </button>
   );
 }
 
@@ -246,16 +311,117 @@ export function Field({
   label,
   children,
   hint,
+  error,
+  htmlFor,
+  required = false,
+  optional = false,
+  className,
+  labelClassName,
 }: {
   label: string;
   children: ReactNode;
   hint?: string;
+  error?: string | null;
+  htmlFor?: string;
+  required?: boolean;
+  optional?: boolean;
+  className?: string;
+  labelClassName?: string;
 }) {
   return (
-    <label className="flex items-center gap-3">
-      <span className="w-[92px] shrink-0 text-[13px] text-ink-sub">{label}</span>
-      <span className="flex-1">{children}</span>
-      {hint ? <span className="text-[12px] text-ink-faint">{hint}</span> : null}
+    <div className={cn("flex flex-col gap-1.5", className)}>
+      <label
+        htmlFor={htmlFor}
+        className={cn("flex items-center gap-1 text-[12px] text-ink-sub", labelClassName)}
+      >
+        <span>{label}</span>
+        {required ? (
+          <span className="text-danger" aria-hidden>*</span>
+        ) : optional ? (
+          <span className="text-[10.5px] text-ink-faint">（可选）</span>
+        ) : null}
+      </label>
+      {children}
+      {error ? (
+        <div id={htmlFor ? `${htmlFor}-error` : undefined} role="alert" className="text-[11px] leading-4 text-danger">
+          {error}
+        </div>
+      ) : hint ? (
+        <div id={htmlFor ? `${htmlFor}-hint` : undefined} className="text-[11px] leading-4 text-ink-faint">
+          {hint}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function Checkbox({
+  checked,
+  onChange,
+  label,
+  description,
+  disabled = false,
+  compact = false,
+  ariaLabel,
+  className,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label?: ReactNode;
+  description?: string;
+  disabled?: boolean;
+  compact?: boolean;
+  ariaLabel?: string;
+  className?: string;
+}) {
+  return (
+    <label
+      className={cn(
+        "group inline-flex items-start gap-2 rounded-[5px] outline-none",
+        disabled ? "cursor-not-allowed opacity-55" : "cursor-pointer",
+        compact ? "text-[10.5px]" : "text-[12px]",
+        className,
+      )}
+    >
+      <span className="relative mt-[1px] inline-flex h-4 w-4 shrink-0 items-center justify-center">
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={disabled}
+          aria-label={ariaLabel || (typeof label === "string" ? label : undefined)}
+          onChange={(e) => onChange(e.target.checked)}
+          className="peer sr-only"
+        />
+        <span
+          aria-hidden
+          className={cn(
+            "absolute inset-0 rounded-[4px] border bg-card transition-[background-color,border-color,box-shadow,transform] duration-150",
+            "border-line-strong group-hover:border-brand/55",
+            "peer-checked:border-brand peer-checked:bg-brand",
+            "peer-focus-visible:ring-2 peer-focus-visible:ring-brand/35 peer-focus-visible:ring-offset-1",
+            "peer-active:scale-95",
+            disabled && "bg-card-alt",
+          )}
+        />
+        <svg
+          aria-hidden
+          viewBox="0 0 12 12"
+          className="pointer-events-none absolute left-1/2 top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 scale-75 text-white opacity-0 transition-[opacity,transform] duration-150 peer-checked:scale-100 peer-checked:opacity-100"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="m2 6 2.6 2.6L10 3.4" />
+        </svg>
+      </span>
+      {label || description ? (
+        <span className="min-w-0">
+          {label ? <span className="block leading-4 text-ink-sub group-hover:text-ink">{label}</span> : null}
+          {description ? <span className="mt-0.5 block text-[10px] leading-4 text-ink-faint">{description}</span> : null}
+        </span>
+      ) : null}
     </label>
   );
 }
@@ -293,28 +459,69 @@ export function TextInput({
   placeholder,
   className,
   disabled,
+  readOnly,
+  invalid = false,
+  required = false,
   type = "text",
   autoFocus,
+  autoComplete,
+  inputMode,
+  maxLength,
+  id,
+  name,
+  title,
+  ariaLabel,
+  ariaDescribedBy,
   onKeyDown,
+  onBlur,
+  onFocus,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   className?: string;
   disabled?: boolean;
+  readOnly?: boolean;
+  /** 校验失败：边框/焦点环变红，同时写 aria-invalid */
+  invalid?: boolean;
+  required?: boolean;
   type?: "text" | "number" | "password";
   autoFocus?: boolean;
+  autoComplete?: string;
+  inputMode?: "none" | "text" | "numeric" | "tel" | "decimal" | "search" | "email" | "url";
+  maxLength?: number;
+  id?: string;
+  name?: string;
+  title?: string;
+  ariaLabel?: string;
+  ariaDescribedBy?: string;
   onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  onBlur?: () => void;
+  onFocus?: () => void;
 }) {
   return (
     <input
       type={type}
+      id={id}
+      name={name}
       value={value}
       disabled={disabled}
+      readOnly={readOnly}
+      required={required}
       autoFocus={autoFocus}
+      autoComplete={autoComplete}
+      inputMode={inputMode}
+      maxLength={maxLength}
       placeholder={placeholder}
+      title={title}
+      aria-label={ariaLabel}
+      aria-invalid={invalid || undefined}
+      aria-required={required || undefined}
+      aria-describedby={ariaDescribedBy}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={onKeyDown}
+      onBlur={onBlur}
+      onFocus={onFocus}
       className={cn(
         /* ★ 5.1.1：基类原来写死 w-full，调用方再传 w-[132px] 时两个类同时存在，
            cn 只是字符串拼接（没有 tailwind-merge），谁生效全看 CSS 产出顺序 ——
@@ -322,8 +529,11 @@ export function TextInput({
            调用方只要给了任意 w-*，就尊重它的宽度。 */
         "h-8 shrink-0 rounded-[8px] border border-line bg-card px-3 text-[13px] text-ink",
         !/(^|\s)w-/.test(className || "") && "w-full",
-        "placeholder:text-ink-faint outline-none focus:border-brand focus:ring-2 focus:ring-brand/15",
-        disabled && "opacity-50 cursor-not-allowed",
+        "outline-none transition-[border-color,box-shadow,background-color] duration-150 ease-out placeholder:text-ink-faint",
+        !invalid && "hover:border-line-strong focus:border-brand focus:ring-2 focus:ring-brand/15",
+        invalid && "border-danger/70 bg-danger-soft/25 focus:border-danger focus:ring-2 focus:ring-danger/20",
+        disabled && "cursor-not-allowed bg-card-alt text-ink-faint opacity-60",
+        readOnly && "bg-card-alt",
         className,
       )}
     />
@@ -337,28 +547,58 @@ export function Select({
   options,
   className,
   disabled,
+  loading = false,
+  invalid = false,
+  required = false,
   placeholder,
+  id,
+  name,
+  title,
+  ariaLabel,
+  ariaDescribedBy,
+  onBlur,
 }: {
   value: string;
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
   className?: string;
   disabled?: boolean;
+  loading?: boolean;
+  invalid?: boolean;
+  required?: boolean;
   /** 有值时不再显示这个提示 */
   placeholder?: string;
+  id?: string;
+  name?: string;
+  title?: string;
+  ariaLabel?: string;
+  ariaDescribedBy?: string;
+  onBlur?: () => void;
 }) {
   return (
     /* shrink-0：外层 span 是 flex 子项，缺了它会被工具栏压到只剩一个字
        （错题页「排序：错的人数」曾显示成「排」）。所有 Select 统一兜住。 */
     <span className={cn("relative inline-flex shrink-0", className)}>
       <select
+        id={id}
+        name={name}
         value={value}
-        disabled={disabled}
+        disabled={disabled || loading}
+        title={title}
+        required={required}
+        aria-label={ariaLabel || placeholder}
+        aria-invalid={invalid || undefined}
+        aria-required={required || undefined}
+        aria-describedby={ariaDescribedBy}
+        aria-busy={loading || undefined}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
         className={cn(
           "h-8 w-full appearance-none rounded-[8px] border border-line bg-card pl-3 pr-8 text-[13px] text-ink",
-          "outline-none focus:border-brand focus:ring-2 focus:ring-brand/15",
-          disabled && "opacity-50 cursor-not-allowed",
+          "outline-none transition-[border-color,box-shadow,background-color] duration-150 ease-out",
+          !invalid && "hover:border-line-strong focus:border-brand focus:ring-2 focus:ring-brand/15",
+          invalid && "border-danger/70 bg-danger-soft/25 focus:border-danger focus:ring-2 focus:ring-danger/20",
+          (disabled || loading) && "cursor-not-allowed bg-card-alt text-ink-faint opacity-60",
         )}
       >
         {placeholder ? (
@@ -373,7 +613,11 @@ export function Select({
         ))}
       </select>
       <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-ink-faint">
-        ▼
+        {loading ? (
+          <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-brand/30 border-t-brand" />
+        ) : (
+          "▼"
+        )}
       </span>
     </span>
   );
@@ -411,32 +655,63 @@ export function Tabs({
   );
 }
 
-/** 多行文本（教师发指导/回复用） */
+/** 多行文本（教师发指导/回复、批量粘贴名单共用） */
 export function TextArea({
   value,
   onChange,
   placeholder,
   className,
+  disabled,
+  invalid = false,
+  required = false,
   rows = 4,
   autoFocus,
+  id,
+  name,
+  title,
+  ariaLabel,
+  ariaDescribedBy,
+  onBlur,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   className?: string;
+  disabled?: boolean;
+  invalid?: boolean;
+  required?: boolean;
   rows?: number;
   autoFocus?: boolean;
+  id?: string;
+  name?: string;
+  title?: string;
+  ariaLabel?: string;
+  ariaDescribedBy?: string;
+  onBlur?: () => void;
 }) {
   return (
     <textarea
-      value={value}
+      id={id}
+      name={name}
       rows={rows}
+      value={value}
+      disabled={disabled}
+      required={required}
       autoFocus={autoFocus}
       placeholder={placeholder}
+      title={title}
+      aria-label={ariaLabel}
+      aria-invalid={invalid || undefined}
+      aria-required={required || undefined}
+      aria-describedby={ariaDescribedBy}
       onChange={(e) => onChange(e.target.value)}
+      onBlur={onBlur}
       className={cn(
-        "w-full resize-none rounded-[8px] border border-line bg-card p-3 text-sm text-ink",
-        "placeholder:text-ink-faint outline-none focus:border-brand focus:ring-2 focus:ring-brand/15",
+        "thin-scroll min-h-[88px] w-full resize-y rounded-[8px] border border-line bg-card px-2.5 py-2 text-[12px] leading-6 text-ink",
+        "outline-none transition-[border-color,box-shadow,background-color] duration-150 ease-out placeholder:text-ink-faint",
+        !invalid && "hover:border-line-strong focus:border-brand focus:ring-2 focus:ring-brand/15",
+        invalid && "border-danger/70 bg-danger-soft/25 focus:border-danger focus:ring-2 focus:ring-danger/20",
+        disabled && "cursor-not-allowed bg-card-alt text-ink-faint opacity-60",
         className,
       )}
     />

@@ -247,11 +247,11 @@ export default function StudentDrawer({
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <span className="w-[52px] shrink-0 text-[12px] text-ink-sub">班级</span>
-                <TextInput value={klass} onChange={setKlass} className="w-[120px]" />
+                <TextInput value={klass} onChange={setKlass} className="w-[120px]" ariaLabel="学生班级" title="学生班级" />
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-[52px] shrink-0 text-[12px] text-ink-sub">姓名</span>
-                <TextInput value={name} onChange={setName} className="w-[160px]" />
+                <TextInput value={name} onChange={setName} className="w-[160px]" ariaLabel="学生姓名" title="学生姓名" />
                 <Button
                   size="sm"
                   variant="secondary"

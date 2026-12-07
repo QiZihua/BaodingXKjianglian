@@ -166,6 +166,7 @@ export default function IdentityMergeDialog({
           value={q}
           onChange={setQ}
           placeholder="按姓名过滤…"
+          ariaLabel="按姓名过滤待确认名单"
           className="h-8 flex-1 text-[12px]"
         />
         <Badge tone={totalPending ? "warn" : "ok"}>
@@ -213,6 +214,7 @@ export default function IdentityMergeDialog({
                             setCanon((m) => ({ ...m, [kkey(g.klass, name)]: v }))
                           }
                           placeholder="确认为本人"
+                          ariaLabel={`确认为本人：${name}`}
                           className="h-7 px-2 text-[12px]"
                         />
                       </span>

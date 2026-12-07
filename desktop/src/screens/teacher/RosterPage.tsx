@@ -14,7 +14,7 @@
  *     一律放行并标记，不能把学生挡在门外。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Badge, Button, Card, Select, TextInput } from "@/components/ui/kit";
+import { Badge, Button, Card, Select, Switch, TextArea, TextInput } from "@/components/ui/kit";
 import Empty from "@/components/ui/Empty";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
@@ -38,6 +38,7 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
   const [rows, setRows] = useState<RosterRow[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [strict, setStrict] = useState(true);
+  const [strictBusy, setStrictBusy] = useState(false);
   const [klass, setKlass] = useState(lockedKlass || "");
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -58,6 +59,8 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
   const [draft, setDraft] = useState({ klass: "", student: "", seat: "" });
   const [adding, setAdding] = useState(false);
   const [addDraft, setAddDraft] = useState({ klass: "", student: "", seat: "" });
+  const [addTouched, setAddTouched] = useState(false);
+  const [addBusy, setAddBusy] = useState(false);
   const [confirmId, setConfirmId] = useState(0);
   /** 「名单 / 座位表」两个 Tab —— 座位是名单的延伸（谁坐哪），不该再开一页 */
   const [table, setTable] = useState<"list" | "seat">("list");
@@ -65,6 +68,15 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
 
   /** 有课时锁定班级（顶栏已选），否则跟着本页下拉走 */
   const effKlass = lockedKlass || klass;
+  const addErrors = {
+    klass: !addDraft.klass.trim()
+      ? "班级必填"
+      : !/^\d+$/.test(addDraft.klass.trim())
+        ? "班级只能填数字"
+        : "",
+    student: !addDraft.student.trim() ? "姓名必填" : "",
+  };
+  const addInvalid = !!(addErrors.klass || addErrors.student);
 
   const load = useCallback(
     async (k: string) => {
@@ -216,16 +228,23 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
   /* ------------------------------------------------ 增删改 */
   const startAdd = () => {
     setAdding(true);
+    setAddTouched(false);
     setAddDraft({ klass: effKlass || "", student: "", seat: "" });
   };
   const saveAdd = async () => {
+    setAddTouched(true);
+    if (addInvalid || addBusy) return;
+    setAddBusy(true);
     try {
       await teacherApi.rosterAdd(addDraft);
       setAdding(false);
+      setAddTouched(false);
       toast.push({ message: "已加入名单", tone: "ok" });
       await load(effKlass);
     } catch (e) {
       toast.push({ message: e instanceof ApiError ? e.message : "添加失败", tone: "warn" });
+    } finally {
+      setAddBusy(false);
     }
   };
   const startEdit = (r: RosterRow) => {
@@ -282,29 +301,32 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
           </div>
         </div>
 
-        <label className="ml-auto flex shrink-0 items-center gap-2 text-[12px] text-ink-sub">
-          <input
-            type="checkbox"
-            className="h-3.5 w-3.5 accent-[var(--color-brand)]"
-            checked={strict}
-            onChange={async (e) => {
-              const on = e.target.checked;
-              setStrict(on);
-              try {
-                await teacherApi.rosterStrict(on);
-                toast.push({
-                  message: on
-                    ? "已开启严格校验：姓名不在名单、或班级与当前课堂不一致，都不让登记"
-                    : "已关闭：不符只标记，不拦人",
-                  tone: "ok",
-                });
-              } catch {
-                toast.push({ message: "设置没保存上", tone: "warn" });
-              }
-            }}
-          />
-          信息不符就不让登记
-        </label>
+        <Switch
+          className="ml-auto shrink-0"
+          on={strict}
+          loading={strictBusy}
+          label="信息不符就不让登记"
+          ariaLabel="信息不符就不让登记"
+          onChange={async (on) => {
+            const prev = strict;
+            setStrict(on);
+            setStrictBusy(true);
+            try {
+              await teacherApi.rosterStrict(on);
+              toast.push({
+                message: on
+                  ? "已开启严格校验：姓名不在名单、或班级与当前课堂不一致，都不让登记"
+                  : "已关闭：不符只标记，不拦人",
+                tone: "ok",
+              });
+            } catch {
+              setStrict(prev);
+              toast.push({ message: "设置没保存上", tone: "warn" });
+            } finally {
+              setStrictBusy(false);
+            }
+          }}
+        />
 
         {!lockedKlass ? (
           <Select
@@ -312,6 +334,8 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
             onChange={setKlass}
             options={klassOptions}
             className="w-[210px]"
+            ariaLabel="筛选名单班级"
+            title="筛选名单班级"
           />
         ) : (
           <Badge tone="brand">{lockedKlass} 班</Badge>
@@ -406,13 +430,21 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
               />
             </div>
 
-            <div className="text-[11px] text-ink-faint">或者直接粘贴（一行一人）</div>
-            <textarea
+            <label htmlFor="roster-paste" className="text-[11px] text-ink-faint">
+              或者直接粘贴（一行一人）
+            </label>
+            <TextArea
+              id="roster-paste"
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={setText}
               placeholder={"3 张三\n3,李四\n3、王五\n4 赵六"}
-              className="thin-scroll h-[120px] w-full resize-none rounded-[8px] border border-line bg-card px-2.5 py-2 font-mono text-[12px] leading-6 text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/15"
+              className="h-[120px] resize-none font-mono"
+              ariaLabel="批量粘贴名单，一行一人"
+              ariaDescribedBy="roster-paste-hint"
             />
+            <div id="roster-paste-hint" className="text-[10.5px] text-ink-faint">
+              支持空格、逗号、顿号、分号分隔；班级必须是数字。
+            </div>
             <div className="flex gap-2">
               <Button size="sm" variant="secondary" onClick={parseText} disabled={!text.trim()}>
                 解析
@@ -487,31 +519,68 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
 
           <div className="thin-scroll min-h-0 flex-1 overflow-auto">
             {adding ? (
-              <div className="flex flex-wrap items-center gap-2 border-b border-line bg-brand-soft/40 px-4 py-2">
-                <TextInput
-                  value={addDraft.klass}
-                  onChange={(v) => setAddDraft({ ...addDraft, klass: v })}
-                  placeholder="班级"
-                  className="w-[88px]"
-                />
-                <TextInput
-                  value={addDraft.student}
-                  onChange={(v) => setAddDraft({ ...addDraft, student: v })}
-                  placeholder="姓名"
-                  className="w-[130px]"
-                />
-                <TextInput
-                  value={addDraft.seat}
-                  onChange={(v) => setAddDraft({ ...addDraft, seat: v })}
-                  placeholder="机号（可选）"
-                  className="w-[110px]"
-                />
-                <Button size="sm" variant="primary" onClick={() => void saveAdd()}>
-                  保存
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>
-                  取消
-                </Button>
+              <div className="border-b border-line bg-brand-soft/40 px-4 py-2">
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="flex flex-col gap-1 text-[10.5px] text-ink-faint">
+                    <span>班级 <span className="text-danger" aria-hidden>*</span></span>
+                    <TextInput
+                      value={addDraft.klass}
+                      onChange={(v) => setAddDraft({ ...addDraft, klass: v })}
+                      placeholder="如 3"
+                      className="w-[72px]"
+                      ariaLabel="新学生班级（必填，只能填数字）"
+                      inputMode="numeric"
+                      required
+                      invalid={addTouched && !!addErrors.klass}
+                      ariaDescribedBy={addTouched && (addErrors.klass || addErrors.student) ? "roster-add-error" : undefined}
+                      onBlur={() => setAddTouched(true)}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[10.5px] text-ink-faint">
+                    <span>姓名 <span className="text-danger" aria-hidden>*</span></span>
+                    <TextInput
+                      value={addDraft.student}
+                      onChange={(v) => setAddDraft({ ...addDraft, student: v })}
+                      placeholder="如 张三"
+                      className="w-[120px]"
+                      ariaLabel="新学生姓名（必填）"
+                      required
+                      invalid={addTouched && !!addErrors.student}
+                      ariaDescribedBy={addTouched && (addErrors.klass || addErrors.student) ? "roster-add-error" : undefined}
+                      onBlur={() => setAddTouched(true)}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[10.5px] text-ink-faint">
+                    <span>机号 <span className="text-ink-faint/70">（可选）</span></span>
+                    <TextInput
+                      value={addDraft.seat}
+                      onChange={(v) => setAddDraft({ ...addDraft, seat: v })}
+                      placeholder="如 12"
+                      className="w-[92px]"
+                      ariaLabel="机号（可选）"
+                      inputMode="numeric"
+                    />
+                  </label>
+                  <Button size="sm" variant="primary" loading={addBusy} onClick={() => void saveAdd()}>
+                    保存
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={addBusy}
+                    onClick={() => {
+                      setAdding(false);
+                      setAddTouched(false);
+                    }}
+                  >
+                    取消
+                  </Button>
+                </div>
+                {addTouched && (addErrors.klass || addErrors.student) ? (
+                  <div id="roster-add-error" role="alert" className="mt-1.5 text-[11px] text-danger">
+                    {[addErrors.klass, addErrors.student].filter(Boolean).join("；")}
+                  </div>
+                ) : null}
               </div>
             ) : null}
 

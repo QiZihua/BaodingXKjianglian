@@ -252,6 +252,7 @@ export default function SeatPanel({
             onChange={setPick}
             options={[{ value: "", label: "选择学生…" }, ...studentOptions]}
             className="w-[180px]"
+            ariaLabel={`为 ${sel} 号机选择学生`}
           />
           <Button
             size="sm"

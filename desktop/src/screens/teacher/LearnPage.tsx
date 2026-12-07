@@ -11,7 +11,7 @@
  *   最长要等 15 秒轮询才恢复。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Badge, Button, TextInput } from "@/components/ui/kit";
+import { Badge, Button, Checkbox, TextInput } from "@/components/ui/kit";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
 import { klassLabel } from "@/lib/format";
@@ -957,14 +957,18 @@ function HotspotTable({
             </button>
           ))}
         </div>
-        <label className="flex items-center gap-1.5 text-[10.5px] text-ink-sub">
-          <input type="checkbox" checked={minCoverage} onChange={(e) => setMinCoverage(e.target.checked)} className="accent-brand" />
-          只看练过 ≥ 5 人
-        </label>
-        <label className="flex items-center gap-1.5 text-[10.5px] text-ink-sub">
-          <input type="checkbox" checked={onlyWeak} onChange={(e) => setOnlyWeak(e.target.checked)} className="accent-brand" />
-          只看 &lt; 80%
-        </label>
+        <Checkbox
+          compact
+          checked={minCoverage}
+          onChange={setMinCoverage}
+          label="只看练过 ≥ 5 人"
+        />
+        <Checkbox
+          compact
+          checked={onlyWeak}
+          onChange={setOnlyWeak}
+          label="只看 < 80%"
+        />
         <span className="block w-[150px]">
           <TextInput
             value={query}
@@ -1007,12 +1011,10 @@ function HotspotTable({
               return (
                 <tr key={h.label} className="border-t border-line hover:bg-card-alt">
                   <td className="px-2 py-1.5">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={on}
                       onChange={() => toggleSelected(h.label)}
-                      aria-label={`把${h.label}加入对比`}
-                      className="accent-brand"
+                      ariaLabel={`把${h.label}加入对比`}
                     />
                   </td>
                   <td className="px-2 py-1.5">

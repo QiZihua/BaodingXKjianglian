@@ -370,6 +370,7 @@ export default function RewardPage({ students, loading, klass }: Props) {
                   value={search}
                   onChange={setSearch}
                   placeholder="搜索姓名 / 机号"
+                  ariaLabel="搜索接收学生"
                   className="w-full"
                 />
                 <div className="thin-scroll grid max-h-[260px] grid-cols-2 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-3">
@@ -475,6 +476,7 @@ export default function RewardPage({ students, loading, klass }: Props) {
                 value={title}
                 onChange={setTitle}
                 placeholder="课堂小游戏：闪电口算"
+                ariaLabel="礼包标题（可留空）"
                 className="w-full"
               />
             </div>
@@ -488,13 +490,17 @@ export default function RewardPage({ students, loading, klass }: Props) {
                   value={content}
                   onChange={setContent}
                   placeholder="http://192.168.1.8:8787/math-race"
+                  ariaLabel="奖励网址（必填）"
+                  required
+                  invalid={touched && !urlOk}
+                  ariaDescribedBy={touched && !urlOk ? "reward-url-error" : undefined}
                   className="w-full"
                 />
                 <div className="mt-1.5 text-[11.5px] leading-5 text-ink-faint">
                   只接受 http/https。学生点击后用系统默认浏览器打开局域网小游戏。
                 </div>
                 {touched && !urlOk ? (
-                  <div className="mt-1 text-[11.5px] text-danger">
+                  <div id="reward-url-error" role="alert" className="mt-1 text-[11.5px] text-danger">
                     网址要以 http:// 或 https:// 开头，且不能有空格。
                   </div>
                 ) : null}
@@ -509,9 +515,13 @@ export default function RewardPage({ students, loading, klass }: Props) {
                   onChange={setContent}
                   rows={5}
                   placeholder="刚才的操作题步骤很完整，给全班做个示范…"
+                  ariaLabel="奖励文字（必填）"
+                  required
+                  invalid={touched && !content.trim()}
+                  ariaDescribedBy={touched && !content.trim() ? "reward-content-error" : undefined}
                 />
                 {touched && !content.trim() ? (
-                  <div className="mt-1 text-[11.5px] text-danger">奖励文字不能为空。</div>
+                  <div id="reward-content-error" role="alert" className="mt-1 text-[11.5px] text-danger">奖励文字不能为空。</div>
                 ) : null}
               </div>
             )}

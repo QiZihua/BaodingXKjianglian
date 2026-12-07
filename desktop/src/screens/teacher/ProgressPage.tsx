@@ -17,7 +17,7 @@
  *   本班详情：科目 → 记录流水 → 未覆盖/已覆盖题目（可补记、可取消、可去讲）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Badge, Button } from "@/components/ui/kit";
+import { Badge, Button, TextInput } from "@/components/ui/kit";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
 import { klassLabel } from "@/lib/format";
@@ -450,12 +450,15 @@ export default function ProgressPage({
               自动 {selOv?.sources?.auto ?? 0} · 手动 {selOv?.sources?.manual ?? 0} · 练过 {selOv?.sources?.observed ?? 0}
             </span>
             <span className="text-[11px] text-ink-faint">最近活动 {lastSeenLabel(lastActivity)}</span>
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜题号 / 题干"
-              className="ml-auto h-7 w-[150px] rounded-[8px] border border-line bg-card px-2 text-[11.5px] text-ink outline-none placeholder:text-ink-faint focus:border-brand/50"
-            />
+            <span className="ml-auto block w-[150px]">
+              <TextInput
+                value={query}
+                onChange={setQuery}
+                placeholder="搜题号 / 题干"
+                ariaLabel="搜索题目"
+                className="h-7 text-[11.5px]"
+              />
+            </span>
           </div>
 
           <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-[150px_260px_minmax(0,1fr)]">

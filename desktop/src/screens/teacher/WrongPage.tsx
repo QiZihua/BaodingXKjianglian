@@ -287,6 +287,7 @@ export default function WrongPage({
                   value={query}
                   onChange={setQuery}
                   placeholder="搜题号 / 题面…"
+                  ariaLabel="搜索错题"
                   className="h-7 text-[12px]"
                 />
               </span>
@@ -319,6 +320,7 @@ export default function WrongPage({
                   value={personQuery}
                   onChange={setPersonQuery}
                   placeholder="搜姓名 / 机号 / 题号…"
+                  ariaLabel="搜索学生或题号"
                   className="h-7 text-[12px]"
               />
   </span>

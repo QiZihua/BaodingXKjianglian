@@ -16,7 +16,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Badge, Button, Select } from "@/components/ui/kit";
+import { Badge, Button, Select, TextInput } from "@/components/ui/kit";
 import { Tooltip } from "@/components/ui/feedback";
 import { useToast } from "@/components/ui/feedback";
 import { ApiError } from "@/lib/api";
@@ -606,17 +606,22 @@ export default function StudentsPage({
 
             <div className="pt-2 text-[12px] text-ink-faint">自定义扣分</div>
             <div className="flex items-center gap-2">
-              <input
+              <TextInput
                 value={customReason}
-                onChange={(e) => setCustomReason(e.target.value)}
+                onChange={setCustomReason}
                 placeholder="原因（如：影响他人操作）"
                 maxLength={20}
-                className="h-8 flex-1 rounded-[8px] border border-line bg-card px-2.5 text-[12px] outline-none placeholder:text-ink-faint focus:border-brand/50"
+                ariaLabel="自定义扣分原因"
+                className="flex-1 text-[12px]"
               />
-              <input
+              <TextInput
                 value={customDelta}
-                onChange={(e) => setCustomDelta(e.target.value.replace(/[^0-9]/g, ""))}
-                className="h-8 w-14 rounded-[8px] border border-line bg-card px-2 text-center text-[12px] outline-none focus:border-brand/50"
+                onChange={(v) => setCustomDelta(v.replace(/[^0-9]/g, ""))}
+                placeholder="1"
+                ariaLabel="扣分数（1–10）"
+                inputMode="numeric"
+                maxLength={2}
+                className="w-14 text-center text-[12px]"
               />
               <Button
                 variant="danger"
@@ -716,6 +721,7 @@ export default function StudentsPage({
                     label: `${n} 人`,
                   }))}
                   className="w-[92px]"
+                  ariaLabel="每组人数"
                 />
                 <Select
                   value={assignMode}
@@ -725,6 +731,7 @@ export default function StudentsPage({
                     { value: "snake", label: "蛇形均衡" },
                   ]}
                   className="w-[124px]"
+                  ariaLabel="分组方式"
                 />
                 <Button size="sm" variant="primary" onClick={regroups}>
                   自动分组
@@ -749,6 +756,7 @@ export default function StudentsPage({
               onChange={changeSort}
               options={SORTS.map((s) => ({ value: s.key, label: s.label }))}
               className="w-[124px]"
+              ariaLabel="学生排序方式"
             />
             <button
               type="button"

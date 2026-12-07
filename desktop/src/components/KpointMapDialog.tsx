@@ -149,6 +149,7 @@ export default function KpointMapDialog({
                       value={newModule}
                       onChange={setNewModule}
                       placeholder="新模块名"
+                      ariaLabel={`为「${it.label}」新建模块名`}
                       className="h-8 text-[12px]"
                       autoFocus
                       onKeyDown={(e) => {
@@ -170,6 +171,7 @@ export default function KpointMapDialog({
                     onChange={(v) => onPick(it.label, v)}
                     options={options(it.module)}
                     className="w-full"
+                    ariaLabel={`把「${it.label}」映射到模块`}
                     disabled={saving === it.label}
                   />
                 )}

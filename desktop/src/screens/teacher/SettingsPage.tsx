@@ -314,6 +314,8 @@ function DataPanel({ info }: { info: TeacherSettings }) {
               onChange={setPath}
               placeholder="选一个 .json 成绩包"
               className="flex-1"
+              ariaLabel="成绩包路径"
+              title="成绩包路径"
             />
             <Button
               size="sm"
@@ -404,7 +406,7 @@ function DataPanel({ info }: { info: TeacherSettings }) {
         >
           <div className="mt-3 flex items-center gap-2">
             <span className="w-[72px] shrink-0 text-[12px] text-ink-sub">归档名称</span>
-            <TextInput value={archiveLabel} onChange={setArchiveLabel} placeholder="可留空" />
+            <TextInput value={archiveLabel} onChange={setArchiveLabel} placeholder="可留空" ariaLabel="归档名称（可选）" title="归档名称（可选）" />
           </div>
         </ConfirmDialog>
       ) : null}
