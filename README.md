@@ -1,4 +1,4 @@
-# 信考讲练 5.1.4（当前版本）
+# 信考讲练 5.3.10（当前版本）
 
 面向中学信息技术**操作题**的练习 + 自动判分 + 课堂讲评软件。
 机房环境：Windows + Microsoft Office 2010（32 位），不用 WPS。
@@ -26,7 +26,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\check-env.ps1
 cd desktop && npm install && npm run dev      # http://127.0.0.1:5173
 
 # 内核（浏览器直连调试；用项目专用虚拟环境，不用系统 Python）
-.venv\Scripts\pip install -r requirements.txt -r core\requirements.txt
+.venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python -m core.main --dev --port 8787
 
 # 出安装包（必须在普通 PowerShell，不要在沙箱里）
@@ -34,10 +34,10 @@ cd desktop
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
 # 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\5.1.4" -Python "D:\dev\Python314\python.exe"
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\5.3.10" -Python "D:\dev\Python314\python.exe"
 ```
 
-产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_5.1.4_x64-setup.exe`。
+产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_5.3.10_x64-setup.exe`。
 **改过 `core/` 或 `src/` 下任何 .py，打壳之前必须先重打 sidecar**，否则装出来是旧内核。
 
 ## 新设备开发环境（2026-11-11 补齐）
@@ -64,7 +64,7 @@ powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..
 | `tools/` | 题库打包与转储、判分对比、接口验证、环境自检脚本 |
 | `data/` | 图标 / 题库转储 / 默认题库 zip |
 | `题库/` | 题库源（`question.mdb` + 素材）；**打包脚本按相对路径引用，不能移动** |
-| `发布/` | 各版本交付物（安装包 + `SHA256SUMS.txt`），4.0.1 ~ 5.1.4 统一在此 |
+| `发布/` | 各版本交付物（安装包 + `SHA256SUMS.txt`），4.0.1 ~ 5.3.10 统一在此 |
 | `课堂记录/` | 开发态课堂归档；代码按 `parents[2] / "课堂记录"` 定位，**不能移动** |
 | `docs/` | 开发手册 + 设计稿截图 + 启动动画预览 |
 | `.venv/` | 项目专用虚拟环境（不入库） |
@@ -74,6 +74,8 @@ powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..
 ## 开源协议
 
 [MIT License](LICENSE) — 自由使用、修改与分发，保留原始版权声明即可。
+作者：李阳（Copyright (c) 2026 李阳）。
+开源仓库：https://github.com/QiZihua/BaodingXKjianglian
 
 ## 贡献
 

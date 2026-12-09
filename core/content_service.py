@@ -7,6 +7,7 @@
 
 只提供最小只读路由；question_private.json 只留在磁盘，永远不注册任何读取接口。
 """
+import asyncio
 import hmac
 import json
 import os
@@ -25,11 +26,17 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
+from .schemas import GradeReportData
 from src import contentpack
 from src.teacher import db as tdb
 from src.teacher import paths as tpaths
 
 DEFAULT_PORT = 19101
+# P1-4：默认仍绑全部网卡（学生端要能连教师机），但管理员可用环境变量显式收窄；
+# 快照上限留 8MB，远大于正常文件差异快照，挡的是误传整盘/恶意大包。
+BIND_HOST = os.environ.get("XK_CONTENT_BIND", "0.0.0.0")
+MAX_SNAPSHOT_BYTES = int(os.environ.get("XK_SNAPSHOT_MAX_BYTES", "8388608"))
+MAX_SNAPSHOT_CONCURRENCY = 16
 HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 ALLOWED_ORIGINS = [
     "http://127.0.0.1:5173",
@@ -638,21 +645,38 @@ def _make_app() -> FastAPI:
         return FileResponse(str(p), media_type="application/zip",
                             filename=pkg_hash + ".zip")
 
+    snap_active = 0
+
     @app.post("/content/snapshot")
-    async def snapshot(body: dict):
+    async def snapshot(request: Request, body: dict):
         """学生端上传答案快照 → 教师端排队判分（规则绝不下发）。"""
-        import re
+        nonlocal snap_active
+        clen = request.headers.get("content-length", "")
+        if clen.isdigit() and int(clen) > MAX_SNAPSHOT_BYTES:
+            raise HTTPException(413, "快照过大")
+        if snap_active >= MAX_SNAPSHOT_CONCURRENCY:
+            raise HTTPException(429, "判分队列忙，请稍后重试")
         aid = str(body.get("attempt_id") or "")
         if not re.match(r"^[0-9a-f]{32}$", aid):
             raise HTTPException(400, "非法 attempt_id")
+        payload = json.dumps(body, ensure_ascii=False)
+        if len(payload.encode("utf-8")) > MAX_SNAPSHOT_BYTES:
+            raise HTTPException(413, "快照过大")
         inbox = STATE.root / "inbox"
         inbox.mkdir(parents=True, exist_ok=True)
         p = inbox / (aid + ".json")
-        p.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
-        from .services import teacher_grade
-        if not teacher_grade.type_enabled(body):
-            raise HTTPException(403, "该题型尚未开放远程判分，请联系老师开启")
-        queued = teacher_grade.enqueue(body)
+        snap_active += 1
+        try:
+            p.write_text(payload, encoding="utf-8")
+            # P1-4：留来源 IP 与时间，现场排查「谁把这个 attempt 判成这样」。
+            body["client_ip"] = request.client.host if request.client else ""
+            body["received_at"] = int(time.time())
+            from .services import teacher_grade
+            if not teacher_grade.type_enabled(body):
+                raise HTTPException(403, "该题型尚未开放远程判分，请联系老师开启")
+            queued = teacher_grade.enqueue(body)
+        finally:
+            snap_active -= 1
         return {"ok": True, "attempt_id": aid, "queued": queued}
 
     @app.post("/content/rebuild")
@@ -669,7 +693,7 @@ def _make_app() -> FastAPI:
             raise HTTPException(404, "评分任务不存在")
         return st
 
-    @app.get("/content/grade/report")
+    @app.get("/content/grade/report", response_model=GradeReportData)
     async def grade_report(attempt_id: str = ""):
         d = _db()
         st = d.attempt_state(attempt_id)
@@ -699,7 +723,7 @@ def start() -> dict:
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
-        sock.bind(("0.0.0.0", STATE.port))
+        sock.bind((BIND_HOST, STATE.port))
         sock.listen(128)
         sock.setblocking(False)
     except Exception as e:  # noqa: BLE001

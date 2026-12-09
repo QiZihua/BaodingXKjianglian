@@ -32,7 +32,14 @@ from fastapi.responses import JSONResponse
 from src import netproto
 
 from .. import state as kstate
-from ..schemas import ApiError, ApiFail, ApiOk
+from ..schemas import (
+    ApiError,
+    ApiFail,
+    ApiOk,
+    AssignSetBody,
+    AssignSetOk,
+    AssignStateOk,
+)
 
 router = APIRouter(prefix="/api", tags=["assign"])
 
@@ -121,7 +128,7 @@ def _send_to_teacher(payload: dict) -> dict:
 
 
 # ---------------------------------------------------------------- 接口
-@router.get("/assign", response_model=ApiOk)
+@router.get("/assign", response_model=AssignStateOk)
 def assign_get() -> dict:
     """老师当前下发的题（学生端用）。
 
@@ -160,12 +167,13 @@ def assign_get() -> dict:
     return {"ok": True, "data": current()}
 
 
-@router.post("/assign/set", response_model=ApiOk)
-def assign_set(body: dict) -> dict:
+@router.post("/assign/set", response_model=AssignSetOk)
+def assign_set(model: AssignSetBody) -> dict:
     """下发这批题给全班（讲题端 / 教师端用）。
 
     3.x 的 ``assign_current``：一道题也行，几道题也行（可勾整组科目）。
     """
+    body = model.model_dump()
     ids = body.get("ids")
     if not isinstance(ids, list):
         return JSONResponse(

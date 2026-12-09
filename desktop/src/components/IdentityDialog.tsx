@@ -173,7 +173,11 @@ export default function IdentityDialog({
                   : "bg-danger-soft text-danger",
             )}
           >
-            {chk.status === "ok" ? "✓ 在名单里，核对无误就点下面。" : chk.message}
+            {chk.status === "ok"
+              ? chk.seatSource === "roster" && chk.seatNo
+                ? `✓ 在名单里，座位 ${String(chk.seatNo).padStart(2, "0")} 号机，核对无误就点下面。`
+                : "✓ 在名单里，核对无误就点下面。"
+              : chk.message}
           </div>
         ) : null}
         {!shown && !chk && checking ? (

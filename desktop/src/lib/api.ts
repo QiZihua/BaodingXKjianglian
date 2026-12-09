@@ -7,6 +7,7 @@
    ------------------------------------------------------------------ */
 
 import type { TeachProgress, RosterCheck } from "./apiTeacher";
+import type * as Contract from "./apiContract";
 
 export type XK = { baseUrl?: string; token?: string; entry?: "student" | "teach" | "teacher" };
 
@@ -248,7 +249,7 @@ export type SubjectGroup = {
 };
 
 /** 老师下发的题（3.x 的 assign） */
-export type AssignState = {
+export type AssignState = Contract.AssignStateData & {
   /** 下发的题号；空数组 = 没有下发 */
   ids: number[];
   /** 这位同学已经做对几道 */
@@ -256,16 +257,6 @@ export type AssignState = {
   /** 一共下发了几道 */
   total: number;
   ts: number;
-  /** 下发给哪个班（空 = 全部班级；4.2.3 按班分发） */
-  klass?: string;
-  /** ★ 5.1.1 计时：0 = 不计时 */
-  duration_sec?: number;
-  /** 截止的绝对 Unix 秒（唯一权威） */
-  deadline_ts?: number;
-  auto_sec?: number;
-  on_expire?: "none" | "lock" | "collect";
-  /** 教师机的当前时间（由 poll 带回）：算时钟偏移用 */
-  server_now?: number;
 };
 
 export type BankTree = {
@@ -457,7 +448,7 @@ export type OpenResult = {
 
 export type ResetResult = { qid: number; cleared: number; message: string };
 
-export type GradeCheck = {
+export type GradeCheck = Contract.GradeCheckData & {
   ok: boolean;
   op: string;
   label: string;
@@ -471,7 +462,7 @@ export type GradeCheck = {
   subText: string;
 };
 
-export type GradeStep = {
+export type GradeStep = Contract.GradeStepData & {
   desc: string;
   score: number;
   got: number;
@@ -490,25 +481,16 @@ export type ChoiceResult = {
   right: boolean;
 };
 
-export type GradeReport = {
+export type GradeReport = Contract.GradeReportData & {
   qid: number;
   subject: string;
   total: number;
   got: number;
   percent: number;
   error: string;
-  errorCode?: string;
   unimplemented: { op: string; count: number }[];
   steps: GradeStep[];
-  at?: number;
-  /** 只有选择题 / 判断题才有：对错、你的答案、正确答案 */
-  choice?: ChoiceResult | null;
-  /** 操作用时（秒）；选择题不记时，字段缺省 */
-  seconds?: number;
-  /** 用时文案（"3 分 25 秒"）——内核按 src.timer.fmt 生成，两端同一口径 */
-  timeText?: string;
-  /** 用时结果（结构化）：kind=egg 满分且够快 / full 满分超时 / normal 没满分。
-      前端按 kind 渲染，不再用 title 字符串判彩蛋；三态文案都要显示。 */
+  /** 用时结果（结构化）：egg 满分且够快 / full 满分超时 / normal 没满分 */
   result?: {
     title: string;
     text: string;

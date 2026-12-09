@@ -47,6 +47,45 @@ def get_loop():
     return _loop
 
 
+# 5.2.1 P0-4：事件自带「变更域」，前端可只刷相关卡片，不必每条都整屏拉。
+# 追加字段，不改 type/kind 等既有语义，学生端旧代码忽略即可（无需升版）。
+_CHANGED_BY_TYPE = {
+    "teacher_changed": ("students", "overview", "calls"),
+    "teacher_changed:report": ("students", "overview"),
+    "teacher_changed:ping": ("students",),
+    "teacher_changed:bye": ("students",),
+    "teacher_changed:help": ("calls", "students"),
+    "teacher_changed:call_ack": ("calls",),
+    "teacher_changed:assign_autoclear": ("assign", "students"),
+    "teacher_changed:data_maintenance": (
+        "students", "overview", "calls", "assign", "roster", "wrong", "learn", "progress"),
+    "score": ("students", "overview"),
+    "roster": ("students",),
+    "calls": ("calls", "students"),
+    "assign": ("assign", "students"),
+    "goal": ("students",),
+    "group_mode": ("students",),
+    "race": ("students",),
+}
+
+
+def with_changed(payload: dict) -> dict:
+    """给事件补上 ``changed`` 域列表；已有显式值时不覆盖。"""
+    if not isinstance(payload, dict):
+        return payload
+    t = payload.get("type")
+    key = t
+    if t == "teacher_changed":
+        kind = str(payload.get("kind") or "")
+        key = "teacher_changed:" + kind if kind else t
+    domains = _CHANGED_BY_TYPE.get(key) or _CHANGED_BY_TYPE.get(t)
+    if domains and not payload.get("changed"):
+        out = dict(payload)
+        out["changed"] = list(domains)
+        return out
+    return payload
+
+
 def register(ws) -> None:
     with _lock:
         _clients.add(ws)
@@ -67,6 +106,7 @@ async def broadcast(payload: dict) -> int:
 
     推失败的连接直接踢掉（前端会自己重连并退回轮询）。
     """
+    payload = with_changed(payload)
     if not _clients:
         return 0
     try:
@@ -95,6 +135,7 @@ def notify_threadsafe(payload: dict) -> bool:
 
     返回 True = 已投递；False = 没有事件循环 / 投递失败（前端会退回轮询）。
     """
+    payload = with_changed(payload)
     loop = _loop
     if loop is None:
         return False
@@ -146,6 +187,7 @@ def emit(payload: dict) -> None:
 
     前端收到后按 type 决定「增量直达」还是「防抖按需拉」。
     """
+    payload = with_changed(payload)
     t = payload.get("type") if isinstance(payload, dict) else None
     if t not in _COALESCE:
         notify_threadsafe(payload)

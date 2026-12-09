@@ -12,7 +12,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TeacherCall, TeacherStudent } from "@/lib/apiTeacher";
-import { StuCard, keyOf, seatOf, seatText } from "./StuCard";
+import { StuCard, keyOf, seatInfoOf, seatText } from "./StuCard";
 
 const GAP = 10;
 const COLS = 9;
@@ -80,7 +80,7 @@ export default function GridBoard({
     const noSeat: TeacherStudent[] = [];
     let maxNo = DEFAULT_SEATS;
     for (const s of list) {
-      const { no } = seatOf(s.ip);
+      const { no } = seatInfoOf(s);
       if (no >= 1 && no <= 99) {
         const arr = map.get(no);
         if (arr) arr.push(s);

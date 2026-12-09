@@ -1,2 +1,3 @@
-fastapi==0.115.14
-uvicorn==0.54.0
+# P2-5：依赖唯一真源已上移到项目根 requirements.txt。
+# 保留本文件只为兼容旧命令；从 core/ 目录解析会回到上一级。
+-r ../requirements.txt

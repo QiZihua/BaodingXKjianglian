@@ -30,6 +30,8 @@ type Props = {
   loading: boolean;
   /** 课中是本堂班级，否则是顶栏选中的班级 */
   klass: string;
+  /** 5.3.2：宠物类奖励改走宠物页统一发放弹窗 */
+  onOpenPetGrant?: (students: string[]) => void;
 };
 
 const SCOPES: { key: RewardScope; label: string }[] = [
@@ -40,6 +42,9 @@ const SCOPES: { key: RewardScope; label: string }[] = [
 const KINDS: { key: RewardKind; label: string }[] = [
   { key: "url", label: "网址" },
   { key: "text", label: "文字" },
+  { key: "pet", label: "宠物（填 id）" },
+  { key: "petEgg", label: "宠物蛋（填数量）" },
+  { key: "shard", label: "碎片（填数量）" },
 ];
 
 const URL_RE = /^https?:\/\/\S+$/i;
@@ -76,7 +81,7 @@ function statusOf(x: TeacherRewardItem): { label: string; tone: "brand" | "ok" |
   return { label: "已送达", tone: "brand" };
 }
 
-export default function RewardPage({ students, loading, klass }: Props) {
+export default function RewardPage({ students, loading, klass, onOpenPetGrant }: Props) {
   const toast = useToast();
   const [scope, setScope] = useState<RewardScope>("students");
   const [kind, setKind] = useState<RewardKind>("url");
@@ -189,7 +194,7 @@ export default function RewardPage({ students, loading, klass }: Props) {
     return `部分学生 · ${targets.length} 人`;
   }, [scope, groups, groupSel, targets.length]);
 
-  const urlOk = kind === "text" || URL_RE.test(content.trim());
+  const urlOk = kind !== "url" || URL_RE.test(content.trim());
   const canSend = !sending && !loading && targets.length > 0 &&
     !!content.trim() && urlOk;
 
@@ -211,6 +216,10 @@ export default function RewardPage({ students, loading, klass }: Props) {
     }
     if (!urlOk) {
       setError("网址要以 http:// 或 https:// 开头，且不能有空格。");
+      return;
+    }
+    if (kind === "pet" || kind === "petEgg" || kind === "shard") {
+      onOpenPetGrant?.(targets.map((t) => t.student));
       return;
     }
     setSending(true);
@@ -239,7 +248,7 @@ export default function RewardPage({ students, loading, klass }: Props) {
         <div className="min-w-0">
           <div className="text-[13px] font-semibold text-ink">发一份礼包，学生自己拆</div>
           <div className="text-[12px] text-ink-sub">
-            先选接收对象，再写网址或文字；学生端会先收到未拆封的礼包卡，点开后才显示内容。
+            先选接收对象，再写网址或文字；宠物 / 宠物蛋 / 碎片统一走宠物页发放弹窗，不再生成礼包卡。
           </div>
         </div>
         <Badge tone="brand" className="ml-auto">

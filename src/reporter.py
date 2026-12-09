@@ -50,6 +50,9 @@ _help_open = False       # 本机当前是否处于"已求助"状态（供界面
 _ban_help = False        # 老师是否开了「禁止请教」
 _race = {"on": False}    # 小组竞赛面板（老师开开关后每次轮询带回来）
 _points = 0              # 本堂积分：每轮下发题全部满分 +1（4.3.1）
+_pet = {}                # 5.3.1 宠物钱包（poll_ack 带回）
+_pet_celebrations = []   # 5.3.1 最近全班祝贺
+_pet_seen = 0            # 已消费的祝贺最大 id
 _last_poll = 0.0         # 最近一次成功轮询的时间（诊断用）
 _last_help_sent = 0.0    # 最近一次发出求助的时间（诊断用）
 
@@ -594,14 +597,16 @@ def start_call_watch(on_calls, on_help=None, on_assign=None, on_ban=None,
     _pend_load()          # 上次没发出去的成绩，重启后继续补
 
     def _loop():
-        global _last_poll, _help_open, _ban_help, _points
+        global _last_poll, _help_open, _ban_help, _points, _pet, _pet_celebrations, _pet_seen
         while True:
             try:
                 if enabled():
                     t = resolve()
                     if t:
+                        payload = _me("poll")
+                        payload["pet_after"] = _pet_seen
                         rep = netproto.send_report(
-                            t[0], _me("poll"), port=t[1],
+                            t[0], payload, port=t[1],
                             timeout=netproto.POLL_TIMEOUT)
                         if isinstance(rep, dict) and rep.get("type") == "poll_ack":
                             _last_poll = time.time()
@@ -633,6 +638,18 @@ def start_call_watch(on_calls, on_help=None, on_assign=None, on_ban=None,
                                 _points = max(0, int(rep.get("points") or 0))
                             except Exception:
                                 _points = 0
+                            # 5.3.1：宠物钱包 + 全班祝贺走同一趟轮询，不加端口
+                            pv = rep.get("pet")
+                            if isinstance(pv, dict):
+                                _pet = pv
+                            ce = rep.get("pet_celebrations") or []
+                            if isinstance(ce, list) and ce:
+                                _pet_celebrations = ce
+                                try:
+                                    _pet_seen = max(_pet_seen,
+                                                    max(int(x.get("id") or 0) for x in ce))
+                                except Exception:
+                                    pass
                             ban = bool(rep.get("ban_help"))
                             if ban != _ban_help:
                                 _ban_help = ban
@@ -663,6 +680,54 @@ def race_info():
 def points_info():
     """本堂积分（满分完成下发题的轮数）；没上课 / 下课归档后是 0。"""
     return int(_points or 0)
+
+
+def pet_info():
+    """5.3.1 宠物钱包 + 已拥有宠物（教师端权威，随轮询带回）。"""
+    out = dict(_pet or {})
+    out.setdefault("wallet", {"points": 0, "shards": 0, "eggs": 0,
+                              "drawCount": 0, "pityCount": 0,
+                              "equippedPetId": ""})
+    out.setdefault("owned", [])
+    out.setdefault("config", {})
+    return out
+
+
+def pet_celebrations():
+    """最近一次轮询带回的全班祝贺（10 秒由前端计时）。"""
+    return list(_pet_celebrations or [])
+
+
+def pet_op(action, **kwargs):
+    """学生端宠物操作 → 教师端 TCP 小信令；同步等回包。
+
+    与 call_ack 同通道，不新增端口；教师机不在线时立刻返回 offline，
+    前端保留本地状态并提示，不会卡住做题界面。
+    """
+    if not enabled():
+        return {"ok": False, "error": "OFFLINE"}
+    try:
+        t = resolve()
+        if not t:
+            return {"ok": False, "error": "OFFLINE"}
+        payload = _me("pet_op")
+        payload["action"] = str(action or "")
+        for k, v in kwargs.items():
+            if v is not None:
+                payload[k] = v
+        rep = netproto.send_report(t[0], payload, port=t[1], timeout=2.0)
+        if isinstance(rep, dict) and rep.get("type") == "pet_ack":
+            result = rep.get("result") or {}
+            pv = rep.get("pet")
+            if isinstance(pv, dict):
+                global _pet
+                _pet = pv
+            return result if isinstance(result, dict) else {"ok": True}
+        if isinstance(rep, dict) and rep.get("type") == "error":
+            return {"ok": False, "error": rep.get("reason") or "REMOTE"}
+    except Exception:
+        pass
+    return {"ok": False, "error": "OFFLINE"}
 
 
 def ban_help():

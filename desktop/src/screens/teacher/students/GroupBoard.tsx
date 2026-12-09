@@ -26,7 +26,7 @@ import {
   holeSeatOf,
   isHole,
   keyOf,
-  seatOf,
+  seatInfoOf,
   assignProgressOf,
   type AssignState,
 } from "./StuCard";
@@ -104,12 +104,12 @@ function sortMembers(members: string[], byKey: Map<string, TeacherStudent>): str
   });
 }
 
-/** 机号（IP 后两位）；取不到排最后 */
+/** 机号（名单座位优先、IP 兜底）；取不到排最后 */
 function seatNoOf(k: string, byKey: Map<string, TeacherStudent>): number {
   const hole = holeSeatOf(k);
   if (hole !== null) return hole;
   const s = byKey.get(k);
-  return s ? seatOf(s.ip).no : 999;
+  return s ? seatInfoOf(s).no : 999;
 }
 
 /** 组内排序：按机号升序（"按机号顺序"分组模式用）——
@@ -158,7 +158,7 @@ function groupRate(
 function seatSlots(list: TeacherStudent[], seatMax = 0): string[] | null {
   const bySeat = new Map<number, string[]>();
   for (const s of list) {
-    const n = seatOf(s.ip).no;
+    const n = seatInfoOf(s).no;
     if (!Number.isFinite(n) || n <= 0 || n >= 999) return null;
     const arr = bySeat.get(n);
     if (arr) arr.push(keyOf(s));
@@ -246,7 +246,7 @@ export function syncGroupsWithSeats(
   const byKey = new Map(list.map((s) => [keyOf(s), s]));
   const bySeat = new Map<number, TeacherStudent[]>();
   for (const s of list) {
-    const n = seatOf(s.ip).no;
+    const n = seatInfoOf(s).no;
     if (n < 1 || n >= 999) continue;
     const arr = bySeat.get(n);
     if (arr) arr.push(s);

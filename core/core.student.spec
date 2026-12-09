@@ -27,6 +27,9 @@ hidden += collect_submodules("uvicorn.protocols.websockets")
 # 学生端仍要能启动、挂临时练习盘、通过 19100 与教师端交换小信令。
 hidden += [
     "src.bank", "src.bankdata", "src.mdbload", "src.rule_patch",
+    # ★ 5.3.1 宠物：学生端只展示，目录数据在函数内 import，静态分析漏收，
+    #   必须显式列出，否则内核能起、一点宠物页就 ModuleNotFoundError。
+    "src.pet_catalog",
     "src.config", "src.deploy", "src.netproto", "src.reporter",
     "src.report_view", "src.store", "src.timer", "src.util", "src.validate",
     "src.vdrive", "src.version",
@@ -35,6 +38,8 @@ hidden += [
     "core.services.remote_exam",
     "core.routers.health", "core.routers.bank", "core.routers.exam",
     "core.routers.profile", "core.routers.call", "core.routers.assign",
+    # ★ 5.3.1：宠物路由在 create_app 里导入，显式列出避免漏收。
+    "core.routers.pets",
     "core.routers.remote",
 ]
 

@@ -12,7 +12,7 @@
 """
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # ---------------------------------------------------------------- 统一信封
@@ -227,3 +227,372 @@ class VersionData(BaseModel):
     api_version: str
     kernel_version: str
     student_version: str
+
+
+# ------------------------------------------------- 5.2.1 高频接口契约
+# 这些模型同时服务两件事：
+#   ① FastAPI response_model 校验，避免悄悄改字段；
+#   ② tools/gen_api_types.py 从 OpenAPI 生成前端 TS 类型。
+
+class SessionActionBody(BaseModel):
+    action: str = Field(description="start 或 end")
+    klass: str = ""
+    label: str = ""
+    seats: str = ""
+    force: bool = Field(default=False, description="有未归档残留时确认强制开课")
+
+
+class SessionStartBody(BaseModel):
+    action: Literal["start"] = "start"
+    klass: str
+    label: str = ""
+    seats: str = ""
+    force: bool = Field(default=False, description="有未归档残留时确认强制开课")
+
+
+class TeacherSessionData(BaseModel):
+    started_at: int = 0
+    klass: str = ""
+    label: str = ""
+
+
+class SessionConflictData(BaseModel):
+    assign: bool = False
+    groupMode: bool = False
+    groupRace: bool = False
+    deductions: int = 0
+    seen: int = 0
+    reports: int = 0
+    seenAll: int = 0
+    reportsAll: int = 0
+    messages: list[str] = Field(default_factory=list)
+    any: bool = False
+
+
+class SeatParseData(BaseModel):
+    count: int = 0
+    max: int = 0
+
+
+class RosterReadinessData(BaseModel):
+    count: int = 0
+    withSeat: int = 0
+    strict: bool = True
+
+
+class SessionPreflightData(BaseModel):
+    klass: str = ""
+    seats: SeatParseData = Field(default_factory=SeatParseData)
+    roster: RosterReadinessData = Field(default_factory=RosterReadinessData)
+    conflicts: SessionConflictData = Field(default_factory=SessionConflictData)
+    session: TeacherSessionData = Field(default_factory=TeacherSessionData)
+
+
+class SessionStartResult(BaseModel):
+    on: bool = True
+    session: TeacherSessionData = Field(default_factory=TeacherSessionData)
+    already: bool = False
+    message: str = ""
+
+
+class ProfileCheckData(BaseModel):
+    """学生端登记弹窗的名单核对结果（P2-2 带座位来源）。"""
+    allowed: bool
+    status: str
+    message: str
+    klass: str = ""
+    student: str = ""
+    seatNo: Optional[int] = None
+    seatSource: Literal["roster", "ip", ""] = ""
+
+
+class TeacherStudentData(BaseModel):
+    klass: str = ""
+    student: str = ""
+    host: str = ""
+    ip: str = ""
+    # P2-2：名单座位优先，IP 只兜底；旧前端缺字段时按 IP 推导
+    seatNo: Optional[int] = None
+    seatSource: Literal["roster", "ip", ""] = ""
+    lastSeen: int = 0
+    online: bool = False
+    count: int = 0
+    rate: float = 0.0
+    seconds: int = 0
+    lastQid: Optional[int] = None
+    lastScore: float = 0.0
+    lastTotal: float = 0.0
+    lastSeconds: int = 0
+    points: int = 0
+    assignDone: Optional[int] = None
+    assignFull: Optional[int] = None
+    assignAnswered: Optional[int] = None
+    assignTotal: Optional[int] = None
+    assignDeadline: float = 0.0
+    assignState: Literal["none", "not_started", "working",
+                         "all_submitted", "full", "expired"] = "none"
+    roundDone: bool = False
+    answered: int = 0
+    goal: int = 0
+    level: Literal["zero", "below", "ok"] = "ok"
+    signed: bool = True
+
+
+class TeacherStudentsData(BaseModel):
+    items: list[TeacherStudentData] = Field(default_factory=list)
+    count: int = 0
+    assignTs: int = 0
+    roundDoneCount: int = 0
+    goal: int = 0
+    autoGoal: bool = True
+    assignCount: int = 0
+    unsignedSeats: list[int] = Field(default_factory=list)
+    seatMax: int = 0
+
+
+class AssignSetBody(BaseModel):
+    ids: list[int] = Field(default_factory=list)
+    klass: str = ""
+    duration: Optional[int] = Field(default=None, description="0=不计时；缺省=按题型自动")
+
+
+class AssignStateData(BaseModel):
+    ids: list[int] = Field(default_factory=list)
+    done: int = 0
+    total: int = 0
+    ts: int = 0
+    klass: str = ""
+    duration_sec: int = 0
+    deadline_ts: float = 0.0
+    auto_sec: int = 0
+    on_expire: Literal["none", "lock", "collect"] = "none"
+    server_now: float = 0.0
+
+
+class AssignSetResult(BaseModel):
+    ids: list[int] = Field(default_factory=list)
+    klass: str = ""
+    message: str = ""
+    duration_sec: int = 0
+    deadline_ts: float = 0.0
+    auto_sec: int = 0
+    server_now: float = 0.0
+
+
+class GradeCheckData(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    ok: bool = Field(...)
+    op: str = Field(...)
+    label: str = Field(...)
+    expect: str = Field(...)
+    actual: str = Field(...)
+    note: str = ""
+    pnt: float = Field(...)
+    sub: Optional[int] = Field(...)
+    group: int = Field(...)
+    subText: str = Field(...)
+
+
+class GradeStepData(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    desc: str = Field(...)
+    score: float = Field(...)
+    got: float = Field(...)
+    sub: Optional[int] = Field(...)
+    subText: str = Field(...)
+    checks: list[GradeCheckData] = Field(...)
+
+
+class ChoiceResultData(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    selected: str = ""
+    answer: str = ""
+    selectedText: str = ""
+    answerText: str = ""
+    right: bool = False
+
+
+class UnimplementedData(BaseModel):
+    op: str = ""
+    count: int = 0
+
+
+class GradeResultData(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    title: str = ""
+    text: str = ""
+    kind: Literal["egg", "full", "normal", ""] = ""
+
+
+class GradeReportData(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    qid: int = 0
+    subject: str = ""
+    total: float = 0.0
+    got: float = 0.0
+    percent: float = 0.0
+    error: str = ""
+    errorCode: str = ""
+    unimplemented: list[UnimplementedData] = Field(default_factory=list)
+    steps: list[GradeStepData] = Field(default_factory=list)
+    at: float = 0.0
+    choice: Optional[ChoiceResultData] = None
+    seconds: int = 0
+    timeText: str = ""
+    result: Optional[GradeResultData] = None
+
+
+class SessionPreflightOk(BaseModel):
+    ok: Literal[True] = True
+    data: SessionPreflightData
+
+
+class SessionStartOk(BaseModel):
+    ok: Literal[True] = True
+    data: SessionStartResult
+
+
+class TeacherStudentsOk(BaseModel):
+    ok: Literal[True] = True
+    data: TeacherStudentsData
+
+
+class AssignStateOk(BaseModel):
+    ok: Literal[True] = True
+    data: AssignStateData
+
+
+class AssignSetOk(BaseModel):
+    ok: Literal[True] = True
+    data: AssignSetResult
+
+
+class GradeReportOk(BaseModel):
+    ok: Literal[True] = True
+    data: GradeReportData
+
+
+class TeacherDashboardData(BaseModel):
+    """教师主界面一次轮询拿到的全部数据（原 6 个接口合并）。"""
+
+    overview: dict = Field(default_factory=dict)
+    students: dict = Field(default_factory=dict)
+    calls: dict = Field(default_factory=dict)
+    net: dict = Field(default_factory=dict)
+    banHelp: dict = Field(default_factory=dict)
+    assign: Optional[dict] = None
+    serverNow: float = 0.0
+
+
+class TeacherDashboardOk(BaseModel):
+    ok: Literal[True] = True
+    data: TeacherDashboardData
+
+
+# ---- P2-1：flags 里几类稳定 JSON 的 typed 形状 ---------------------------
+class LayoutGroupData(BaseModel):
+    id: str = ""
+    members: list[str] = Field(default_factory=list)
+    manual: bool = False
+
+
+class TeacherLayoutData(BaseModel):
+    view: str = "grid"
+    order: list[str] = Field(default_factory=list)
+    groupSize: int = 6
+    assignMode: str = "snake"
+    groups: list[LayoutGroupData] = Field(default_factory=list)
+
+
+class ReviewRecordData(BaseModel):
+    klass: str = ""
+    student: str = ""
+    level: str = ""
+    text: str = ""
+    ts: int = 0
+
+
+class ReviewListData(BaseModel):
+    items: list[ReviewRecordData] = Field(default_factory=list)
+
+
+class RewardPayloadData(BaseModel):
+    kind: str = "text"
+    title: str = ""
+    content: str = ""
+    scope: str = "students"
+    scopeLabel: str = ""
+
+
+# ---- 5.3.1 宠物系统 ------------------------------------------------------
+class PetWalletData(BaseModel):
+    points: int = 0
+    shards: int = 0
+    eggs: int = 0
+    drawCount: int = 0
+    pityCount: int = 0
+    equippedPetId: str = ""
+    updatedAt: int = 0
+
+
+class PetOwnedData(BaseModel):
+    petId: str = ""
+    name: str = ""
+    rarity: str = ""
+    level: int = 1
+    attrInt: int = 1
+    attrSta: int = 1
+    attrAgi: int = 1
+    attrCap: int = 10
+    source: str = ""
+    obtainedAt: int = 0
+
+
+class PetCatalogItemData(BaseModel):
+    id: str = ""
+    name: str = ""
+    category: str = ""
+    rarity: str = ""
+
+
+class PetCelebrationData(BaseModel):
+    id: int = 0
+    klass: str = ""
+    student: str = ""
+    seatNo: int = 0
+    petId: str = ""
+    petName: str = ""
+    rarity: str = ""
+    event: str = ""
+    text: str = ""
+    ts: int = 0
+    duration: int = 10
+
+
+class PetStudentData(BaseModel):
+    wallet: PetWalletData = Field(default_factory=PetWalletData)
+    owned: list[PetOwnedData] = Field(default_factory=list)
+    catalog: list[PetCatalogItemData] = Field(default_factory=list)
+    config: dict = Field(default_factory=dict)
+    celebrations: list[PetCelebrationData] = Field(default_factory=list)
+
+
+class PetOpResult(BaseModel):
+    ok: bool = False
+    error: str = ""
+    need: int = 0
+    egg: bool = False
+    forced: bool = False
+    shards: int = 0
+    duplicate: bool = False
+    success: bool = False
+    petId: str = ""
+    name: str = ""
+    rarity: str = ""
+    celebrate: Optional[PetCelebrationData] = None
+    wallet: Optional[PetWalletData] = None

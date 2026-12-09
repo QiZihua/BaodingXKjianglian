@@ -14,9 +14,22 @@ from datetime import datetime, timezone
 #   · XK_APP_VERSION  = 产品显示版本（双端 5.2.0 / 离线版 1.1.2），只管界面。
 #   离线版若把 API 版本也改成 1.0.0，未来任何版本门控都会把它误判成旧内核。
 #   单独跑内核（python -m core.main）时两个变量都没有，用同一个兜底值。
+def _default_api_version():
+    """冻结内核读不到构建期 env 时，从版本单一真源取真实版本号。
+
+    旧兜底常量 5.2.0 让安装包文件名/NSIS 元数据已经是新版本，
+    「关于」页和 /health 却仍显示 5.2.0，用户以为版本没更新。
+    """
+    try:
+        from src.version import VERSION
+        return str(VERSION)
+    except Exception:
+        return "5.2.0"
+
+
 API_VERSION = (os.environ.get("XK_API_VERSION")
                or os.environ.get("XK_APP_VERSION")
-               or "5.2.0")
+               or _default_api_version())
 
 
 @dataclass

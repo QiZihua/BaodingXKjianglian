@@ -1,6 +1,9 @@
-import StudentMain from "@/screens/StudentMain";
-import TeacherMain from "@/screens/TeacherMain";
+import { lazy, Suspense } from "react";
 import type { EntryKind } from "@/lib/api";
+
+/* ★ 5.2.1 P1-2：学生端与教师端按入口分片，主包只留分流壳。 */
+const StudentMain = lazy(() => import("@/screens/StudentMain"));
+const TeacherMain = lazy(() => import("@/screens/TeacherMain"));
 
 /**
  * 入口分流：同一个前端，三种壳。
@@ -15,10 +18,13 @@ import type { EntryKind } from "@/lib/api";
  * 数据目录独立、不进班级统计那几处由内核按 --mode teach 分流（core/app.py）。
  */
 export function Entry({ entry }: { entry: EntryKind }) {
+  // ★ 启动过场已经播完才进这里；分片加载的一瞬用空屏，避免闪出设计稿或未样式化骨架。
   if (entry === "teacher") {
     return (
       <div className="h-screen w-screen overflow-hidden">
-        <TeacherMain />
+        <Suspense fallback={null}>
+          <TeacherMain />
+        </Suspense>
       </div>
     );
   }
@@ -27,10 +33,12 @@ export function Entry({ entry }: { entry: EntryKind }) {
   //   不求指教/下发/竞赛）；本机内核链路完整保留，否则做题按钮会全部变灰。
   return (
     <div className="h-screen w-screen overflow-hidden">
-      <StudentMain
-        mode={entry === "teach" ? "teach" : "student"}
-        offline={entry === "offline"}
-      />
+      <Suspense fallback={null}>
+        <StudentMain
+          mode={entry === "teach" ? "teach" : "student"}
+          offline={entry === "offline"}
+        />
+      </Suspense>
     </div>
   );
 }

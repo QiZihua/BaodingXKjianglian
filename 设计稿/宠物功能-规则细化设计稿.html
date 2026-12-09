@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>宠物功能 · 规则细化设计稿（v2）</title>
+<style>
+  :root{
+    --bg:#e9edf5;--card:#fff;--card-alt:#f7f9fd;--line:#e6eaf2;--line-strong:#d5dbe8;
+    --ink:#1b2233;--ink-sub:#5b6474;--ink-faint:#8a93a5;
+    --brand:#3b82f6;--brand-dark:#2563eb;--brand-soft:#e8f0fe;
+    --ok:#0f8f6b;--ok-soft:#e6f7f1;--warn:#d97706;--warn-soft:#fef4e3;
+    --purple:#7c3aed;--purple-soft:#f1eafe;--pink:#db2777;--pink-soft:#fdeaf4;
+    --danger:#dc2626;--danger-soft:#fdecec;
+    --radius:12px;--shadow:0 1px 2px rgba(20,30,50,.04),0 4px 14px rgba(20,30,50,.05);
+  }
+  html[data-theme="dark"]{
+    --bg:#111620;--card:#1a2130;--card-alt:#202a3b;--line:#2c384c;--line-strong:#3a4961;
+    --ink:#e9eefb;--ink-sub:#a7b3c8;--ink-faint:#78859b;
+    --brand:#60a5fa;--brand-dark:#93c5fd;--brand-soft:#1d2f4d;
+    --ok:#34d399;--ok-soft:#173a32;--warn:#fbbf24;--warn-soft:#3d2f16;
+    --purple:#a78bfa;--purple-soft:#2c2450;--pink:#f472b6;--pink-soft:#4a2138;
+    --danger:#f87171;--danger-soft:#452126;
+    --shadow:0 1px 2px rgba(0,0,0,.2),0 4px 14px rgba(0,0,0,.25);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;padding:26px 30px 56px}
+  .wrap{max-width:1500px;margin:0 auto}
+  h1{font-size:22px;margin:0 0 5px;letter-spacing:-.01em}
+  h2{font-size:15px;margin:0 0 12px}
+  h3{font-size:12px;margin:0 0 8px;color:var(--ink-sub);font-weight:600}
+  .sub{font-size:13px;line-height:1.75;color:var(--ink-sub);margin-bottom:18px;max-width:1180px}
+  .sub b{color:var(--brand-dark)}
+  .topbar{display:flex;gap:8px;align-items:center;margin-bottom:20px}
+  .tbtn{border:1px solid var(--line-strong);background:var(--card);color:var(--ink-sub);font-size:12px;padding:6px 12px;border-radius:8px;cursor:pointer}
+  .tbtn.on{border-color:var(--brand);color:var(--brand-dark);background:var(--brand-soft)}
+  .qa{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px}
+  .qa>div{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:13px 16px}
+  .qa .k{font-size:11px;color:var(--brand-dark);font-weight:700;letter-spacing:.05em;margin-bottom:5px}
+  .qa .v{font-size:12.5px;line-height:1.6}
+  .qa em{font-style:normal;color:var(--ink-sub)}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);margin-bottom:18px;overflow:hidden;box-shadow:var(--shadow)}
+  .panel-hd{display:flex;align-items:center;gap:10px;padding:11px 16px;border-bottom:1px solid var(--line);background:var(--card-alt);flex-wrap:wrap}
+  .panel-hd .tag{font-size:11px;font-weight:700;padding:3px 9px;border-radius:6px;background:var(--brand-soft);color:var(--brand-dark)}
+  .panel-hd .tag.p{background:var(--purple-soft);color:var(--purple)}
+  .panel-hd .tag.a{background:var(--warn-soft);color:var(--warn)}
+  .panel-hd .desc{font-size:11.5px;color:var(--ink-sub)}
+  .note{font-size:11.5px;color:var(--ink-sub);padding:10px 16px;line-height:1.7;border-top:1px dashed var(--line)}
+  .note code{background:var(--card-alt);padding:1px 5px;border-radius:4px;font-size:11px;color:var(--ink)}
+  .note b{color:var(--ink)}
+  .stage{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:14px 16px}
+  .stage.three{grid-template-columns:repeat(3,1fr)}
+  .device{background:var(--card-alt);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+  .device .cap{font-size:11px;color:var(--ink-faint);margin-bottom:9px}
+  button{font-family:inherit}
+  .btn{border:1px solid var(--line-strong);background:var(--card);color:var(--ink-sub);font-size:11.5px;padding:7px 12px;border-radius:7px;cursor:pointer}
+  .btn.primary{border-color:var(--brand);background:var(--brand);color:#fff;font-weight:600}
+  .btn.ok{border-color:var(--ok);background:var(--ok);color:#fff;font-weight:600}
+  .btn.warn{border-color:var(--warn);background:var(--warn);color:#fff;font-weight:600}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .flow{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;padding:14px 16px}
+  .flow>div{border:1px solid var(--line);border-radius:9px;padding:10px;background:var(--card);font-size:11px;line-height:1.55}
+  .flow b{display:block;color:var(--brand-dark);font-size:11.5px;margin-bottom:4px}
+  .flow i{font-style:normal;color:var(--purple);font-weight:600}
+  .wallet{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:11px}
+  .wallet>div{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:9px 11px}
+  .wallet b{font-size:18px;display:block;line-height:1.3}
+  .wallet span{font-size:10.5px;color:var(--ink-sub)}
+  .wallet .hl b{color:var(--brand-dark)}
+  .bar{height:7px;background:var(--line);border-radius:5px;overflow:hidden;margin:5px 0 3px}
+  .bar i{display:block;height:100%;background:var(--brand);border-radius:5px}
+  .bar.g i{background:var(--ok)}.bar.p i{background:var(--purple)}
+  .barlab{font-size:10px;color:var(--ink-sub);display:flex;justify-content:space-between;margin-bottom:6px}
+  .rescard{background:var(--card);border:1px solid var(--line-strong);border-radius:10px;padding:14px;text-align:center}
+  .rescard .hero{width:110px;height:110px;margin:0 auto 8px;border-radius:50%;background:var(--pink-soft);border:3px solid var(--pink);display:flex;align-items:center;justify-content:center}
+  .rescard .hero img{width:96px;height:96px;object-fit:contain}
+  .rescard h2{font-size:15px;margin:0 0 4px}
+  .stars{font-size:12px;color:var(--warn);letter-spacing:2px}
+  .rescard p{font-size:11.5px;color:var(--ink-sub);line-height:1.6;margin:7px 0}
+  .gain{font-size:11px;color:var(--ok);background:var(--ok-soft);border-radius:6px;padding:5px 8px;display:inline-block;margin-bottom:9px}
+  table{width:100%;border-collapse:collapse;font-size:11.5px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+  th{font-size:10.5px;color:var(--ink-sub);font-weight:600;background:var(--card-alt)}
+  td img{width:26px;height:26px;object-fit:contain;vertical-align:middle;margin-right:6px}
+  .prob{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+  .prob>div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-size:11px;line-height:1.6}
+  .prob b{font-size:17px;display:block}
+  .prob .p1 b{color:var(--ink-sub)}.prob .p2 b{color:var(--purple)}.prob .p3 b{color:var(--pink)}
+  .train{display:grid;grid-template-columns:210px 1fr;gap:14px}
+  .petbox{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center}
+  .petbox .frame{width:140px;height:140px;margin:0 auto;border-radius:50%;background:var(--pink-soft);border:3px solid var(--pink);display:flex;align-items:center;justify-content:center}
+  .petbox .frame img{width:124px;height:124px;object-fit:contain}
+  .petbox h3{color:var(--ink);font-size:13px;margin:8px 0 2px}
+  .petbox .sm{font-size:10.5px;color:var(--ink-sub)}
+  .trainmain{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:13px;min-width:0}
+  .attrs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+  .attr{background:var(--card-alt);border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+  .attr .t{font-size:11px;display:flex;justify-content:space-between;margin-bottom:3px}
+  .opt{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:10px}
+  .opt>div{border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:11px;line-height:1.65;color:var(--ink-sub)}
+  .opt b{display:block;color:var(--ink);font-size:11.5px;margin-bottom:3px}
+  .opt .cost{color:var(--brand-dark);font-weight:600}
+  .celebrate{border:1px solid var(--pink);background:var(--pink-soft);border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:11px;margin-bottom:9px}
+  .celebrate img{width:52px;height:52px;object-fit:contain;background:var(--card);border-radius:50%;border:1px solid var(--line)}
+  .celebrate .txt{flex:1;min-width:0;font-size:12px;line-height:1.6}
+  .celebrate .txt b{font-size:13px}
+  .celebrate .timer{font-size:10px;color:var(--ink-sub);border:1px solid var(--line);border-radius:6px;padding:2px 6px;background:var(--card)}
+  .merged{font-size:11px;color:var(--ink-sub);background:var(--card-alt);border:1px dashed var(--line);border-radius:8px;padding:7px 10px}
+  .empty{border:1px dashed var(--line-strong);border-radius:10px;padding:18px;text-align:center;background:var(--card-alt)}
+  .empty em{font-style:normal;display:block;font-size:12px;color:var(--ink-sub);line-height:1.8;margin-bottom:9px}
+  .showpet{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:9px;padding:9px 11px;background:var(--card)}
+  .showpet img{width:50px;height:50px;object-fit:contain}
+  .showpet b{font-size:12px;display:block}
+  .showpet span{font-size:10.5px;color:var(--ink-sub)}
+  .kv{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+  .kv>div{background:var(--card-alt);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+  .kv b{font-size:15px;display:block}.kv span{font-size:10.5px;color:var(--ink-sub)}
+  .api{padding:14px 16px;font-size:11px;line-height:1.9;color:var(--ink-sub)}
+  .api code{background:var(--card-alt);border:1px solid var(--line);padding:1px 5px;border-radius:4px;color:var(--ink)}
+  .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:14px 16px}
+  .grid4>div{background:var(--card-alt);border:1px solid var(--line);border-radius:9px;padding:10px;font-size:11px;line-height:1.6;color:var(--ink-sub)}
+  .grid4 b{display:block;color:var(--ink);font-size:11.5px;margin-bottom:4px}
+  @media (max-width:1200px){.flow{grid-template-columns:repeat(3,1fr)}.stage.three{grid-template-columns:1fr}.train{grid-template-columns:1fr}}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>宠物功能 · 规则细化设计稿（v2）</h1>
+  <div class="sub">按你新给的规则重做：<b>全对得积分与星 → 十星换盲盒 → 蛋开宠物 → 积分培养三属性 → 满值升级 → 全班十秒祝贺</b>。概率与成功率已按你 8 条拍板定稿，仍做成教师端可配置参数。配套文字说明：<code>docs/宠物功能-规则接口与数据库设计.md</code>。本稿仍不含代码。</div>
+  <div class="topbar">
+    <button class="tbtn on" onclick="setTheme('light')">浅色</button>
+    <button class="tbtn" onclick="setTheme('dark')">深色</button>
+  </div>
+
+  <div class="qa">
+    <div><div class="k">关键假设</div><div class="v">每题全对 +1 星，星就是积分，同一余额。<em>取消轮次额外奖励；培养与抽盲盒共用余额。</em></div></div>
+    <div><div class="k">主循环</div><div class="v">题全对 → 积分/星 → 10 星盲盒 → 蛋 → 宠物 → 培养满值 → 升级。<em>每一步都有流水可查。</em></div></div>
+    <div><div class="k">评审重点</div><div class="v">已按你的 8 条拍板定稿：按题给星、蛋 30%、稀有度 70/25/5、培养 20%、升级 30%。<em>默认显示机号 + 姓名。</em></div></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">规则地图</span><span class="desc">从做题到升级的完整闭环</span></div>
+    <div class="flow">
+      <div><b>① 全对</b>每题 +1 星（=积分）<br>取消轮次额外奖励</div>
+      <div><b>② 十星换盲盒</b>10 星 → 1 次抽奖<br>蛋 30% / 碎片 70%（1–5）</div>
+      <div><b>③ 保底</b>每 10 抽必出蛋<br>计数器跨课堂保留</div>
+      <div><b>④ 开蛋</b>必出宠物<br><i>普通 70 / 稀有 25 / 闪光 5</i></div>
+      <div><b>⑤ 培养</b>5 积分指定 +1 必成<br>1 积分随机 +1（20%）</div>
+      <div><b>⑥ 升级</b>三属性满值<br>10 必成 / 5 概率 30%</div>
+    </div>
+    <div class="note"><b>祝贺触发：</b>开蛋抽到新宠物、宠物升级成功 → 全班 10 秒横幅。重复宠物自动转碎片（普通 +8 / 稀有 +16 / 闪光 +32），不触发祝贺。</div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">第 1 屏</span><span class="desc">学生端 · 积分与星的获得反馈</span></div>
+    <div class="stage">
+      <div class="device">
+        <div class="cap">单道题全对（逐题结算）</div>
+        <div class="rescard">
+          <h2>第 3 题 全对完成</h2>
+          <div class="gain">星 +1（积分 +1）</div>
+          <p>本题步骤全部正确，已存入同一余额。<br>可在「明细」里查看每一笔来源。</p>
+          <button class="btn">查看积分明细</button>
+        </div>
+      </div>
+      <div class="device">
+        <div class="cap">星与积分合并（取消轮次额外奖励）</div>
+        <div class="rescard">
+          <h2>星就是积分 · 同一余额</h2>
+          <div class="gain">当前余额 46</div>
+          <p>可抽 4 次盲盒（40 星），也可用于培养/升级。<br>攒星与养宠需要取舍。</p>
+          <button class="btn primary">去兑换盲盒</button>
+        </div>
+      </div>
+    </div>
+    <div class="note"><b>幂等口径：</b>星/积分按 <code>(班级, 学生, 轮次, 题号)</code> 去重；全部由教师端判分后写入，学生端不上传分数。<b>星就是积分，同一余额</b>；培养/升级会消耗可抽盲盒的星，属预期取舍。</div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">第 2 屏</span><span class="desc">学生端 · 钱包与盲盒抽奖（十星一次，十抽保底）</span></div>
+    <div class="stage">
+      <div class="device">
+        <div class="cap">钱包栏 + 抽奖前</div>
+        <div class="wallet">
+          <div class="hl"><b>46</b><span>星/积分</span></div>
+          <div><b>24</b><span>碎片</span></div>
+          <div><b>1</b><span>宠物蛋</span></div>
+          <div><b>7/10</b><span>保底进度</span></div>
+          <div><b>4</b><span>可换盲盒</span></div>
+        </div>
+        <div class="rescard">
+          <h2>宠物盲盒 ×1</h2>
+          <p>消耗 10 颗星。开出宠物蛋 30%，碎片 70%（每次 1–5 个）。<br>每 10 次抽奖必出宠物蛋，当前已抽 7 次。</p>
+          <div class="prob">
+            <div class="p1"><b>30%</b>宠物蛋</div>
+            <div class="p2"><b>70%</b>碎片 1–5</div>
+            <div class="p3"><b>10 次</b>必出蛋</div>
+          </div>
+          <div style="margin-top:11px"><button class="btn warn">消耗 10 星 · 抽一次</button></div>
+        </div>
+      </div>
+      <div class="device">
+        <div class="cap">抽奖结果 · 出蛋</div>
+        <div class="rescard">
+          <h2>恭喜抽到宠物蛋！</h2>
+          <div class="hero"><img src="宠物素材/5.3.0/透明成品/动物/animal_01_团团兔.png"></div>
+          <div class="gain">保底进度归零 · 蛋 +1</div>
+          <p>蛋已放入钱包，打开必出一只宠物。<br>稀有度随机，概率见右侧。</p>
+          <button class="btn primary">立即开蛋</button><button class="btn" style="margin-left:6px">稍后再开</button>
+        </div>
+      </div>
+    </div>
+    <div class="note"><b>补充口径：</b>兑换与抽奖合并为一步，避免"换了没抽"的中间态丢失；<b>68 碎片换 1 个盲盒</b>，也可兑换指定宠物（普通 30 / 稀有 60 / 闪光 120）。</div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">第 3 屏</span><span class="desc">学生端 · 宠物蛋开出的稀有度概率</span></div>
+    <div class="stage">
+      <div class="device">
+        <div class="cap">开蛋结果 · 闪光示例</div>
+        <div class="rescard">
+          <h2>闪闪发光！星星鹿</h2>
+          <div class="hero"><img src="宠物素材/5.3.0/透明成品/动物/animal_08_星星鹿.png"></div>
+          <div class="stars">★★★★★ 闪光</div>
+          <p>动物类第 8 只 · 图鉴 +1<br>已放入「我的宠物」</p>
+          <div class="gain">触发全班 10 秒祝贺</div>
+        </div>
+      </div>
+      <div class="device">
+        <div class="cap">稀有度概率 + 档内分配</div>
+        <div class="prob">
+          <div class="p1"><b>70%</b>普通 · 45 只<br>重复转 +8 碎片</div>
+          <div class="p2"><b>25%</b>稀有 · 10 只<br>重复转 +16 碎片</div>
+          <div class="p3"><b>5%</b>闪光 · 5 只<br>重复转 +32 碎片</div>
+        </div>
+        <div class="note" style="border-top:0;margin-top:10px">先 roll 稀有度，再在档内均匀取一只。稀有度只影响边框、特效与碎片转化，<b>不影响培养数值</b>，保证课堂公平。建议闪光 5 只：星星鹿、四叶草、探测星、墨水瓶咕、星星杖。</div>
+        <table style="margin-top:10px">
+          <thead><tr><th>档位</th><th>数量</th><th>示例</th></tr></thead>
+          <tbody>
+            <tr><td>普通</td><td>45</td><td>奶盖猫、泡芙狗、多肉团</td></tr>
+            <tr><td>稀有</td><td>10</td><td>团团兔、向日葵宝、泡泡剑</td></tr>
+            <tr><td>闪光</td><td>5</td><td>星星鹿、探测星、星星杖</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag p">第 4 屏</span><span class="desc">学生端 · 积分培养三属性与满值升级</span></div>
+    <div class="train" style="padding:14px 16px">
+      <div class="petbox">
+        <div class="frame"><img src="宠物素材/5.3.0/透明成品/动物/animal_08_星星鹿.png"></div>
+        <h3>星星鹿 · 闪光</h3>
+        <div class="sm">Lv.3 · 智力 8 / 体力 7 / 敏捷 6<br>当前属性上限 20</div>
+        <button class="btn primary" style="width:100%;margin-top:9px">设为展示宠物</button>
+      </div>
+      <div class="trainmain">
+        <div class="attrs">
+          <div class="attr"><div class="t"><span>智力</span><span>8 / 20</span></div><div class="bar"><i style="width:40%"></i></div></div>
+          <div class="attr"><div class="t"><span>体力</span><span>7 / 20</span></div><div class="bar g"><i style="width:35%"></i></div></div>
+          <div class="attr"><div class="t"><span>敏捷</span><span>6 / 20</span></div><div class="bar p"><i style="width:30%"></i></div></div>
+        </div>
+        <h3>① 培养属性（任选一只宠物）</h3>
+        <div class="opt">
+          <div><b>指定方向 · 5 积分</b><span class="cost">必成</span>　选智力 / 体力 / 敏捷，属性 +1。<br>当前积分 46，可培养 9 次。</div>
+          <div><b>随机方向 · 1 积分</b><span class="cost">成功率 20%</span>　从未满属性中随机 +1；失败消耗积分，属性不变。</div>
+        </div>
+        <div style="margin-bottom:12px"><button class="btn">指定智力 +1（5 积分）</button><button class="btn" style="margin-left:6px">随机培养（1 积分）</button></div>
+        <h3>② 升级（三属性全部满值后开放）</h3>
+        <div class="opt">
+          <div><b>10 积分 · 必成</b>等级 +1，属性保留，上限提高 5。<br>成功触发全班祝贺。</div>
+          <div><b>5 积分 · 概率成功</b><span class="cost">成功率 30%</span>　失败消耗积分、等级不变。</div>
+        </div>
+        <button class="btn ok" disabled>三属性满值后可升级</button>
+      </div>
+    </div>
+    <div class="note"><b>数值口径：</b>新宠物初始 1 / 1 / 1；属性上限 = 10 + (等级 − 1) × 5，Lv.1 上限 10、Lv.2 上限 15；等级上限 Lv.20。失败不返还积分，故意让"必成"更值。</div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag p">第 5 屏</span><span class="desc">学生端 · 全班十秒祝贺弹窗</span></div>
+    <div class="stage">
+      <div class="device">
+        <div class="cap">抽到新宠物 / 升级成功时的横幅</div>
+        <div class="celebrate">
+          <img src="宠物素材/5.3.0/透明成品/动物/animal_08_星星鹿.png">
+          <div class="txt"><b>07 号机 张小雨同学抽到了闪光星星鹿！</b><br><span style="color:var(--ink-sub)">稀有度：闪光 · 图鉴 +1</span></div>
+          <span class="timer">10s</span>
+        </div>
+        <div class="celebrate" style="margin-top:8px">
+          <img src="宠物素材/5.3.0/透明成品/机甲/mecha_04_探测星.png">
+          <div class="txt"><b>22 号机 李承泽同学的探测星升到 Lv.8！</b><br><span style="color:var(--ink-sub)">三属性满值 · 升级成功</span></div>
+          <span class="timer">10s</span>
+        </div>
+        <div class="merged">另有 3 条祝贺 · 当前只显示最新一条，计时重置</div>
+      </div>
+      <div class="device">
+        <div class="cap">展示规则</div>
+        <table>
+          <tbody>
+            <tr><td>触发</td><td>开蛋抽到<strong>新</strong>宠物、宠物升级成功</td></tr>
+            <tr><td>范围</td><td>本班在线学生；离线不补发</td></tr>
+            <tr><td>时长</td><td>10 秒自动消失，可手动关闭</td></tr>
+            <tr><td>形式</td><td>顶部横幅，非模态，不遮挡 Office 操作区</td></tr>
+            <tr><td>身份</td><td>显示机号 + 姓名</td></tr>
+            <tr><td>并发</td><td>只显示最新一条，其余折叠计数</td></tr>
+            <tr><td>通道</td><td>现有 <code>/ws/events</code>，事件 <code>pet_celebrate</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="note">离线学生登录后展示最近 3 条摘要（可选）。祝贺不打断做题，不弹模态框，不抢占点名消息的优先级。</div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">第 6 屏</span><span class="desc">学生端 · 展示宠物位（有宠物 / 无宠物两态）</span></div>
+    <div class="stage">
+      <div class="device">
+        <div class="cap">已指定展示宠物</div>
+        <div class="showpet">
+          <img src="宠物素材/5.3.0/透明成品/动物/animal_08_星星鹿.png">
+          <div><b>星星鹿 · Lv.3 · 闪光</b><span>智力 8 / 体力 7 / 敏捷 6　点击可更换</span></div>
+          <button class="btn" style="margin-left:auto">更换</button>
+        </div>
+        <div class="note" style="border:0;padding:8px 0 0">展示宠物同步到固定机位卡片昵称旁、分组竞赛头像与教师端班级榜。</div>
+      </div>
+      <div class="device">
+        <div class="cap">还没有宠物</div>
+        <div class="empty">
+          <em>完成下发题目的全对任务，攒够 10 颗星换一个盲盒，<br>开出你的第一只宠物吧！</em>
+          <button class="btn primary">去看看今天的下发题目</button>
+        </div>
+        <div class="note" style="border:0;padding:8px 0 0">鼓励语多句轮换，不显示空白头像；不提供"直接领一只"的绕过入口。</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag a">第 7 屏</span><span class="desc">教师端 · 参数配置与班级统计</span></div>
+    <div class="stage">
+      <div class="device">
+        <div class="cap">全局参数（可配置，改完即时生效）</div>
+        <table>
+          <thead><tr><th>参数</th><th>建议值</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>每题全对星/积分</td><td>1</td><td>同一余额，逐题结算</td></tr>
+            <tr><td>盲盒消耗星</td><td>10</td><td>兑换即抽奖</td></tr>
+            <tr><td>盲盒蛋概率</td><td>30%</td><td>否则碎片 1–5（随机）</td></tr>
+            <tr><td>碎片换盲盒</td><td>68 碎片</td><td>另可换指定宠物</td></tr>
+            <tr><td>抽奖保底</td><td>10 次</td><td>必出宠物蛋</td></tr>
+            <tr><td>稀有度 普/稀/闪</td><td>70/25/5</td><td>档内均匀取</td></tr>
+            <tr><td>培养 指定/随机</td><td>5 必成 / 1 随机20%</td><td>随机只取未满属性</td></tr>
+            <tr><td>升级 必成/概率</td><td>10 必成 / 5 概率30%</td><td>三属性满值开放</td></tr>
+            <tr><td>祝贺时长</td><td>10 秒</td><td>显示机号 + 姓名</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="device">
+        <div class="cap">班级宠物榜（只读）+ 流水入口</div>
+        <div class="kv">
+          <div><b>46</b><span>全班星/积分</span></div>
+          <div><b>17</b><span>本周抽奖</span></div>
+          <div><b>23</b><span>宠物总数</span></div>
+          <div><b>6</b><span>本周升级</span></div>
+        </div>
+        <table>
+          <thead><tr><th>机号</th><th>宠物</th><th>等级</th><th>积分</th><th>星</th></tr></thead>
+          <tbody>
+            <tr><td>07</td><td><img src="宠物素材/5.3.0/透明成品/动物/animal_08_星星鹿.png">星星鹿</td><td>Lv.3</td><td>46</td><td>10</td></tr>
+            <tr><td>22</td><td><img src="宠物素材/5.3.0/透明成品/机甲/mecha_04_探测星.png">探测星</td><td>Lv.8</td><td>88</td><td>4</td></tr>
+            <tr><td>03</td><td>—</td><td>—</td><td>12</td><td>7</td></tr>
+          </tbody>
+        </table>
+        <div style="margin-top:10px;display:flex;gap:6px"><button class="btn">查看流水</button><button class="btn">手动补偿</button><button class="btn primary">发宠物奖励</button></div>
+      </div>
+    </div>
+    <div class="note">手动补偿必须记录操作人与原因；教师端可配置规则，但<b>评分与抽取逻辑仍在服务端，学生端只接收结果</b>。</div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">接口与数据</span><span class="desc">端口、API、数据库摘要（详版见 docs 文档）</span></div>
+    <div class="api">
+      <b style="color:var(--ink)">端口：</b>不新增监听端口，复用教师端 HTTP API 与 <code>/ws/events</code>；TCP 19100 与内容服务端口不变。<br>
+      <b style="color:var(--ink)">学生端：</b><code>GET /api/student/pet/wallet</code>、<code>owned</code>、<code>catalog</code>；<code>POST draw</code>（10 星）、<code>open-egg</code>、<code>train</code>、<code>upgrade</code>、<code>equip</code>、<code>exchange</code>、<code>claim</code>。<br>
+      <b style="color:var(--ink)">教师端：</b><code>GET /api/teacher/pet/overview</code>、<code>ledger</code>、<code>config</code>；<code>PUT config</code>；<code>POST grant</code>；<code>POST reward</code> 扩展 <code>rewardType</code>。<br>
+      <b style="color:var(--ink)">表：</b><code>pet_wallet</code>（积分/星/碎片/蛋/保底/展示宠物）、<code>pet_owned</code>（等级/三属性/来源）、<code>pet_ledger</code>（全量流水 + 幂等键）、<code>pet_celebrate</code>（祝贺摘要）、<code>pet_config</code>（参数）。<br>
+      <b style="color:var(--ink)">版本：</b>学生端新增页面与运行时 → 两端同步升 <b>5.3.1</b> 一起打包；<code>.xkpack</code> 不能带 UI。
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-hd"><span class="tag">评审结论</span><span class="desc">2026-12-08 已拍板，可进入代码落地</span></div>
+    <div class="grid4">
+      <div><b>1. 得星口径</b>按题给星；星就是积分，同一余额；取消轮次奖励。</div>
+      <div><b>2. 盲盒概率</b>蛋 30% / 碎片 70%（1–5 个），10 抽保底必蛋。</div>
+      <div><b>3. 稀有度</b>70/25/5，档内 45/10/5 只分配。</div>
+      <div><b>4. 成功率</b>随机培养 20%、概率升级 30%，失败不返还。</div>
+      <div><b>5. 祝贺身份</b>显示机号 + 姓名，持续 10 秒。</div>
+      <div><b>6. 碎片用途</b>兑换指定宠物 + 68 碎片换盲盒。</div>
+      <div><b>7. 属性上限</b>10 + (等级−1)×5，等级上限 20。</div>
+      <div><b>8. 积分不足</b>按钮禁用并提示差额。</div>
+    </div>
+  </div>
+</div>
+<script>
+  function setTheme(t){
+    document.documentElement.dataset.theme = t;
+    document.querySelectorAll('.tbtn').forEach(function(b){b.classList.toggle('on', b.textContent === (t === 'dark' ? '深色' : '浅色'));});
+  }
+  (function(){
+    var p = new URLSearchParams(location.search);
+    if (p.get('theme') === 'dark') setTheme('dark');
+  })();
+</script>
+</body>
+</html>

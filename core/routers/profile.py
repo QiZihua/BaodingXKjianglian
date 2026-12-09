@@ -180,8 +180,29 @@ def profile() -> dict:
     ).model_dump()}
 
 
-def _roster_gate(k: str, n: str):
+def _seat_info_from_rep(rep: dict | None) -> dict:
+    """从教师端 roster_check_ack 取「我的机号」（P2-2：名单优先，IP 兜底）。
+
+    旧内核没有这两个字段时返回空值，学生端按老文案显示即可，不会挡登记。
+    """
+    rep = rep if isinstance(rep, dict) else {}
+    src = str(rep.get("seatSource") or "").strip()
+    if src not in ("roster", "ip"):
+        src = ""
+    try:
+        no = int(rep.get("seatNo") or 0)
+    except (TypeError, ValueError):
+        no = 0
+    if not 1 <= no <= 99:
+        no = 0
+        src = ""
+    return {"seatNo": no or None, "seatSource": src}
+
+
+def _roster_gate(k: str, n: str, extra: dict | None = None):
     """名单闸门：这次登记要不要放行。
+
+    ``extra`` 传入字典时顺带写入 P2-2 机号信息；不改返回值，老调用点不受影响。
 
     返回 ``(allowed, status, message)``：
       ok         在名单里
@@ -202,6 +223,8 @@ def _roster_gate(k: str, n: str):
         rep = None
     if not rep:
         return True, "unreachable", "暂时连不上教师机"
+    if extra is not None:
+        extra.update(_seat_info_from_rep(rep))
     status = str(rep.get("status") or "unknown")
     strict = bool(rep.get("strict", True))
     cur = str(rep.get("current") or "").strip()
@@ -249,9 +272,11 @@ def check_profile(body: ProfileBody) -> dict:
     if not ok:
         return {"ok": True, "data": {"allowed": False, "status": "invalid",
                                       "message": tip or "班级/姓名不合规"}}
-    allowed, status, message = _roster_gate(k, n)
+    seat_info = {}
+    allowed, status, message = _roster_gate(k, n, seat_info)
     return {"ok": True, "data": {"allowed": allowed, "status": status,
-                                  "message": message, "klass": k, "student": n}}
+                                  "message": message, "klass": k, "student": n,
+                                  **seat_info}}
 
 
 @router.post("/profile", response_model=ApiOk)

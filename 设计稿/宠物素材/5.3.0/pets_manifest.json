@@ -1,0 +1,494 @@
+{
+  "version": "5.3.0",
+  "style": "2D flat Q-version mascot, big round head, tiny chibi body, kawaii, bold clean outline, soft pastel palette, simple flat shading, centered single character, transparent background, no text, no watermark, game asset",
+  "size": "1024x1024",
+  "categories": {
+    "动物": "奶油黄 / 蜜桃粉 / 薄荷绿等暖色童趣配色",
+    "植物": "嫩绿 / 花瓣粉 / 天空蓝等自然配色",
+    "机甲": "天蓝 / 银灰 / 柠檬黄等科技配色",
+    "文具": "马卡龙蓝 / 橙 / 粉等校园配色",
+    "武器": "淡紫 / 银 / 薄荷等玩具化、无真实伤害感配色"
+  },
+  "pets": [
+    {
+      "id": "animal_01",
+      "category": "动物",
+      "name": "团团兔",
+      "desc": "a chubby cream bunny with long floppy ears and a tiny carrot pin",
+      "file": "透明成品/动物/animal_01_团团兔.png",
+      "sha256": "d75fbd1f232788513ee9a51177356b19b006982937322bd773b774885b3c70f4"
+    },
+    {
+      "id": "animal_02",
+      "category": "动物",
+      "name": "奶盖猫",
+      "desc": "a round milk-tea colored cat with cream cap and big sparkling eyes",
+      "file": "透明成品_修复/透明成品/动物/animal_02_奶盖猫.png",
+      "sha256": "a359de7fc05184640105239dc40dbd9653ae58deaf4932f1f03cffec41365aef"
+    },
+    {
+      "id": "animal_03",
+      "category": "动物",
+      "name": "泡芙狗",
+      "desc": "a fluffy puppy shaped like a cream puff with tiny tail",
+      "file": "透明成品_修复/透明成品/动物/animal_03_泡芙狗.png",
+      "sha256": "0a3f784ffefed2c17dc4621711c6dcd375f39628d3aaeebdc502df44eadd021f"
+    },
+    {
+      "id": "animal_04",
+      "category": "动物",
+      "name": "云朵羊",
+      "desc": "a tiny lamb with cloud-like wool and gentle smile",
+      "file": "透明成品_修复/透明成品/动物/animal_04_云朵羊.png",
+      "sha256": "7abf46bc8e433512de1f5d412db13427657828d91dcdb3356c4d853f265af2bd"
+    },
+    {
+      "id": "animal_05",
+      "category": "动物",
+      "name": "桃桃狐",
+      "desc": "a peachy fox with oversized tail and round cheeks",
+      "file": "透明成品_修复/透明成品/动物/animal_05_桃桃狐.png",
+      "sha256": "20df6c7b3942ec51a23a3225296956863ee2965ad30f295895fa8b5f90372e39"
+    },
+    {
+      "id": "animal_06",
+      "category": "动物",
+      "name": "啵啵鱼",
+      "desc": "a bubbly fish with round body and tiny fins",
+      "file": "透明成品/动物/animal_06_啵啵鱼.png",
+      "sha256": "5f5ee8a55eff0de96ba092ae779f06387864454b28341b539b9fc0e088fcbdf8"
+    },
+    {
+      "id": "animal_07",
+      "category": "动物",
+      "name": "糯米熊",
+      "desc": "a glutinous-rice colored bear cub with soft round ears",
+      "file": "透明成品/动物/animal_07_糯米熊.png",
+      "sha256": "fbd3ad0beee137ce9d14e1278541545416c5cb1d0bafdf82b353b8bc6236dbc3"
+    },
+    {
+      "id": "animal_08",
+      "category": "动物",
+      "name": "星星鹿",
+      "desc": "a tiny deer with star spots and small antlers",
+      "file": "透明成品_修复/透明成品/动物/animal_08_星星鹿.png",
+      "sha256": "6b5e76480bb589b1cd274de08441f4ae0bd43eaa4dd36faa475e9a825d5fe010"
+    },
+    {
+      "id": "animal_09",
+      "category": "动物",
+      "name": "薄荷蛙",
+      "desc": "a mint green frog with big eyes and a tiny lily pad hat",
+      "file": "透明成品/动物/animal_09_薄荷蛙.png",
+      "sha256": "27ee0aa034fc3734f4ef1714a772f6b61ce6cef6a24ea049912c07e78a5a6869"
+    },
+    {
+      "id": "animal_10",
+      "category": "动物",
+      "name": "可可企鹅",
+      "desc": "a chubby penguin with cocoa scarf and short flippers",
+      "file": "透明成品_修复/透明成品/动物/animal_10_可可企鹅.png",
+      "sha256": "53f245595e228594facb94449c199d862489e242d31d2a9b76b4b0f1eb51e841"
+    },
+    {
+      "id": "animal_11",
+      "category": "动物",
+      "name": "刺球猬",
+      "desc": "a friendly hedgehog with soft rounded spikes and apple on back",
+      "file": "透明成品/动物/animal_11_刺球猬.png",
+      "sha256": "08f4da3373aa33fc1bf5baa1ae8891e60dc364d3a21c2a7cd233412ca94d418c"
+    },
+    {
+      "id": "animal_12",
+      "category": "动物",
+      "name": "八爪糖",
+      "desc": "a candy-colored octopus with tiny tentacles and happy face",
+      "file": "透明成品/动物/animal_12_八爪糖.png",
+      "sha256": "a512b7298af3c8e2ea3caee4083fb14bd4d01044d4fe8e92396c123fc2773d8b"
+    },
+    {
+      "id": "plant_01",
+      "category": "植物",
+      "name": "向日葵宝",
+      "desc": "a sunny sunflower baby with leaf arms and warm smile",
+      "file": "透明成品/植物/plant_01_向日葵宝.png",
+      "sha256": "aba03747a8c014a0236c8e01eed91eb96b189b05cbf3c81ab03a6e5b7404ed4e"
+    },
+    {
+      "id": "plant_02",
+      "category": "植物",
+      "name": "蘑菇糯",
+      "desc": "a chubby mushroom with polka-dot cap and tiny boots",
+      "file": "透明成品/植物/plant_02_蘑菇糯.png",
+      "sha256": "b8f85dbf462ad570529b343da69f3a0f72f478f823ba978746b680f3a9913354"
+    },
+    {
+      "id": "plant_03",
+      "category": "植物",
+      "name": "多肉团",
+      "desc": "a round succulent with plump leaves and blush cheeks",
+      "file": "透明成品/植物/plant_03_多肉团.png",
+      "sha256": "b97ce37dd918b23de66e9a85c141b6a45776eced33fb9cab27c02f24445a2854"
+    },
+    {
+      "id": "plant_04",
+      "category": "植物",
+      "name": "仙人掌仔",
+      "desc": "a tiny cactus with soft rounded spines and a flower hat",
+      "file": "透明成品_修复/透明成品/植物/plant_04_仙人掌仔.png",
+      "sha256": "373cd081f4165cc8af060fa7166d3ed9363807266456983baeac29daa3f40058"
+    },
+    {
+      "id": "plant_05",
+      "category": "植物",
+      "name": "樱花粉",
+      "desc": "a cherry blossom sprite with petal hair and leaf wings",
+      "file": "透明成品_修复/透明成品/植物/plant_05_樱花粉.png",
+      "sha256": "8833d5c3eff0d2f00144a652252019f81c777cde07f7b9ef63ded99d8fcd5127"
+    },
+    {
+      "id": "plant_06",
+      "category": "植物",
+      "name": "荷叶漂",
+      "desc": "a lotus leaf baby floating with a tiny water droplet",
+      "file": "透明成品_修复/透明成品/植物/plant_06_荷叶漂.png",
+      "sha256": "6cd253ae30d6624711619e9ddfd458611c39983e0ef75e4dd53635193cfa6ab7"
+    },
+    {
+      "id": "plant_07",
+      "category": "植物",
+      "name": "竹笋尖",
+      "desc": "a baby bamboo shoot with layered leaves and curious eyes",
+      "file": "透明成品/植物/plant_07_竹笋尖.png",
+      "sha256": "5ad82a325780b6cefc210d289721c8535b0f498bdff965836bfda4e6f1f0c051"
+    },
+    {
+      "id": "plant_08",
+      "category": "植物",
+      "name": "蒲公英绒",
+      "desc": "a dandelion fluff sprite with round seed head",
+      "file": "透明成品_修复/透明成品/植物/plant_08_蒲公英绒.png",
+      "sha256": "535cd7da3c114bcfb315c16d956332dce9c94b10c45d8ad26e0da04be72bd37d"
+    },
+    {
+      "id": "plant_09",
+      "category": "植物",
+      "name": "葡萄串串",
+      "desc": "a cluster of purple grapes with tiny leaf cap and cute face",
+      "file": "透明成品/植物/plant_09_葡萄串串.png",
+      "sha256": "997928fb2eb04e4e4e809114561702e3f47e58752c5a087d4dcb63fce4e1fe8b"
+    },
+    {
+      "id": "plant_10",
+      "category": "植物",
+      "name": "南瓜灯宝",
+      "desc": "a friendly pumpkin lantern baby with soft glowing smile",
+      "file": "透明成品_修复/透明成品/植物/plant_10_南瓜灯宝.png",
+      "sha256": "49537c5aa4b1b4c1cbab7b2b2cf29f6121d0f80b3278b2602db55d41e4fa6c76"
+    },
+    {
+      "id": "plant_11",
+      "category": "植物",
+      "name": "棉花糖",
+      "desc": "a fluffy cotton plant with cloud-soft bolls and tiny stem",
+      "file": "透明成品_修复/透明成品/植物/plant_11_棉花糖.png",
+      "sha256": "3b0b64bfc1f06ec8d6234fbb0486753915dc6ea4967d9a2ef28771c1a995bfb7"
+    },
+    {
+      "id": "plant_12",
+      "category": "植物",
+      "name": "四叶草",
+      "desc": "a lucky four-leaf clover with sparkling eyes and tiny dew",
+      "file": "透明成品/植物/plant_12_四叶草.png",
+      "sha256": "ff399b7049a0f90819efc9e69d6877ce101358c9041134608b1a0cbbd3ca79c5"
+    },
+    {
+      "id": "mecha_01",
+      "category": "机甲",
+      "name": "啵啵机器人",
+      "desc": "a tiny friendly robot with round head, antenna and blue eyes",
+      "file": "透明成品/机甲/mecha_01_啵啵机器人.png",
+      "sha256": "4276b8b0249f5d211b17d5a41d28eb3e48f589bc73163fdfc2cb9bcbc0a52ee0"
+    },
+    {
+      "id": "mecha_02",
+      "category": "机甲",
+      "name": "飞行小翼",
+      "desc": "a cute flying mecha with mini wings and jetpack",
+      "file": "透明成品/机甲/mecha_02_飞行小翼.png",
+      "sha256": "6e58401fb8eb5b616ddb695c1e0aa19cdef73f8424f366e257d26e7aed7eb3eb"
+    },
+    {
+      "id": "mecha_03",
+      "category": "机甲",
+      "name": "工程小黄",
+      "desc": "a chibi construction mecha with soft yellow helmet and tool arm",
+      "file": "透明成品/机甲/mecha_03_工程小黄.png",
+      "sha256": "90ad36f2d0c0b95a716e57443e3b56319ab4fc27f9cdf538c63e91e9b03ecbd6"
+    },
+    {
+      "id": "mecha_04",
+      "category": "机甲",
+      "name": "探测星",
+      "desc": "a small explorer mecha with radar dish and star visor",
+      "file": "透明成品_修复/透明成品/机甲/mecha_04_探测星.png",
+      "sha256": "4ed13df83bdf320d56992220563b3cd4d5565fef6e87d2c54d0f91a20f3f4372"
+    },
+    {
+      "id": "mecha_05",
+      "category": "机甲",
+      "name": "太空舱宝",
+      "desc": "a capsule-shaped space mecha with round window face",
+      "file": "透明成品_修复/透明成品/机甲/mecha_05_太空舱宝.png",
+      "sha256": "1fa35644ac97ccdcbc5d269e1d631c8f5821385b89355d54d62ecc9b07a9c4f2"
+    },
+    {
+      "id": "mecha_06",
+      "category": "机甲",
+      "name": "机械狗",
+      "desc": "a cute robotic puppy with segmented tail and LED eyes",
+      "file": "透明成品_修复/透明成品/机甲/mecha_06_机械狗.png",
+      "sha256": "14781a0ad6af4349a9a9d986d1e9654ea26051a4b66a8865fd639af7d3d3af04"
+    },
+    {
+      "id": "mecha_07",
+      "category": "机甲",
+      "name": "太阳能仔",
+      "desc": "a solar-powered bot with tiny panel wings and sunny smile",
+      "file": "透明成品/机甲/mecha_07_太阳能仔.png",
+      "sha256": "d174fb3abb9a9fe8ffef184202fe8d891e01723958b7e80c4d2cf07a70b98e2f"
+    },
+    {
+      "id": "mecha_08",
+      "category": "机甲",
+      "name": "雷达豆",
+      "desc": "a bean-sized radar bot with spinning dish hat",
+      "file": "透明成品_修复/透明成品/机甲/mecha_08_雷达豆.png",
+      "sha256": "bd0b63e7bcc0ecb036a80a26eb061699698c231c830aad9c80f3e5a6ce0d3e65"
+    },
+    {
+      "id": "mecha_09",
+      "category": "机甲",
+      "name": "救援蓝",
+      "desc": "a gentle rescue mecha with round helmet and first-aid cross",
+      "file": "透明成品/机甲/mecha_09_救援蓝.png",
+      "sha256": "34ccd57963505f28862a455182378bb967ebb5413e6def5b7bce14527395d85d"
+    },
+    {
+      "id": "mecha_10",
+      "category": "机甲",
+      "name": "采矿小墩",
+      "desc": "a stubby mining mecha with soft drill arm and miner lamp",
+      "file": "透明成品/机甲/mecha_10_采矿小墩.png",
+      "sha256": "0231e0ed21ea4e92c9c6d63bd291da683d94c38e9fbc43a6d6eb26bc91084c3a"
+    },
+    {
+      "id": "mecha_11",
+      "category": "机甲",
+      "name": "陪伴灯",
+      "desc": "a companion bot shaped like a glowing night lamp",
+      "file": "透明成品_修复/透明成品/机甲/mecha_11_陪伴灯.png",
+      "sha256": "b33a354c3bd01bf6c4d845f61d7a21c9c64635b13097b9c1a45a3e1cf514f9fd"
+    },
+    {
+      "id": "mecha_12",
+      "category": "机甲",
+      "name": "清洁旋旋",
+      "desc": "a tiny cleaning robot with round brush and happy face",
+      "file": "透明成品/机甲/mecha_12_清洁旋旋.png",
+      "sha256": "87e7444054c2936c7505060d6f754bc256e64f40575e8b29ace2f3b58a802ae0"
+    },
+    {
+      "id": "stationery_01",
+      "category": "文具",
+      "name": "铅笔小兵",
+      "desc": "a chibi pencil mascot with sharpened hat and happy face",
+      "file": "透明成品_修复/透明成品/文具/stationery_01_铅笔小兵.png",
+      "sha256": "416beaf4a2db9364d9440836b7147b9cf3d118e27763973d54c920c84e665247"
+    },
+    {
+      "id": "stationery_02",
+      "category": "文具",
+      "name": "橡皮软软",
+      "desc": "a squishy eraser cube with pastel stripes and blush",
+      "file": "透明成品/文具/stationery_02_橡皮软软.png",
+      "sha256": "cd028ac42c5b9dfb31d124d6be41b996068699018b4a8e7c8f7af34a3e98c571"
+    },
+    {
+      "id": "stationery_03",
+      "category": "文具",
+      "name": "尺子长长",
+      "desc": "a friendly ruler mascot with measurement marks and tiny arms",
+      "file": "透明成品/文具/stationery_03_尺子长长.png",
+      "sha256": "2b162822bcc986c0ccc3a7226b77030dfb2e07c31b2898efd54d81b02575909e"
+    },
+    {
+      "id": "stationery_04",
+      "category": "文具",
+      "name": "书本宝",
+      "desc": "a smiling storybook with page hair and star bookmark",
+      "file": "透明成品_修复/透明成品/文具/stationery_04_书本宝.png",
+      "sha256": "0798b906b3ebf93ab3e1379721e0d289def5b86729be1b152821c2f021900033"
+    },
+    {
+      "id": "stationery_05",
+      "category": "文具",
+      "name": "毛笔小墨",
+      "desc": "a cute calligraphy brush with ink-drop body and soft tip",
+      "file": "透明成品/文具/stationery_05_毛笔小墨.png",
+      "sha256": "91b52377160868efbc3011ced115457a031c0ad1eb0194c88d3349149654b164"
+    },
+    {
+      "id": "stationery_06",
+      "category": "文具",
+      "name": "订书机咔",
+      "desc": "a rounded stapler mascot with clicky smile",
+      "file": "透明成品/文具/stationery_06_订书机咔.png",
+      "sha256": "7aa4d7f9171aeb6e52b2077091e0a0c43647942342bfac0d2988b14adb9b4f6d"
+    },
+    {
+      "id": "stationery_07",
+      "category": "文具",
+      "name": "便签贴贴",
+      "desc": "a sticky note square with curled corner and tiny heart",
+      "file": "透明成品_修复/透明成品/文具/stationery_07_便签贴贴.png",
+      "sha256": "9060ae6bc17d969b78e559cbf020c2042cd30fb4250acfd9cae009f6933043a1"
+    },
+    {
+      "id": "stationery_08",
+      "category": "文具",
+      "name": "回形针弯弯",
+      "desc": "a bent paperclip sprite with shiny surface and big eyes",
+      "file": "透明成品_修复/透明成品/文具/stationery_08_回形针弯弯.png",
+      "sha256": "fa59632e6429ad21f261363c869d8ade0f740ed55a8caa143754818a556fc54f"
+    },
+    {
+      "id": "stationery_09",
+      "category": "文具",
+      "name": "蜡笔彩彩",
+      "desc": "a chunky crayon mascot with colorful tip and waxy shine",
+      "file": "透明成品_修复/透明成品/文具/stationery_09_蜡笔彩彩.png",
+      "sha256": "85753df61171f2aba5d383cfad068e63fe6561c02db03fa0a717e2fb678e7469"
+    },
+    {
+      "id": "stationery_10",
+      "category": "文具",
+      "name": "圆规点点",
+      "desc": "a cute compass with pencil leg and round-drawn star",
+      "file": "透明成品/文具/stationery_10_圆规点点.png",
+      "sha256": "95bacf9e81fb2ce68d8aaef3cfdbc0995e435cc71ed3bb118f9d002922676503"
+    },
+    {
+      "id": "stationery_11",
+      "category": "文具",
+      "name": "书包墩墩",
+      "desc": "a chubby school backpack with pocket face and tiny straps",
+      "file": "透明成品_修复/透明成品/文具/stationery_11_书包墩墩.png",
+      "sha256": "72e62852ed89ab5e990b1ceef02dbc3184b0e5a966bffcc36ba18295671a68e9"
+    },
+    {
+      "id": "stationery_12",
+      "category": "文具",
+      "name": "墨水瓶咕",
+      "desc": "a round ink bottle with cork hat and bubbling smile",
+      "file": "透明成品/文具/stationery_12_墨水瓶咕.png",
+      "sha256": "b3d79f78bdedfd7df61740349d93916059eafc164a01a1dddc36ec385c0a5d88"
+    },
+    {
+      "id": "weapon_01",
+      "category": "武器",
+      "name": "泡泡剑",
+      "desc": "a harmless bubble sword toy with rounded blade and iridescent bubbles",
+      "file": "透明成品/武器/weapon_01_泡泡剑.png",
+      "sha256": "0fcf44f129c00f1fc953087de8d0482b53d1307a94523a74be6d3987c6050ce9"
+    },
+    {
+      "id": "weapon_02",
+      "category": "武器",
+      "name": "软绵锤",
+      "desc": "a plush mallet with oversized soft head and star patch",
+      "file": "透明成品/武器/weapon_02_软绵锤.png",
+      "sha256": "76e90620b02a838b91546f1f9eeebed63959fe11a00c871aa5593d24501ee62e"
+    },
+    {
+      "id": "weapon_03",
+      "category": "武器",
+      "name": "彩虹弓",
+      "desc": "a cute rainbow toy bow with padded arrow and heart string",
+      "file": "透明成品/武器/weapon_03_彩虹弓.png",
+      "sha256": "c5079bef1a4db02e060d2312d9a8573fb7205fbcb66f8c92798ca2e7b43212c3"
+    },
+    {
+      "id": "weapon_04",
+      "category": "武器",
+      "name": "滋滋水枪",
+      "desc": "a colorful toy water blaster with rounded nozzle and bubble trail",
+      "file": "透明成品/武器/weapon_04_滋滋水枪.png",
+      "sha256": "9531cfc991c27678d6b9a494d7aa9bbdd8b3744cea1b0c2ede680b3b76d63ff4"
+    },
+    {
+      "id": "weapon_05",
+      "category": "武器",
+      "name": "星星杖",
+      "desc": "a magical star wand with plush handle and glowing star",
+      "file": "透明成品/武器/weapon_05_星星杖.png",
+      "sha256": "083a4e2ce388665a4947fed86adc11985f14917738d3f5c9c20b75cc410c470e"
+    },
+    {
+      "id": "weapon_06",
+      "category": "武器",
+      "name": "纸飞镖",
+      "desc": "a folded paper dart with smiling face and tiny paper trail",
+      "file": "透明成品/武器/weapon_06_纸飞镖.png",
+      "sha256": "8ad6f1d32cf5367daeb9782e23fb42bce0c6429367b22e3c0a463e48d5ea4ab2"
+    },
+    {
+      "id": "weapon_07",
+      "category": "武器",
+      "name": "弹弹弓",
+      "desc": "a soft slingshot toy with round pouch and marshmallow ammo",
+      "file": "透明成品_修复/透明成品/武器/weapon_07_弹弹弓.png",
+      "sha256": "f91ab6363133b9440557071a86805953dbf9eb1387f44896a31c966290c49884"
+    },
+    {
+      "id": "weapon_08",
+      "category": "武器",
+      "name": "折扇扇",
+      "desc": "a cute folding fan mascot with painted flowers and ribbon",
+      "file": "透明成品/武器/weapon_08_折扇扇.png",
+      "sha256": "720ad65a290d610e95eaeec1ac6b333c136d7bd106d1ef5f721a8bbf796e6f92"
+    },
+    {
+      "id": "weapon_09",
+      "category": "武器",
+      "name": "抱抱盾",
+      "desc": "a plush shield with rounded edges and heart emblem",
+      "file": "透明成品/武器/weapon_09_抱抱盾.png",
+      "sha256": "6dcb52688da5a6bcbe95621ed2661f6ed5c81195eb2f08434220fdc870e49ae7"
+    },
+    {
+      "id": "weapon_10",
+      "category": "武器",
+      "name": "木剑剑",
+      "desc": "a wooden practice sword with smooth edges and carved smile",
+      "file": "透明成品_修复/透明成品/武器/weapon_10_木剑剑.png",
+      "sha256": "747257c1664e8a9efa7dd33299a366490e0810acaa72d9506b119a2f1fefc4b0"
+    },
+    {
+      "id": "weapon_11",
+      "category": "武器",
+      "name": "回旋星",
+      "desc": "a soft star boomerang with pastel stripes and happy face",
+      "file": "透明成品/武器/weapon_11_回旋星.png",
+      "sha256": "5e57b3b3432d3d2a82cdc3b987da052433f75ff81d60c6f61f5e073708d8c439"
+    },
+    {
+      "id": "weapon_12",
+      "category": "武器",
+      "name": "糖霜斧",
+      "desc": "a toy frosting axe with rounded blade and candy decoration",
+      "file": "透明成品/武器/weapon_12_糖霜斧.png",
+      "sha256": "5843056efce3f33cf7df11df3784c23110f27ed69ed434ad64dc74e1d9b86228"
+    }
+  ]
+}

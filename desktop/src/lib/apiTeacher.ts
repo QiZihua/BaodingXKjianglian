@@ -5,51 +5,26 @@
  *
  * ★ 字段名与内核 /api/teacher/* 的返回**逐字对应**，
  *   前端不再自己算口径 —— 统计口径的唯一真源是 3.x 的 src/teacher/db.py。
+ * ★ 5.2.1 起高频接口的类型由 core/schemas.py 生成到 apiContract.ts，
+ *   这里只补“哪些字段必然存在”的约束，避免新旧内核字段缺省时 TS 放宽过头。
  */
+import type * as Contract from "./apiContract";
 
 /** 学生网格 / 表格的一行 */
-export type TeacherStudent = {
+export type TeacherStudent = Contract.TeacherStudentData & {
   klass: string;
   student: string;
   host: string;
   ip: string;
   lastSeen: number;
-  /** 在线判定用同一套 15 分钟窗口（与内核一致） */
   online: boolean;
-  /** 交卷次数 */
   count: number;
-  /** 得分率 0~1 */
   rate: number;
-  /** 总用时（秒） */
   seconds: number;
   lastQid: number | null;
   lastScore: number;
   lastTotal: number;
   lastSeconds: number;
-  /* ★ 4.3.1 学生卡三状态 + 本堂积分（内核随 /students 一次返回）：
-     常规数字在课中已由内核按「本班 + 上课之后」过滤，前端不自己算。 */
-  /** 本堂累计满分完成下发题的轮数（粉红色五角星） */
-  points?: number;
-  /** 本轮下发题中已全对的题数；null = 当前没有下发 */
-  assignDone?: number | null;
-  /** 本轮下发题中已全对的题数（新语义别名，保留 assignDone 兼容） */
-  assignFull?: number | null;
-  /** 本轮下发题中至少提交过一次的去重题数 */
-  assignAnswered?: number | null;
-  /** 本轮下发的总题数；null = 当前没有下发 */
-  assignTotal?: number | null;
-  /** 本轮状态；old backend 缺省时前端按字段兜底 */
-  assignState?: "none" | "not_started" | "working" | "all_submitted" | "full" | "expired";
-  /** 本轮截止时间（Unix 秒）；0 = 不计时 */
-  assignDeadline?: number;
-  /** 本轮已全部满分 → 完成态（绿边 + ✓ 角标） */
-  roundDone?: boolean;
-  /* ★ 4.3.3 本堂达标线（课中才有）：分子 = 本堂去重作答题数，
-     分母 = 在座名单（seen）。level: zero 零作答 / below 未达标 / ok 达标。 */
-  answered?: number;
-  goal?: number;
-  level?: "zero" | "below" | "ok";
-  signed?: boolean;
 };
 
 /** 概览页的 KPI */
@@ -255,7 +230,7 @@ export type TeacherStudentsLayout = {
 
 /* ------------------------------ 奖励礼包 ------------------------------ */
 
-export type RewardKind = "url" | "text";
+export type RewardKind = "url" | "text" | "pet" | "petEgg" | "shard";
 export type RewardScope = "students" | "groups" | "class";
 
 /** 一个接收对象（键 = klass + \u0000 + student，后端只认当前名单里的人） */
@@ -324,6 +299,17 @@ export type TeacherDeduction = {
 
 /** 课堂状态（上课中 / 未上课）—— klass = 本堂课锁定的班级（可空） */
 export type TeacherSession = { started_at?: number; label?: string; klass?: string };
+
+/** 上课弹窗开课前检查（只读）：名单 / 机号 / 上一堂残留数据 */
+export type SessionPreflight = Contract.SessionPreflightData & {
+  klass: string;
+  seats: Required<Contract.SeatParseData>;
+  roster: Required<Contract.RosterReadinessData>;
+  conflicts: Required<Omit<Contract.SessionConflictData, "messages">> & {
+    messages?: string[];
+  };
+  session: Contract.TeacherSessionData;
+};
 
 /* ---------------------------------------------------------------- 4.3.3 */
 /** 错题页「按人」Tab 的一行：在座学生（含一题没做的人）+ 他的错题 */
@@ -594,10 +580,13 @@ export type RosterHistory = {
 /** 学生端登记校验（student 端用） */
 export type RosterCheck = {
   allowed: boolean;
-  status: "ok" | "unknown" | "no_roster" | "unreachable" | "offline" | "invalid";
+  status: "ok" | "unknown" | "no_roster" | "unreachable" | "offline" | "invalid" | "wrong_class" | "wrong_seat";
   message: string;
   klass?: string;
   student?: string;
+  /** P2-2：教师端确认的机号（名单座位优先，IP 兜底） */
+  seatNo?: number | null;
+  seatSource?: "roster" | "ip" | "";
 };
 
 /** 座位表（5.0.7）：老师指定，改完落库，下节课默认沿用 */

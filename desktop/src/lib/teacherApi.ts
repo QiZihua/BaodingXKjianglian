@@ -5,6 +5,7 @@
  */
 
 import { request, post } from "./api";
+import type * as Contract from "./apiContract";
 import type {
   TeacherArchive,
   TeacherAssign,
@@ -23,6 +24,7 @@ import type {
   TeacherReview,
   TeacherDeduction,
   TeacherSession,
+  SessionPreflight,
   TeacherStudentsLayout,
   TeacherRewardSendBody,
   TeacherRewardSendResult,
@@ -59,6 +61,19 @@ export type TeacherFilter = {
   hotspot?: string;
 };
 
+/** 教师主界面一次轮询的聚合结果（原 6 接口合并，P0-4）。 */
+export type TeacherDashboard = {
+  overview: TeacherOverview;
+  students: Omit<Contract.TeacherStudentsData, "items"> & {
+    items: TeacherStudent[];
+  };
+  calls: { items: TeacherCall[] };
+  net: TeacherNet;
+  banHelp: { on: boolean };
+  assign: TeacherAssign | null;
+  serverNow: number;
+};
+
 /**
  * 拼查询串。
  *
@@ -91,27 +106,19 @@ export const teacherApi = {
   overview: (f: TeacherFilter = {}) =>
     request<TeacherOverview>("/api/teacher/overview" + qs(f)),
 
+  /** ★ 5.2.1 P0-4：首屏一次拉全，替代 overview/students/calls/net/banHelp/assign 六连发 */
+  dashboard: (f: TeacherFilter = {}) =>
+    request<TeacherDashboard>("/api/teacher/dashboard" + qs(f)),
+
   /** ★ 5.2.0 全量迁移：集中判分队列（异步判分进度） */
   gradeQueue: (limit = 12) =>
     request<{ items: TeacherGradeAttempt[] }>("/api/teacher/grade/queue?limit=" + limit),
 
   /** 学生名单（网格 / 表格共用一份数据；顺带返回本轮下发与积分） */
   students: (f: TeacherFilter = {}) =>
-    request<{
-      items: TeacherStudent[];
-      count: number;
-      /** 当前下发轮次时间戳（0 = 没有下发） */
-      assignTs?: number;
-      /** 本轮已完成人数（顶栏「本轮已收尾」提示用） */
-      roundDoneCount?: number;
-      /* ★ 4.3.3 本堂达标线 / 未签到机位（课中才有） */
-      goal?: number;
-      autoGoal?: boolean;
-      assignCount?: number;
-      unsignedSeats?: number[];
-      /** 本堂配置的最大机号（如 1-56）；0/缺省时前端按 54 个默认机位显示 */
-      seatMax?: number;
-    }>("/api/teacher/students" + qs(f)),
+    request<
+      Omit<Contract.TeacherStudentsData, "items"> & { items: TeacherStudent[] }
+    >("/api/teacher/students" + qs(f)),
 
   /** 呼叫状态（铃铛 / 红条） */
   calls: (klass?: string) =>
@@ -243,12 +250,21 @@ export const teacherApi = {
       "/api/teacher/deductions" + qs({ klass }),
     ),
 
+  /** 开课前检查（只读）：名单是否就绪、机号范围解析、上一堂残留数据 */
+  sessionPreflight: (klass: string, seats: string) =>
+    request<SessionPreflight>(
+      "/api/teacher/session/preflight"
+      + qs({}, { klass: klass || "", seats: seats || "" }),
+    ),
+
   /** 上课 / 下课（上课选班级锁定本堂范围；下课导出扣分 JSON、归档成绩、重置全部课堂态） */
   session: (action: "start" | "end", opts?: {
     klass?: string;
     label?: string;
     /** 本堂机号范围（如 "1-56"），用来标出没签到的机位；留空 = 不检查 */
     seats?: string;
+    /** 有未归档残留时，确认后强制开课（服务端会重置课堂态） */
+    force?: boolean;
   }) =>
     post<{
       on: boolean;
@@ -260,6 +276,7 @@ export const teacherApi = {
       klass: opts?.klass || "",
       label: opts?.label || "",
       seats: opts?.seats || "",
+      force: !!opts?.force,
     }),
 
   /** 小组竞赛开关（L2 开始/结束竞赛，默认关；关着时学生端界面不变） */

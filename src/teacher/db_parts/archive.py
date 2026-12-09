@@ -1,0 +1,283 @@
+# -*- coding: utf-8 -*-
+"""TeacherDB · archive 域。
+
+由 src/teacher/db.py 拆分而来；首个参数 _db 是 TeacherDB 实例。
+"""
+import json
+import logging
+import re
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+from .base import CALL_KEEP, INDEXES, SCHEMA, UNSORTED_SUB, _DAY, _day_range
+
+
+__all__ = ("_archive_lessons_locked", "_migrate_v500", "archive_all", "archive_history", "export_records", "import_records")
+
+
+def _archive_lessons_locked(_db, reps, ts, label, source_archive_id=None):
+    """5.0.0：把本堂 reports 复制进 lessons + lesson_reports。
+
+    调用方必须持有 _db._lock 且处于写事务中；同一节课的 goal 从 flags 取。
+    姓名按 identity_map(verified=1) 落 canonical，模块按 kpoint_map 落快照，
+    rid 唯一索引保证补发重复上报不会在长期表里翻倍。
+    """
+    idm = {}
+    for raw, canon in _db.con.execute(
+            "SELECT raw_name, canonical_name FROM identity_map "
+            "WHERE verified=1"):
+        idm[raw] = canon or raw
+    mm = {}
+    for lbl, mod in _db.con.execute(
+            "SELECT label, module FROM kpoint_map WHERE enabled=1"):
+        mm[lbl] = mod or lbl
+    klass = ""
+    for r in reps:
+        k = str(r.get("klass") or "").strip()
+        if k:
+            klass = k
+            break
+    try:
+        row = _db.con.execute(
+            "SELECT value FROM flags WHERE name='goal'").fetchone()
+        goal = int(row[0]) if row and (row[0] or "").strip() else 0
+    except Exception:
+        goal = 0
+    lid = _db.con.execute(
+        "INSERT INTO lessons(klass,label,started_at,ended_at,goal,"
+        "source_archive_id,created_at) VALUES(?,?,?,?,?,?,?)",
+        (klass, label or "", ts, ts, goal, source_archive_id, ts)).lastrowid
+    for r in reps:
+        raw = str(r.get("student") or "").strip()
+        if not raw:
+            continue
+        mods = []
+        try:
+            for d in json.loads(r.get("failed_items") or "[]"):
+                if isinstance(d, dict):
+                    lb = (d.get("label") or d.get("op") or "").strip()
+                    if lb:
+                        mods.append(mm.get(lb, lb))
+        except Exception:
+            pass
+        hint = json.dumps(sorted(set(mods)), ensure_ascii=False) if mods else ""
+        _db.con.execute(
+            "INSERT OR IGNORE INTO lesson_reports("
+            "lesson_id,klass,student_raw,student,qid,subject,score,total,"
+            "seconds,ts,client_ts,failed_items,failed_ops,module_hint,rid) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (lid, str(r.get("klass") or klass), raw, idm.get(raw, raw),
+             int(r.get("qid") or 0), r.get("subject") or "",
+             r.get("score") or 0, r.get("total") or 0,
+             r.get("seconds") or 0, int(r.get("ts") or ts),
+             r.get("client_ts") or 0, r.get("failed_items") or "",
+             r.get("failed_ops") or "", hint, r.get("rid") or None))
+    return lid
+
+
+def _migrate_v500(_db):
+    """5.0.0 首次启动：把老 archives.data 里的历史明细展开到长期表。
+
+    幂等：按 archive id 与 lessons.source_archive_id 比对，只处理未迁的。
+    ★ 不能靠 flags("migration_v500")=done 提前 return —— 首次建库时
+    archives 还是空的，若那时写了 done，之后从备份恢复进来的旧归档
+    就永远不会迁。done 只作为可观测标记，不参与跳过判断。
+    失败只记日志、不阻断启动，下次启动会重试。
+    """
+    try:
+        migrated = {r[0] for r in _db.con.execute(
+            "SELECT source_archive_id FROM lessons "
+            "WHERE source_archive_id IS NOT NULL")}
+        archives = _db.con.execute(
+            "SELECT id, ts, label, data FROM archives ORDER BY ts ASC"
+        ).fetchall()
+        pending = [a for a in archives if a[0] not in migrated]
+        if not pending:
+            return
+        n_lesson = n_row = 0
+        for aid, ats, alabel, blob in pending:
+            try:
+                obj = json.loads(blob or "{}")
+                reps = obj.get("reports") or []
+                if not isinstance(reps, list) or not reps:
+                    # 空归档也记一条 lesson，避免下次重跑
+                    _db.con.execute(
+                        "INSERT OR IGNORE INTO lessons("
+                        "klass,label,started_at,ended_at,source_archive_id,created_at) "
+                        "VALUES('',?,?,?,?,?)",
+                        (alabel or "", ats, ats, aid, ats))
+                    n_lesson += 1
+                    continue
+                reps = [r for r in reps if isinstance(r, dict)]
+                _db._archive_lessons_locked(
+                    reps, int(ats or 0), alabel or "", source_archive_id=aid)
+                n_lesson += 1
+                n_row += len(reps)
+            except Exception as e:
+                logging.getLogger("xk.core").warning(
+                    "5.0.0 迁移 archive#%s 失败：%r", aid, e)
+        _db.con.execute(
+            "INSERT OR REPLACE INTO flags(name,value) VALUES('migration_v500','done')")
+        _db.con.commit()
+        if n_lesson:
+            logging.getLogger("xk.core").info(
+                "5.0.0 学情历史迁移完成：%d 堂课 / %d 条明细", n_lesson, n_row)
+    except Exception as e:
+        logging.getLogger("xk.core").warning("5.0.0 学情历史迁移未执行：%r", e)
+
+
+def archive_all(_db, label="", folder=None, filename=None, extra=None):
+    """归档当前全部数据：成绩(reports) + 在线(seen) + 呼叫(calls) 一并封存。
+
+    返回 ``(reports, seen, calls, 落盘文件路径 或 None)``。
+
+    ``label`` 是老师给这次归档起的名字（会写进库、也用作文件名）；
+    ``folder`` 是老师选的存放位置，不给就用 :func:`paths.archive_dir`；
+    ``filename`` 由调用方指定（4.3.1 下课归档要求「时间_班级_节次_序号」
+    统一命名，与扣分 JSON 成对放进安装目录下的固定文件夹）；
+    ``extra`` 是额外写进 JSON 的元数据（上课/下课时间、课堂摘要等）。
+
+    做法：先把三张表的行原样序列化成 JSON，存进 ``archives`` 表，并额外写一个
+    带时间戳的 JSON 文件到成绩库同目录的 ``归档/`` 下（便于老师拷贝/打印）；
+    再从活动表 DELETE。活动表一清空，所有汇总查询天然返回空 ——
+    界面立刻干净，无需在每个视图里逐个加"排除归档"的过滤，杜绝漏网。
+    """
+    with _db._lock:
+        rc = [d[0] for d in _db.con.execute("SELECT * FROM reports").description]
+        sc = [d[0] for d in _db.con.execute("SELECT * FROM seen").description]
+        cc = [d[0] for d in _db.con.execute("SELECT * FROM calls").description]
+        reps = [dict(zip(rc, r)) for r in
+                _db.con.execute("SELECT * FROM reports").fetchall()]
+        seens = [dict(zip(sc, r)) for r in
+                 _db.con.execute("SELECT * FROM seen").fetchall()]
+        call_rows = [dict(zip(cc, r)) for r in
+                     _db.con.execute("SELECT * FROM calls").fetchall()]
+        blob = json.dumps(
+            {"reports": reps, "seen": seens, "calls": call_rows},
+            ensure_ascii=False)
+        ts = int(time.time())
+        # ★ 5.0.0：先把本堂明细复制进长期表（lessons + lesson_reports），
+        #   与 archives 写在同一个事务里 —— 任何一步失败整体回滚，
+        #   绝不出现「归档写了但长期明细没写」的断链。
+        _db._archive_lessons_locked(reps, ts, label or "")
+        _db.con.execute(
+            "INSERT INTO archives(ts,label,reports,seen,calls,data) "
+            "VALUES(?,?,?,?,?,?)",
+            (ts, label or "", len(reps), len(seens), len(call_rows), blob))
+        _db.con.commit()
+    # 文件落地：写到老师选的文件夹，文件名带他起的名字。失败不阻断归档。
+    saved = None
+    try:
+        from . import paths
+        d = Path(str(folder)) if folder else paths.archive_dir()
+        d = Path(d)
+        d.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(ts))
+        fname = filename or (
+            "%s-%s.json" % (paths.safe_name(label) or "归档", stamp))
+        f = d / paths.safe_name(fname)
+        payload = {"ts": ts, "label": label or "", "reports": reps,
+                   "seen": seens, "calls": call_rows}
+        if isinstance(extra, dict):
+            payload.update(extra)
+        f.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            encoding="utf-8")
+        saved = f
+    except Exception:
+        pass
+    with _db._lock:
+        _db.con.execute("DELETE FROM reports")
+        _db.con.execute("DELETE FROM seen")
+        _db.con.execute("DELETE FROM calls")
+        _db.con.commit()
+    _db._cache_drop()      # 活动表清空 → 班级/日期/题号清单全要重算
+    return (len(reps), len(seens), len(call_rows), saved)
+
+
+def archive_history(_db):
+    """归档区概览：``(次数, 最近一次时间戳, 累计成绩条数)``。界面据此提示。"""
+    try:
+        row = _db.q.execute(
+            "SELECT COUNT(*), MAX(ts), COALESCE(SUM(reports),0) "
+            "FROM archives").fetchone()
+        return (row[0] or 0, row[1] or 0, row[2] or 0)
+    except Exception:
+        return (0, 0, 0)
+
+
+def export_records(_db, path):
+    """把当前全部成绩记录（reports）导出为 JSON 备份，返回导出的条数。
+
+    备份是**可读 JSON**（不是二进制），老师能用记事本打开核对，
+    也能只取其中一部分另存。
+    """
+    cur = _db.q.execute("SELECT * FROM reports")
+    cols = [d[0] for d in cur.description]
+    rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+    obj = {"kind": "xkteacher-records", "version": 1,
+           "exported_at": int(time.time()),
+           "columns": cols, "records": rows}
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(obj, ensure_ascii=False, indent=2),
+                 encoding="utf-8")
+    return len(rows)
+
+
+def import_records(_db, path, mode="merge"):
+    """从 JSON 备份导入成绩记录，返回 ``(导入条数, 说明)``。
+
+    mode：
+
+    · ``merge``   追加（保留本机现有记录）—— 换机 / 重装恢复用这个；
+    · ``replace`` 先清空 reports 再导入 —— 想让库与备份完全一致时用。
+
+    **刻意不去重**：同一名学生同一道题可能真的交了两次（重做后再判一次），
+    去重会把真实记录抹掉；代价是重复导入会翻倍，所以界面上明确提示。
+
+    兼容性：老库的列可能比新库少（例如 ``demo`` 列是后来 ALTER 加上的），
+    这里按**目标库实际存在的列**取交集，两边缺的列自动跳过，不会报错。
+    """
+    obj = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(obj, dict):
+        raise ValueError("这不是教师端记录备份文件")
+    # ★ 两种格式都要认：
+    #   · 导出备份：{"columns":[...], "records":[[值…], …]}  行是**列表**
+    #   · 归档文件：{"ts":…, "label":…, "reports":[{…}, …]}  行是**字典**
+    #   归档后要能把历史数据导回来（老师就是这么用的），不认归档格式的话
+    #   导回来会直接报"不是备份文件"。
+    cols = obj.get("columns")
+    if isinstance(obj.get("records"), list):
+        rows = obj["records"]
+    elif isinstance(obj.get("reports"), list):
+        rows = obj["reports"]
+        cols = None            # 字典行自己带列名
+    else:
+        raise ValueError("这不是教师端记录备份文件（里面没有记录）")
+    if not rows:
+        return (0, "这个文件里没有记录")
+    # 目标库现在的列；排除自增主键 id，让它重新分配，避免撞已有的 id
+    here = [r[1] for r in
+            _db.con.execute("PRAGMA table_info(reports)").fetchall()]
+    here = [c for c in here if c != "id"]
+    with _db._lock:
+        if mode == "replace":
+            _db.con.execute("DELETE FROM reports")
+        cols = [c for c in (obj.get("columns") or list(rows[0].keys()))
+                if c in here]
+        if not cols:
+            raise ValueError("备份里的列与本库对不上，无法导入")
+        sql = ("INSERT INTO reports(%s) VALUES(%s)"
+               % (",".join(cols), ",".join("?" * len(cols))))
+        n = 0
+        for r in rows:
+            _db.con.execute(sql, [r.get(c) for c in cols])
+            n += 1
+        _db.con.commit()
+    _db._cache_drop()      # 导进来的可能是别的班/别的日期
+    if mode == "replace":
+        return (n, "已覆盖导入 %d 条记录（原有记录已清空）" % n)
+    return (n, "已导入 %d 条记录" % n)

@@ -18,11 +18,13 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 
 /* ============================================================ Toast */
@@ -169,7 +171,12 @@ export function useToast(): ToastApi {
 
 /* ============================================================ Tooltip */
 
-/** 临时说明：悬停出现，不可交互。替换原生 title 的统一样式。 */
+/** 临时说明：悬停出现，不可交互。替换原生 title 的统一样式。
+ *
+ * ★ 5.3.1 修复：气泡原先是 absolute 挂在触发元素里，学生卡片的
+ *   `overflow-hidden` 会把超出卡片的那截黑框裁掉。现在改成 portal 到 body，
+ *   按触发元素的 viewport 坐标定位，并在上下/左右不够时自动翻转与收边；
+ *   触发元素的样式和布局零影响。 */
 export function Tooltip({
   text,
   children,
@@ -186,25 +193,75 @@ export function Tooltip({
   /** 靠窗口右边的元素用 end，避免长文案横向溢出 */
   align?: "start" | "center" | "end";
 }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState({ x: 0, y: 0, ready: false });
+  const anchor = useRef<HTMLSpanElement>(null);
+  const tip = useRef<HTMLSpanElement>(null);
+
+  const place = useCallback(() => {
+    const a = anchor.current;
+    const t = tip.current;
+    if (!a || !t) return;
+    const ar = a.getBoundingClientRect();
+    const tr = t.getBoundingClientRect();
+    const gap = 6;
+    const edge = 8;
+
+    let y = side === "bottom" ? ar.bottom + gap : ar.top - tr.height - gap;
+    if (side === "top" && y < edge) y = ar.bottom + gap;
+    if (side === "bottom" && y + tr.height > window.innerHeight - edge) {
+      y = ar.top - tr.height - gap;
+    }
+
+    let x =
+      align === "end"
+        ? ar.right - tr.width
+        : align === "start"
+          ? ar.left
+          : ar.left + ar.width / 2 - tr.width / 2;
+    x = Math.max(edge, Math.min(x, window.innerWidth - tr.width - edge));
+    y = Math.max(edge, Math.min(y, window.innerHeight - tr.height - edge));
+    setPos({ x, y, ready: true });
+  }, [side, align]);
+
+  useLayoutEffect(() => {
+    if (!open || !text) return;
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, text, place]);
+
   if (!text) return <>{children}</>;
   return (
-    <span className={cn("group relative inline-flex", className)}>
+    <span
+      ref={anchor}
+      className={cn("group relative inline-flex", className)}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onFocus={() => setOpen(true)}
+      onBlur={() => setOpen(false)}
+    >
       {children}
-      <span
-        className={cn(
-          "pointer-events-none absolute z-[80] hidden max-w-[min(320px,calc(100vw-24px))] whitespace-pre-line break-words rounded-[8px] bg-overlay px-2.5 py-1.5 text-left text-[12px] leading-5 text-white shadow-lg group-hover:block",
-          side === "bottom"
-            ? "top-[calc(100%+6px)]"
-            : "bottom-[calc(100%+6px)]",
-          align === "end"
-            ? "right-0 left-auto"
-            : align === "start"
-              ? "left-0"
-              : "left-1/2 -translate-x-1/2",
-        )}
-      >
-        {text}
-      </span>
+      {open
+        ? createPortal(
+            <span
+              ref={tip}
+              className="pointer-events-none fixed z-[80] block max-w-[min(320px,calc(100vw-24px))] whitespace-pre-line break-words rounded-[8px] bg-overlay px-2.5 py-1.5 text-left text-[12px] leading-5 text-white shadow-lg"
+              style={{
+                left: pos.x,
+                top: pos.y,
+                visibility: pos.ready ? "visible" : "hidden",
+              }}
+            >
+              {text}
+            </span>,
+            document.body,
+          )
+        : null}
     </span>
   );
 }

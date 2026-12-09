@@ -1,0 +1,253 @@
+# -*- coding: utf-8 -*-
+"""TeacherDB · diagnosis 域。
+
+由 src/teacher/db.py 拆分而来；首个参数 _db 是 TeacherDB 实例。
+"""
+import json
+import logging
+import re
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+from .base import CALL_KEEP, INDEXES, SCHEMA, UNSORTED_SUB, _DAY, _day_range
+
+
+__all__ = ("wrong_items", "last_attempt", "wrong_students", "student_weak", "questions", "weak_ops", "student_detail")
+
+
+def wrong_items(_db, include_demo=False, klass=None, day=None,
+                limit=3000, labels=None, include_archive=False):
+    """**错题明细**：一条提交里的每个错误点展开成一行。
+
+    返回 ``[(ts, 班级, 姓名, 题号, 科目, 题面, 小题, 小题题面,
+             考点, 得分, 满分, 用时)]``，按时间倒序。
+
+    ``labels``：只保留这些考点标签（能力热点过滤用）。None = 不过滤。
+    ``include_archive``：按热点从学情页跳错题时也要能看到已归档课堂；只对
+    指定班级生效，避免跨班串数据。
+
+    ★ 满分提交没有 ``failed_items``，自然不产生行 —— 这是**纯错题口径**，
+    不需要额外"只要错题"的开关。
+    """
+    w, args = _db._cond(include_demo, klass, day)
+    # ★ 只取"有错点"的提交（SQL 侧过滤）：满分提交不产生错题行，
+    #   以前是把整表拉回 Python 再逐条跳过，等于白搬几百兆 JSON。
+    base = (
+        "SELECT ts, klass, student, qid, subject, COALESCE(qtitle,''),"
+        " COALESCE(failed_ops,''), COALESCE(failed_items,''),"
+        " score, total, COALESCE(seconds,0) FROM reports"
+        + (w or " WHERE 1=1")
+        + " AND (COALESCE(failed_items,'')<>'' OR COALESCE(failed_ops,'')<>'')"
+    )
+    args = list(args)
+    if include_archive and str(klass or "").strip():
+        # 学情是跨课堂的；已归档课堂的成绩只在 lesson_reports 里。
+        # 热点过滤必须把两边都带上，否则老师从学情点「看错题」会看到空页。
+        base += (
+            " UNION ALL SELECT ts, klass, student, qid, subject, '',"
+            " COALESCE(failed_ops,''), COALESCE(failed_items,''),"
+            " score, total, COALESCE(seconds,0) FROM lesson_reports"
+            " WHERE klass=? AND"
+            " (COALESCE(failed_items,'')<>'' OR COALESCE(failed_ops,'')<>'')"
+        )
+        args.append(str(klass).strip())
+    rows = _db.q.execute("SELECT * FROM (" + base + ") ORDER BY ts DESC", args)
+    out = []
+    # 用游标迭代而不是 fetchall：够 limit 行就停，后面的行连读都不读
+    for (ts, k, stu, qid, subj, title, fops, fitems, sc, tt, sec) in rows:
+        for it in _db._items_of(fops, fitems):
+            if labels is not None and it["label"] not in labels:
+                continue
+            out.append((ts or 0, k or "", stu or "", qid, subj or "",
+                        title or "", it["sub"], it["sub_text"],
+                        it["label"], sc or 0, tt or 0, sec or 0))
+            if len(out) >= limit:
+                return out
+    return out
+
+
+def last_attempt(_db, include_demo=False, klass=None, day=None,
+                 include_archive=False):
+    """每个学生每道题的**最后一次**提交：``{(班级,姓名,题号): (score,total,ts,seconds)}``。
+
+    错题本上"还不会"和"已经改对了"必须分开看 —— 否则老师会把早就改对的人
+    再讲一遍。这个表就是给错题行补"后来改对没有"的判据。
+    """
+    w, args = _db._cond(include_demo, klass, day)
+    inner = (
+        "SELECT klass, student, qid, score, total, ts,"
+        " COALESCE(seconds,0) AS seconds, id FROM reports" + w
+    )
+    args = list(args)
+    if include_archive and str(klass or "").strip():
+        inner += (
+            " UNION ALL SELECT klass, student, qid, score, total, ts,"
+            " COALESCE(seconds,0) AS seconds, id FROM lesson_reports"
+            " WHERE klass=?"
+        )
+        args.append(str(klass).strip())
+    # ★ 每人每题的"最后一次"交给 SQL 的 ROW_NUMBER：原来拉全表再按 ts 覆盖，
+    #   10 万行时要搬 10 万个元组（实测 138ms）；现在只回 1000 多行。
+    rows = _db.q.execute(
+        "SELECT COALESCE(klass,''), COALESCE(student,''), qid, score,"
+        " total, COALESCE(ts,0), seconds FROM ("
+        " SELECT klass, student, qid, score, total, ts, seconds,"
+        # ★ klass 必须进 PARTITION：不同班有同名学生会串（原实现 key 是
+        #   (班,人,题) 三元组，这里不能退化成 (人,题)）。
+        " ROW_NUMBER() OVER (PARTITION BY klass, student, qid"
+        "   ORDER BY ts DESC, id DESC) AS rn"
+        " FROM (" + inner + ")) WHERE rn=1", args).fetchall()
+    out = {}
+    for k, stu, qid, sc, tt, ts, sec in rows:
+        out[(k or "", stu or "", qid)] = (sc or 0, tt or 0, ts or 0,
+                                          sec or 0)
+    return out
+
+
+def wrong_students(_db, include_demo=False, klass=None, day=None,
+                   qid=None, sub=None, op=None, label=None):
+    """错在某个点上的**学生名单**（讲评点名用）。
+
+    ``qid`` 必填（树上点到的总是某道题）。``sub`` / ``op`` / ``label`` 可选：
+    * ``sub`` 传 ``None`` = 不按小题过滤（点的是题目行）
+    * ``sub`` 传 ``UNSORTED_SUB`` = 只要"未分小题"那组（旧版上报）
+
+    返回 ``[{"klass","student","host","cnt","score","total","seconds","last"}]``，
+    按错误次数降序；``score/total`` 是该生在这道题上的**累计**得分（看得出
+    是整题不会还是只错了一点）。
+    """
+    parts, args = _db._parts(include_demo, klass, day)
+    if qid is not None:
+        parts.append("qid=?")
+        args.append(qid)
+    w = (" WHERE " + " AND ".join(parts) if parts else "")
+    rows = _db.q.execute(
+        "SELECT klass, student, COALESCE(host,''), score, total,"
+        " COALESCE(seconds,0), COALESCE(failed_ops,''),"
+        " COALESCE(failed_items,''), ts FROM reports" + w, args).fetchall()
+    want_sub = None if sub == UNSORTED_SUB else sub
+    agg = {}
+    for k, stu, host, sc, tt, sec, fops, fitems, ts in rows:
+        key = (k or "", stu or "")
+        a = agg.get(key)
+        if a is None:
+            a = agg[key] = {"klass": k or "", "student": stu or "",
+                            "host": host, "cnt": 0, "score": 0.0,
+                            "total": 0.0, "seconds": 0, "last": 0}
+        a["score"] += sc or 0
+        a["total"] += tt or 0
+        a["seconds"] += sec or 0
+        a["last"] = max(a["last"], ts or 0)
+        a["host"] = host or a["host"]
+        # ★ 过滤条件一个都不给时也要累加（点的是题目行 = 这道题上所有的错）
+        for it in _db._items_of(fops, fitems):
+            if sub is not None and it["sub"] != want_sub:
+                continue
+            if op and it["op"] != op:
+                continue
+            if label and it["label"] != label:
+                continue
+            a["cnt"] += 1
+    out = [a for a in agg.values() if a["cnt"] > 0]
+    out.sort(key=lambda a: (-a["cnt"], a["klass"], a["student"]))
+    return out
+
+
+def student_weak(_db, name, host="", klass=None, include_demo=False,
+                 day=None):
+    """单个学生的薄弱考点（明细窗里"他到底错在哪"）。
+
+    ★ 认人不认机：只按 (班级,) 姓名匹配，``host`` 仅作兜底
+    （老数据可能没记班级）。换过机位也不会丢掉他的记录。
+    """
+    sql = ("SELECT qid, COALESCE(failed_ops,''), COALESCE(failed_items,'')"
+           " FROM reports WHERE student=?")
+    args = [name]
+    if klass:
+        sql += " AND klass=?"
+        args.append(klass)
+    elif host:
+        sql += " AND COALESCE(host,'')=?"
+        args.append(host or "")
+    if not include_demo:
+        sql += " AND COALESCE(demo,0)=0"
+    if day:
+        sql += " AND " + _DAY + "=?"
+        args.append(day)
+    rows = _db.q.execute(sql, args).fetchall()
+    agg = {}
+    for qid, fops, fitems in rows:
+        for it in _db._items_of(fops, fitems):
+            k = (qid, it["sub"], it["op"], it["label"])
+            a = agg.get(k)
+            if a is None:
+                a = agg[k] = {"qid": qid, "sub": it["sub"], "op": it["op"],
+                              "label": it["label"], "cnt": 0}
+            a["cnt"] += 1
+    out = sorted(agg.values(), key=lambda a: -a["cnt"])
+    return out
+
+
+def questions(_db, include_demo=False, klass=None, day=None):
+    """按题汇总：[(题号, 科目, 标题, 作答人次, 平均得分率, 满分人次, 平均用时)]"""
+    w, args = _db._cond(include_demo, klass, day)
+    rows = _db.q.execute(
+        "SELECT qid, subject, MAX(COALESCE(qtitle,'')), COUNT(*),"
+        " SUM(score), SUM(total),"
+        " SUM(COALESCE(seconds,0)),"
+        " SUM(CASE WHEN total>0 AND score>=total-0.0001 THEN 1 ELSE 0 END)"
+        " FROM reports" + w + " GROUP BY qid, subject", args).fetchall()
+    out = []
+    for qid, subj, title, n, s, t, sec, full in rows:
+        rate = (s / t) if t else 0.0
+        avg = int(sec / n) if n else 0
+        out.append((qid, subj, title, n, rate, full, avg))
+    out.sort(key=lambda r: (str(r[1]), r[0] or 0))
+    return out
+
+
+def weak_ops(_db, limit=15, include_demo=False):
+    """全班最常错的判分算子（薄弱考点排行）。"""
+    parts, args = _db._parts(include_demo)
+    w = (" WHERE " + " AND ".join(parts)) if parts else ""
+    rows = _db.q.execute(
+        "SELECT failed_ops FROM reports" + w, args).fetchall()
+    cnt = {}
+    for (d,) in rows:
+        try:
+            for op in json.loads(d or "[]"):
+                cnt[op] = cnt.get(op, 0) + 1
+        except Exception:
+            continue
+    return sorted(cnt.items(), key=lambda x: -x[1])[:limit]
+
+
+def student_detail(_db, name, host="", klass=None, day=None):
+    """某个学生的逐条记录（双击查看用）。
+
+    ★ 认人不认机：只按 (班级,) 姓名匹配，换过机位也能看到他全部记录。
+    """
+    sk, since = _db.classroom_scope()
+    if since:
+        # 课中详情抽屉同样只看本堂（别把上节课这人的旧记录混进来）
+        klass = sk or klass
+        day = None
+    sql = ("SELECT qid, subject, score, total, seconds, ts FROM reports"
+           " WHERE student=?")
+    args = [name]
+    if klass:
+        sql += " AND klass=?"
+        args.append(klass)
+    elif host:
+        sql += " AND COALESCE(host,'')=?"
+        args.append(host or "")
+    if since:
+        sql += " AND ts>=?"
+        args.append(since)
+    if day:
+        sql += " AND " + _DAY + "=?"
+        args.append(day)
+    sql += " ORDER BY ts DESC LIMIT 200"
+    return _db.q.execute(sql, args).fetchall()

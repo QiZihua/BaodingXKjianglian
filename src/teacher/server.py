@@ -27,6 +27,7 @@ import threading
 import time
 
 from .. import netproto, diaglog
+from core import events as kevents
 from . import db
 
 def _content_version() -> str:
@@ -287,13 +288,20 @@ class TeacherServer:
                             self.db.check_seat, k_stu, n_stu, seat_no)
                         status = str(seat_info.get("status") or "ok")
                 strict = await asyncio.to_thread(self.db.roster_strict)
+                # P2-2：回给学生的「我的机号」也按名单优先、IP 兜底；
+                # 上面的 seat_info 仍是**来源 IP 的实际机号**，用于坐错座位校验，
+                # 两者不能混为一谈。
+                my_seat, my_seat_src = await asyncio.to_thread(
+                    self.db.seat_of_student, k_stu, n_stu, ip)
                 writer.write(netproto.dumps(
                     {"type": "roster_check_ack", "magic": netproto.MAGIC,
                      "status": status, "strict": bool(strict),
                      "current": cur if in_class else "",
                      "seat": seat_info.get("seat", ""),
                      "occupant": seat_info.get("occupant", ""),
-                     "mine": seat_info.get("mine", "")}))
+                     "mine": seat_info.get("mine", ""),
+                     "seatNo": my_seat or "",
+                     "seatSource": my_seat_src}))
                 await writer.drain()
                 return
             if kind0 in ("assign_set", "assign_clear"):
@@ -400,6 +408,8 @@ class TeacherServer:
                 self.stats["helps"] += 1
             elif kind == "call_ack":
                 await self._on_call_ack(msg)
+            elif kind == "pet_op":
+                reply = await self._on_pet_op(msg, ip)
             else:
                 self.stats["bad"] += 1
                 return
@@ -514,11 +524,29 @@ class TeacherServer:
         except Exception:
             points = 0
 
+        # ★ 5.3.1 宠物：钱包 / 图鉴 / 配置 / 全班祝贺都搭这趟轮询，不新增端口。
+        pet_data, celebrations = {}, []
+        try:
+            pet_data = {
+                "wallet": await asyncio.to_thread(
+                    self.db.pet_wallet, klass, student),
+                "owned": await asyncio.to_thread(
+                    self.db.pet_owned, klass, student),
+                "config": await asyncio.to_thread(self.db.pet_config),
+                "access": await asyncio.to_thread(self.db.pet_access_state),
+            }
+            celebrations = await asyncio.to_thread(
+                self.db.pet_recent_celebrations, klass,
+                msg.get("pet_after") or 0)
+        except Exception:
+            pass
+
         # ★ 5.1.1：带上教师机的当前时间 —— 学生端用它算时钟偏移，
         #   倒计时才对得上（机房机器各自时钟不准，不能用各自的本机时间）。
         return {"type": "poll_ack", "magic": netproto.MAGIC,
                 "calls": calls, "help": help_state, "assign": assign,
                 "ban_help": ban_help, "race": race, "points": points,
+                "pet": pet_data, "pet_celebrations": celebrations,
                 # 内容包版本：学生端据此判断要不要重拉索引（题库热更新）
                 "content_version": _content_version(),
                 "server_now": time.time()}
@@ -552,6 +580,94 @@ class TeacherServer:
             return int(float(s.get("started_at") or 0))
         except Exception:
             return 0
+
+    async def _on_pet_op(self, msg, ip):
+        """5.3.1 学生端宠物操作（TCP 小信令，不新增端口）。"""
+        klass = str(msg.get("klass") or "").strip()
+        student = str(msg.get("student") or "").strip()
+        action = str(msg.get("action") or "").strip()
+        try:
+            klass, student = self.db.canonical_student(klass, student, ip)
+        except Exception:
+            pass
+        if not student:
+            return {"type": "pet_ack", "magic": netproto.MAGIC,
+                    "result": {"ok": False, "error": "EMPTY"}}
+        # 5.3.3：服务端强制权限，学生端禁用只是体验优化，不能绕过
+        access = await asyncio.to_thread(self.db.pet_access_state)
+        op_key = {
+            "draw": "draw", "exchange": "draw", "open_egg": "hatch",
+            "train": "train", "upgrade": "evolve",
+            "inherit": "inherit", "equip": "equip",
+        }.get(action)
+        if access.get("locked") or (op_key and not access.get("ops", {}).get(op_key, True)):
+            return {"type": "pet_ack", "magic": netproto.MAGIC,
+                    "result": {"ok": False, "error": "LOCKED",
+                               "reason": access.get("reason") or "老师已关闭该操作"}}
+        try:
+            seat_no, _src = await asyncio.to_thread(
+                self.db.seat_of_student, klass, student, ip)
+        except Exception:
+            seat_no = None
+        seat_no = int(seat_no or 0)
+        try:
+            if action == "draw":
+                result = await asyncio.to_thread(
+                    self.db.pet_draw, klass, student,
+                    str(msg.get("pay") or "stars"))
+            elif action == "open_egg":
+                result = await asyncio.to_thread(
+                    self.db.pet_open_egg, klass, student, seat_no)
+            elif action == "train":
+                result = await asyncio.to_thread(
+                    self.db.pet_train, klass, student,
+                    str(msg.get("petId") or ""),
+                    str(msg.get("mode") or "specific"),
+                    str(msg.get("attr") or "attr_int"))
+            elif action == "upgrade":
+                result = await asyncio.to_thread(
+                    self.db.pet_upgrade, klass, student,
+                    str(msg.get("petId") or ""),
+                    str(msg.get("mode") or "sure"), seat_no)
+            elif action == "equip":
+                result = await asyncio.to_thread(
+                    self.db.pet_equip, klass, student,
+                    str(msg.get("petId") or ""))
+            elif action == "inherit":
+                result = await asyncio.to_thread(
+                    self.db.pet_inherit, klass, student,
+                    str(msg.get("fromPetId") or ""),
+                    str(msg.get("toPetId") or ""))
+            else:
+                result = {"ok": False, "error": "BAD_ACTION"}
+        except Exception as exc:
+            result = {"ok": False, "error": "SERVER", "message": str(exc)}
+        celeb = result.get("celebrate") if isinstance(result, dict) else None
+        if celeb:
+            try:
+                kevents.emit({"type": "pet_celebrate", "changed": ["pet"],
+                              "data": celeb, "klass": klass, "student": student})
+            except Exception:
+                pass
+        if isinstance(result, dict) and result.get("ok"):
+            try:
+                kevents.emit({"type": "pet_balance", "changed": ["pet"],
+                              "klass": klass, "student": student})
+            except Exception:
+                pass
+        pet_data = {}
+        try:
+            pet_data = {
+                "wallet": await asyncio.to_thread(
+                    self.db.pet_wallet, klass, student),
+                "owned": await asyncio.to_thread(self.db.pet_owned, klass, student),
+                "config": await asyncio.to_thread(self.db.pet_config),
+                "access": await asyncio.to_thread(self.db.pet_access_state),
+            }
+        except Exception:
+            pass
+        return {"type": "pet_ack", "magic": netproto.MAGIC,
+                "result": result, "pet": pet_data}
 
     async def _on_call_ack(self, msg):
         """学生端对老师呼叫的回执：done=False 表示"知道了"，True 表示"已完成"。

@@ -20,6 +20,14 @@ import { cn } from "@/lib/cn";
 import { klassLabel } from "@/lib/format";
 import { ApiError } from "@/lib/api";
 import { teacherApi, type TeacherFilter } from "@/lib/teacherApi";
+import {
+  CLASS_MAX,
+  classError,
+  normalizeClassText,
+  normalizeSeatText,
+  parseSeatText,
+  type SeatParse,
+} from "@/lib/sessionRules";
 import { invoke, isShell } from "@/lib/tauri";
 import type {
   TeacherAssign,
@@ -27,6 +35,7 @@ import type {
   TeacherNet,
   TeacherOverview,
   TeacherStudent,
+  SessionPreflight,
 } from "@/lib/apiTeacher";
 import OverviewPage from "@/screens/teacher/OverviewPage";
 import StudentsPage from "@/screens/teacher/StudentsPage";
@@ -35,6 +44,8 @@ import RankPage from "@/screens/teacher/RankPage";
 import WrongPage from "@/screens/teacher/WrongPage";
 import SettingsPage from "@/screens/teacher/SettingsPage";
 import RewardPage from "@/screens/teacher/RewardPage";
+import PetPage from "@/screens/teacher/PetPage";
+import PetGrantDialog from "@/components/teacher/pet/PetGrantDialog";
 import { NavIcon, SidebarToggleIcon, type NavIconName } from "@/components/icons";
 import RosterPage from "@/screens/teacher/RosterPage";
 import LearnPage from "@/screens/teacher/LearnPage";
@@ -43,7 +54,7 @@ import StudentMain from "@/screens/StudentMain";
 import StudentDrawer from "@/components/StudentDrawer";
 import { appLabel } from "@/lib/version";
 
-export type PageKey = "overview" | "students" | "roster" | "group" | "reward" | "rank" | "wrong" | "teach" | "settings" | "learn" | "progress";
+export type PageKey = "overview" | "students" | "roster" | "group" | "reward" | "pets" | "rank" | "wrong" | "teach" | "settings" | "learn" | "progress";
 
 /* 导航分组（5.2.1 · 前端改造）：
    概览置顶 → 「上课」组（课堂进行时的高频操作：看学生 / 分组 / 讲题下发 / 错题讲评）
@@ -54,6 +65,7 @@ const NAV_ITEMS: { key: PageKey; label: string }[] = [
   { key: "students", label: "学生" },
   { key: "group", label: "分组" },
   { key: "reward", label: "奖励" },
+  { key: "pets", label: "宠物" },
   { key: "teach", label: "讲题" },
   { key: "wrong", label: "错题" },
   { key: "roster", label: "名单" },
@@ -64,7 +76,7 @@ const NAV_ITEMS: { key: PageKey; label: string }[] = [
 ];
 const NAV_TOP: PageKey[] = ["overview"];
 const NAV_GROUPS: { title: string; keys: PageKey[] }[] = [
-  { title: "上课", keys: ["students", "group", "reward", "teach", "wrong"] },
+  { title: "上课", keys: ["students", "group", "reward", "pets", "teach", "wrong"] },
   { title: "数据", keys: ["roster", "rank", "learn", "progress"] },
 ];
 const NAV_BOTTOM: PageKey[] = ["settings"];
@@ -72,7 +84,7 @@ const navLabel = (k: PageKey) => NAV_ITEMS.find((n) => n.key === k)?.label ?? k;
 
 /* ★ 5.2.1：这几个页面还在快速打磨期，标签上标 Beta，老师一眼知道
    「功能可用，但版本还可能变」。不要在页面里再放一遍说明，标签就够了。 */
-const BETA_PAGES = new Set<PageKey>(["reward", "wrong", "learn", "progress"]);
+const BETA_PAGES = new Set<PageKey>(["reward", "pets", "wrong", "learn", "progress"]);
 
 /** 侧栏单个导航项：选中态在左侧加 3px 品牌竖条（本次改造新增）。 */
 function NavButton({
@@ -250,6 +262,29 @@ function mergeNames(...lists: (string[] | undefined)[]): string[] {
   return out;
 }
 
+/* ---------------- 上课弹窗：输入归一化 / 机号预览（5.2.1） ----------------
+   口径与内核 src/validate.py、TeacherDB.parse_seats() 对齐：
+   · 班级全角数字直接转半角、去空白，最长 6 位；
+   · 机号 1~99，支持 1-56、01,03,05-12，超过 99 截到 99 并提示；
+   · 机号范围留空 = 不检查未签到，并清掉上一堂的范围。 */
+/** 开课前冲突：后端只读检查 + 顶栏当前筛选，统一成一句句可执行提示。 */
+function sessionConflicts(p: SessionPreflight | null, targetKlass: string, topKlass: string): string[] {
+  if (!p) return [];
+  const out: string[] = [];
+  const c = p.conflicts;
+  if (c.assign) out.push("还有下发中的题（会被结束）");
+  if (c.groupMode) out.push("分组模式已开启（会被关闭）");
+  if (c.groupRace) out.push("小组竞赛已开启（会被关闭）");
+  if (c.deductions) out.push(`${c.deductions} 条课堂扣分（会被清空）`);
+  if (c.seenAll || c.reportsAll) {
+    out.push(`上一堂残留 ${c.seenAll} 条在座 / ${c.reportsAll} 条作答（不会归档，会串进新课堂）`);
+  }
+  if (topKlass && targetKlass && topKlass !== targetKlass) {
+    out.push(`顶栏当前筛选的是 ${topKlass} 班，与弹窗班级不一致（上课后会强制切到 ${targetKlass} 班）`);
+  }
+  return out;
+}
+
 
 export default function TeacherMain() {
   const [page, setPage] = useState<PageKey>("overview");
@@ -275,6 +310,8 @@ export default function TeacherMain() {
     if (page !== "wrong") setWrongHotspot("");
   }, [page]);
   const [navCollapsed, setNavCollapsed] = useState(false);
+  /* 5.3.2：宠物发奖励统一弹窗，null=关闭，字符串=预选学生 */
+  const [petGrantStudents, setPetGrantStudents] = useState<string[] | null>(null);
   /* ★ 5.2.1：单个滑动选中条。只动 transform，不动 top/height；
      折叠侧栏、组标题、主题按钮都会改变按钮的 offsetTop，所以要重新量。 */
   const navInnerRef = useRef<HTMLDivElement | null>(null);
@@ -381,6 +418,11 @@ export default function TeacherMain() {
   );
   const [sessionBusy, setSessionBusy] = useState(false);
   const [sessionTouched, setSessionTouched] = useState(false);
+  /** 开课前只读检查：名单 / 机号 / 残留数据；弹窗打开且班级合法时自动刷新 */
+  const [sessionPreflight, setSessionPreflight] = useState<SessionPreflight | null>(null);
+  const [sessionGroupSize, setSessionGroupSize] = useState(11);
+  /** 有残留课堂态时先拦一道，确认后才真正上课 */
+  const [sessionConflictOpen, setSessionConflictOpen] = useState(false);
   useEffect(() => {
     void (async () => {
       try {
@@ -399,6 +441,33 @@ export default function TeacherMain() {
   useEffect(() => {
     if (inClass && sessionKlass && klass !== sessionKlass) setKlass(sessionKlass);
   }, [inClass, sessionKlass, klass]);
+
+  /* ★ 5.2.1 上课弹窗影响预览：班级 / 机号一改就重算一次（只读）。
+     180ms 防抖，避免老师连着打字时把本地内核刷爆；关掉弹窗立刻失效。 */
+  useEffect(() => {
+    if (!sessionOpen) return;
+    const k = normalizeClassText(sessionForm.klass);
+    if (!k || !/^[0-9]+$/.test(k) || k.length > CLASS_MAX) {
+      setSessionPreflight(null);
+      return;
+    }
+    let alive = true;
+    const t = window.setTimeout(() => {
+      void Promise.all([
+        teacherApi.sessionPreflight(k, sessionForm.seats).catch(() => null),
+        teacherApi.layout().catch(() => null),
+      ]).then(([p, l]) => {
+        if (!alive) return;
+        setSessionPreflight(p);
+        const size = Number(l?.layout?.groupSize || 0);
+        setSessionGroupSize(size >= 1 && size <= 50 ? size : 11);
+      });
+    }, 180);
+    return () => {
+      alive = false;
+      window.clearTimeout(t);
+    };
+  }, [sessionOpen, sessionForm.klass, sessionForm.seats]);
 
   /* 课堂主线当前步：未上课=1；已上课没下发=2；正在下发=3；本轮收尾=4 */
   const mainlineStep = !inClass ? 1 : !issued ? 2 : assign ? 3 : 4;
@@ -459,28 +528,22 @@ export default function TeacherMain() {
       inflight.current = true;
       if (!silent) setRefreshing(true);
       try {
-        const [ov, st, cs, nt, ban, as] = await Promise.all([
-          teacherApi.overview(filter),
-          teacherApi.students(filter),
-          teacherApi.calls(klass || undefined),
-          teacherApi.net(),
-          teacherApi.banHelp(),
-          /* ★ 下发状态跟着 5 秒轮询一起刷：老师在讲题窗口下发后回到主界面，
-             这里不用重新进页面就能看到「下发中」，也才有地方结束它。
-             读不到不影响主界面其余数据（.catch 就地兜底）。 */
-          teacherApi.assign().catch(() => ({ assign: null as TeacherAssign | null, server_now: 0 })),
-        ]);
-        setOverview(ov);
+        /* ★ 5.2.1 P0-4：原来这里 5 秒并发 6 个接口，60 人班每次都很贵。
+           内核新增 /dashboard 一次返回同形状数据；子接口失败就地降级，
+           不再让 assign 读不到把整屏拖住。 */
+        const dash = await teacherApi.dashboard(filter);
+        const st = dash.students;
+        setOverview(dash.overview);
         setStudents(st.items ?? []);
         setClassGoal(Number(st.goal || 0));
         setAutoGoal(st.autoGoal !== false);
         setUnsignedSeats(Array.isArray(st.unsignedSeats) ? st.unsignedSeats : []);
         setSeatMax(Number(st.seatMax || 0));
-        setCalls(cs.items ?? []);
-        setNet(nt);
-        setBanHelp(!!ban.on);
-        setAssign(as.assign && as.assign.ids.length ? as.assign : null);
-        setAssignNow(Number(as.server_now || 0));
+        setCalls(dash.calls.items ?? []);
+        setNet(dash.net);
+        setBanHelp(!!dash.banHelp.on);
+        setAssign(dash.assign && dash.assign.ids.length ? dash.assign : null);
+        setAssignNow(Number(dash.serverNow || 0));
         setError(null);
       } catch (e) {
         setError(e instanceof ApiError ? e.message : "读不到教师端内核");
@@ -498,9 +561,28 @@ export default function TeacherMain() {
   );
   loadRef.current = load;
 
+  /* ★ 只改了呼叫态的事件（老师点名被确认 / 学生求助）不必重算整屏统计，
+     单独拉 /calls 即可 —— 这是 P0-4 降低空闲请求数的第二处。 */
+  const loadCallsOnly = useCallback(async () => {
+    try {
+      const cs = await teacherApi.calls(klass || undefined);
+      setCalls(cs.items ?? []);
+    } catch {
+      /* 下一次整屏刷新会兜回来 */
+    }
+  }, [klass]);
+
   /* ★ WS 推送（E07）：学生成绩 / 求助一进来就刷新，不用等 5 秒自动刷新。
      轮询照旧留着 —— WS 断了靠它顶着，两端混跑也靠它。 */
   useLiveEvents((ev) => {
+    /* 5.2.1 P0-4：内核事件带 changed 域。只有呼叫变化时走轻量刷新。 */
+    const changed = Array.isArray(ev.changed)
+      ? (ev.changed as unknown[]).map(String)
+      : [];
+    if (changed.length === 1 && changed[0] === "calls") {
+      void loadCallsOnly();
+      return;
+    }
     if (ev.type === "teacher_changed") void load(true);
     /* 分组模式 / 竞赛 / 达标线的开关类事件：增量已带数据，这里只触发一次轻量刷新，
        保持多窗口（概览 / 分组页）状态一致；具体开关态由各页面自身 WS 订阅落本地。 */
@@ -584,16 +666,11 @@ export default function TeacherMain() {
     }
   };
 
-  /* 弹窗里的「开始上课」：带着班级提交，锁定筛选 */
-  const submitSessionStart = async () => {
-    const k = sessionForm.klass.trim();
-    const label = sessionForm.label.trim();
-    const seats = sessionForm.seats.trim();
-    setSessionTouched(true);
-    if (!k || !/^[0-9]+$/.test(k)) return;
+  /** 真正上课：冲突已确认（或本来就没有）才会走到这里。 */
+  const startSessionNow = async (k: string, label: string, seats: string, force = false) => {
     setSessionBusy(true);
     try {
-      const r = await teacherApi.session("start", { klass: k, label, seats });
+      const r = await teacherApi.session("start", { klass: k, label, seats, force });
       /* 4.3.2：这次用的班级 / 节次进本机名单，下一堂课一键就能选。
          内核的 session_start 也会把班级写进 flags 班级簿，双保险。
          4.3.3 机号范围同样记住（存内核 flags + 本机名单）。 */
@@ -605,6 +682,7 @@ export default function TeacherMain() {
       setIssued(false);
       if (k) setKlass(k);
       setSessionOpen(false);
+      setSessionConflictOpen(false);
       clearSessionDraft();     // 提交成功才清草稿；中途关掉下次接着填
       flash(r.message);
       void load();
@@ -614,6 +692,42 @@ export default function TeacherMain() {
       setSessionBusy(false);
     }
   };
+
+  /* 弹窗里的「开始上课」：先归一化 + 现查一次冲突，确认后才提交。 */
+  const submitSessionStart = async () => {
+    const k = normalizeClassText(sessionForm.klass);
+    const label = sessionForm.label.trim();
+    const seats = normalizeSeatText(sessionForm.seats).trim();
+    setSessionTouched(true);
+    if (k !== sessionForm.klass) setSessionForm((f) => ({ ...f, klass: k }));
+    if (classError(k)) return;
+
+    setSessionBusy(true);
+    let latest = sessionPreflight;
+    try {
+      latest = await teacherApi.sessionPreflight(k, seats);
+      setSessionPreflight(latest);
+    } catch {
+      /* 读不到检查接口不拦上课，只按已缓存的结果（可能为空）判断 */
+    } finally {
+      setSessionBusy(false);
+    }
+    const conflicts = sessionConflicts(latest, k, klass);
+    if (conflicts.length) {
+      setSessionConflictOpen(true);
+      return;
+    }
+    await startSessionNow(k, label, seats);
+  };
+
+  /* 弹窗里的实时影响预览：机号口径和后端 parse_seats 同源，不靠猜。 */
+  const seatPreview = useMemo(() => parseSeatText(sessionForm.seats), [sessionForm.seats]);
+  const previewClass = normalizeClassText(sessionForm.klass);
+  const previewClassError = sessionTouched ? classError(sessionForm.klass) : "";
+  const previewConflicts = useMemo(
+    () => sessionConflicts(sessionPreflight, previewClass, klass),
+    [sessionPreflight, previewClass, klass],
+  );
 
   /** 4.3.3 改本堂达标线；改完立刻静默刷新，学生卡角标跟着变。 */
   const changeGoal = useCallback(
@@ -1186,6 +1300,14 @@ export default function TeacherMain() {
               students={students}
               loading={loading}
               klass={sessionKlass || klass}
+              onOpenPetGrant={(names) => setPetGrantStudents(names)}
+            />
+          ) : null}
+          {page === "pets" ? (
+            <PetPage
+              klass={sessionKlass || klass}
+              students={(students || []).map((s) => s.student)}
+              onOpenGrant={(s) => setPetGrantStudents(s ? [s] : [])}
             />
           ) : null}
           {page === "group" ? (
@@ -1257,6 +1379,17 @@ export default function TeacherMain() {
         />
       ) : null}
 
+      {/* 5.3.2：宠物发奖励统一入口 */}
+      {petGrantStudents !== null ? (
+        <PetGrantDialog
+          klass={sessionKlass || klass}
+          students={(students || []).map((s) => s.student)}
+          initialStudents={petGrantStudents}
+          onClose={() => setPetGrantStudents(null)}
+          onDone={() => void load()}
+        />
+      ) : null}
+
       {/* ★ 4.2.3 上课弹窗：选班级（+可选节次）→ 开始这一堂课 */}
       {sessionOpen ? (
         <Modal
@@ -1274,14 +1407,15 @@ export default function TeacherMain() {
               <TextInput
                 id="session-klass"
                 value={sessionForm.klass}
-                onChange={(v) => setSessionForm((f) => ({ ...f, klass: v }))}
+                onChange={(v) => setSessionForm((f) => ({ ...f, klass: normalizeClassText(v) }))}
                 placeholder="例如：3"
                 autoFocus
                 required
                 inputMode="numeric"
-                ariaLabel="上课班级（必填，只能填数字）"
-                invalid={sessionTouched && (!sessionForm.klass.trim() || !/^[0-9]+$/.test(sessionForm.klass.trim()))}
-                ariaDescribedBy={sessionTouched && (!sessionForm.klass.trim() || !/^[0-9]+$/.test(sessionForm.klass.trim())) ? "session-klass-error" : "session-klass-hint"}
+                maxLength={CLASS_MAX}
+                ariaLabel="上课班级（必填，只能填数字，最多 6 位）"
+                invalid={!!previewClassError}
+                ariaDescribedBy={previewClassError ? "session-klass-error" : "session-klass-hint"}
                 onBlur={() => setSessionTouched(true)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !sessionBusy) void submitSessionStart();
@@ -1315,14 +1449,12 @@ export default function TeacherMain() {
                 </div>
               ) : null}
               <span id="session-klass-hint" className="text-[11px] leading-relaxed text-ink-faint">
-                用过的班级会自动记住，下次点一下即可。学生端只能敲数字，
-                所以这里也必须是数字 —— 否则学生登记时对不上，会被拒绝。
+                用过的班级会自动记住，下次点一下即可。学生端只能敲数字，最多 {CLASS_MAX} 位；
+                全角数字会自动转半角 —— 否则学生登记时对不上，会被拒绝。
               </span>
-              {sessionTouched && !sessionForm.klass.trim() ? (
-                <span id="session-klass-error" role="alert" className="text-[11px] text-danger">上课前必须填班级</span>
-              ) : sessionTouched && !/^[0-9]+$/.test(sessionForm.klass.trim()) ? (
+              {previewClassError ? (
                 <span id="session-klass-error" role="alert" className="text-[11px] text-danger">
-                  班级只能填数字，例如 3
+                  {previewClassError}
                 </span>
               ) : null}
             </div>
@@ -1363,7 +1495,7 @@ export default function TeacherMain() {
               <TextInput
                 id="session-seats"
                 value={sessionForm.seats}
-                onChange={(v) => setSessionForm((f) => ({ ...f, seats: v }))}
+                onChange={(v) => setSessionForm((f) => ({ ...f, seats: normalizeSeatText(v) }))}
                 placeholder="留空 = 不检查未签到；也支持 01,03,05-12"
                 ariaLabel="机号范围（可选）"
                 onKeyDown={(e) => {
@@ -1387,8 +1519,54 @@ export default function TeacherMain() {
               ) : null}
               <span className="text-[11px] leading-relaxed text-ink-faint">
                 填了以后，教师端能标出「学生端没开 / 没登记 / 断网」的机位（灰字「未签到」），
-                不计入未达标人数；达标线默认跟随本轮下发题数，上课后可在学生页手改。
+                不计入未达标人数；留空 = 不检查未签到，并清掉上一堂的机号范围。
               </span>
+              {seatPreview.invalid.length ? (
+                <span className="text-[11px] leading-relaxed text-danger">
+                  无法识别：{seatPreview.invalid.join("、")}（请用 1-56 / 01,03,05-12 这种写法）
+                </span>
+              ) : null}
+              {seatPreview.clamped.length ? (
+                <span className="text-[11px] leading-relaxed text-warn">
+                  {seatPreview.clamped.join("、")} 超出 1–99，已按 99 截断
+                </span>
+              ) : null}
+            </div>
+
+            {/* 5.2.1 影响预览：班级 / 节次 / 机号 / 名单 / 残留数据一次看清 */}
+            <div className="rounded-[8px] border border-line bg-bg px-3 py-2.5 text-[11.5px] leading-5 text-ink-sub">
+              <div className="mb-0.5 font-medium text-ink">本堂影响预览</div>
+              <div>
+                锁定：<b className="tnum">{previewClass || "—"}</b> 班 ·
+                节次：{sessionForm.label.trim() || "留空（只在归档文件名体现）"}
+              </div>
+              <div>
+                机位：{seatPreview.empty
+                  ? "未配置（网格仍按 54 个固定槽位）"
+                  : `${seatPreview.count} 个 / 最大 ${seatPreview.max} 号`}
+                {!seatPreview.empty && seatPreview.max > 0
+                  ? ` · 按每组 ${sessionGroupSize} 机位约 ${Math.ceil(seatPreview.max / sessionGroupSize)} 组 · 网格下限 54 槽`
+                  : ""}
+              </div>
+              {sessionPreflight ? (
+                <div>
+                  名单：{sessionPreflight.roster.count
+                    ? `${sessionPreflight.roster.count} 人（已排座 ${sessionPreflight.roster.withSeat} 人）`
+                    : "本班还没有名单"} · 严格校验{sessionPreflight.roster.strict ? "开" : "关"}
+                  {!sessionPreflight.roster.count
+                    ? "（无名单时学生登记自动放行，只记录班级）"
+                    : sessionPreflight.roster.withSeat < sessionPreflight.roster.count
+                      ? "（未排座的人在严格模式下坐错机器会被拦）"
+                      : ""}
+                </div>
+              ) : (
+                <div className="text-ink-faint">名单 / 残留数据检查中…</div>
+              )}
+              {previewConflicts.length ? (
+                <div className="mt-1 rounded-[6px] bg-warn-soft px-2 py-1 text-warn">
+                  开始前注意：{previewConflicts.join("；")}。
+                </div>
+              ) : null}
             </div>
 
             <p className="rounded-[8px] bg-bg px-3 py-2 text-[12px] leading-relaxed text-ink-faint">
@@ -1429,6 +1607,32 @@ export default function TeacherMain() {
           onOk={() => {
             setSessionEndOpen(false);
             void confirmSessionEnd();
+          }}
+        />
+      ) : null}
+
+      {/* 开课前冲突：开始上课会重置课堂态，先告诉老师具体会丢什么 */}
+      {sessionConflictOpen ? (
+        <ConfirmDialog
+          title="开始前确认：会重置这些课堂数据"
+          body={
+            "检测到上一堂的课堂数据还在：\n· "
+            + previewConflicts.join("\n· ")
+            + "\n\n继续会重置下发 / 竞赛 / 分组 / 积分，残留成绩不会被归档。"
+            + "如果只是换一堂课，建议先点「下课」归档。"
+          }
+          okText="仍要开始上课"
+          cancelText="返回检查"
+          danger
+          onCancel={() => setSessionConflictOpen(false)}
+          onOk={() => {
+            setSessionConflictOpen(false);
+            void startSessionNow(
+              normalizeClassText(sessionForm.klass),
+              sessionForm.label.trim(),
+              normalizeSeatText(sessionForm.seats).trim(),
+              true,
+            );
           }}
         />
       ) : null}

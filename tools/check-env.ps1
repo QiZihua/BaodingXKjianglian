@@ -36,12 +36,12 @@ $py = Get-FirstPath @($venvPy, $sysPy)
 if ($py) {
     $pv = (& $py --version 2>&1 | Select-Object -First 1)
     Add-Check "Python" $true "$pv  ($py)" ""
-    if ($py -eq $sysPy) { Add-Check "项目 .venv" $false "尚未创建" "python -m venv .venv，再 pip install -r requirements.txt -r core\requirements.txt" }
+    if ($py -eq $sysPy) { Add-Check "项目 .venv" $false "尚未创建" "python -m venv .venv，再 pip install -r requirements.txt" }
     else { Add-Check "项目 .venv" $true "已创建" "" }
     $probe = 'import fastapi,uvicorn,PyInstaller,docx,openpyxl,pptx,PIL,lxml,websockets,pyodbc'
     & $py -c $probe 2>&1 | Out-Null
     $depOk = ($LASTEXITCODE -eq 0)
-    Add-Check "内核依赖" $depOk $(if($depOk){"fastapi/uvicorn/PyInstaller/三科文档库齐全"}else{"import 失败，检查 pip 输出"}) "pip install -r requirements.txt -r core\requirements.txt"
+    Add-Check "内核依赖" $depOk $(if($depOk){"fastapi/uvicorn/PyInstaller/三科文档库齐全"}else{"import 失败，检查 pip 输出"}) "pip install -r requirements.txt"
 } else {
     Add-Check "Python" $false "未找到 3.14" "安装 Python 3.14 到 D:\dev\Python314"
 }

@@ -29,7 +29,7 @@ import type { TeacherCall, TeacherStudent } from "@/lib/apiTeacher";
 import { useLiveEvents } from "@/lib/live";
 import GridBoard from "./students/GridBoard";
 import GroupBoard, { buildGroups, syncGroupsWithSeats, type Group, type GroupAction } from "./students/GroupBoard";
-import { assignProgressOf, callStateOf, fmtDur, isHole, keyOf, seatOf, type AssignState } from "./students/StuCard";
+import { assignProgressOf, callStateOf, fmtDur, isHole, keyOf, seatInfoOf, type AssignState } from "./students/StuCard";
 import Empty from "@/components/ui/Empty";
 
 type View = "grid" | "table" | "group";
@@ -299,7 +299,7 @@ export default function StudentsPage({
     const ctx = {
       klass: deductTarget.s.klass,
       student: deductTarget.s.student,
-      seat: seatOf(deductTarget.s.ip).text,
+      seat: seatInfoOf(deductTarget.s).text,
       group: deductTarget.group,
     };
     try {
@@ -498,8 +498,8 @@ export default function StudentsPage({
           return (b.lastSeen || 0) - (a.lastSeen || 0);
         default: {
           /* 按机号（IP 后两位）升序：老师照着座位点名，顺序必须跟座位一致 */
-          const sa = seatOf(a.ip);
-          const sb = seatOf(b.ip);
+          const sa = seatInfoOf(a);
+          const sb = seatInfoOf(b);
           return sa.no - sb.no || keyOf(a).localeCompare(keyOf(b), "zh-Hans-CN");
         }
       }
@@ -540,7 +540,7 @@ export default function StudentsPage({
   const listSig = useMemo(() => list.map(keyOf).sort().join("|"), [list]);
   const gridSeats = useMemo(
     () => Math.max(54, seatMax || 0, ...students.map((s) => {
-      const no = seatOf(s.ip).no;
+      const no = seatInfoOf(s).no;
       return no >= 1 && no <= 99 ? no : 0;
     })),
     [students, seatMax],
@@ -756,7 +756,7 @@ export default function StudentsPage({
       {/* 课堂扣分面板：只扣分，一人扣分全组连坐 */}
       {deductTarget ? (
         <Modal
-          title={`${seatOf(deductTarget.s.ip).text || "—"} 号 ${deductTarget.s.student} · 课堂扣分`}
+          title={`${seatInfoOf(deductTarget.s).text || "—"} 号 ${deductTarget.s.student} · 课堂扣分`}
           subtitle="一人扣分，全组连坐：扣分计入本组课堂表现（每组 10 分底），并记入当堂扣分清单。"
           width={520}
           onClose={() => setDeductTarget(null)}

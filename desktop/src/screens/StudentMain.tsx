@@ -11,6 +11,8 @@ import Empty from "@/components/ui/Empty";
 import { Drawer, useToast } from "@/components/ui/feedback";
 import GroupRaceRail from "@/components/GroupRaceRail";
 import TeacherLinkDialog from "@/components/TeacherLinkDialog";
+import PetDialog from "@/components/PetDialog";
+import PetMini from "@/components/PetMini";
 import { CheckIcon, CrossIcon } from "@/components/icons";
 import { cn } from "@/lib/cn";
 import { klassLabel } from "@/lib/format";
@@ -228,6 +230,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
 
   /* ---------------- 关于（3.x 的「设置」改名而来）---------------- */
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [petOpen, setPetOpen] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [aboutInfo, setAboutInfo] = useState<AboutInfo | null>(null);
 
@@ -1172,6 +1175,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
             </>
           ) : null}
 
+          <PetMini enabled={!isTeach && !isOffline} onOpen={() => setPetOpen(true)} />
           <Button size="sm" variant="ghost" onClick={openAbout}>
             关于
           </Button>
@@ -1482,13 +1486,13 @@ export default function StudentMain({ mode = "student", offline = false, progres
                           {q.best != null && (
                             <span
                               className={cn(
-                                "tnum ml-auto shrink-0 text-[11px]",
-                                q.best >= 1 ? "text-ok" : "text-ink-faint",
+                                "tnum ml-auto shrink-0 text-[11px] font-medium",
+                                q.best >= 1 ? "text-ok" : "text-danger",
                               )}
                               title={
                                 q.best >= 1
-                                  ? "本题做过，得分率 " + Math.round(q.best * 100) + "%（满分）"
-                                  : "本题做过，最高得分率 " + Math.round(q.best * 100) + "%"
+                                  ? "本题做过，得分率 100%（满分）"
+                                  : "本题做过，最高得分率 " + Math.round(q.best * 100) + "%（未满分）"
                               }
                             >
                               {Math.round(q.best * 100)}%
@@ -2117,6 +2121,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
       )}
 
       {/* 关于（3.x 的「设置」）*/}
+      {petOpen && <PetDialog onClose={() => setPetOpen(false)} />}
       {aboutOpen && (
         <AboutDialog info={aboutInfo} onClose={() => setAboutOpen(false)} />
       )}

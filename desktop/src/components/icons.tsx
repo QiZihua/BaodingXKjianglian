@@ -103,7 +103,7 @@ export function CrossIcon({ className }: { className?: string }) {
 
 export type NavIconName =
   | "overview" | "students" | "roster" | "group" | "rank" | "wrong"
-  | "learn" | "progress" | "teach" | "reward" | "settings";
+  | "learn" | "progress" | "teach" | "reward" | "pets" | "settings";
 
 const NAV_PATHS: Record<NavIconName, ReactNode> = {
   overview: (
@@ -116,10 +116,10 @@ const NAV_PATHS: Record<NavIconName, ReactNode> = {
   ),
   students: (
     <>
-      <circle cx="5.6" cy="5.2" r="2.1" />
-      <circle cx="11.6" cy="5.6" r="1.7" />
-      <path d="M1.9 13c0-2.2 1.7-3.5 3.7-3.5S9.3 10.8 9.3 13" />
-      <path d="M9.6 13c0-1.7 1.2-2.8 2.6-2.8 1.3 0 2.3.8 2.5 2.1" />
+      <circle cx="6" cy="5.2" r="2.2" />
+      <path d="M2.2 13c0-2.2 1.6-3.5 3.8-3.5S9.8 10.8 9.8 13" />
+      <path d="M10.4 3.6c1.3 0 2.3.8 2.5 2" />
+      <path d="M10.2 9.8c1.8.1 3.3 1.2 3.6 3.2" />
     </>
   ),
   roster: (
@@ -137,15 +137,14 @@ const NAV_PATHS: Record<NavIconName, ReactNode> = {
   ),
   rank: (
     <>
-      <path d="M3.2 13V7.2" />
-      <path d="M8 13V3.6" />
-      <path d="M12.8 13V9.4" />
+      <path d="M3 13.2V7.6M8 13.2V3.6M13 13.2V9.4" />
+      <path d="M6 4.8h4l-2 2.2z" strokeLinejoin="round" />
     </>
   ),
   wrong: (
     <>
-      <rect x="3" y="2.2" width="10" height="11.6" rx="1.6" />
-      <path d="M6 6.2l4 4M10 6.2l-4 4" />
+      <path d="M4 2.4h6.2L12.8 5v8.6H4z" />
+      <path d="M6.2 7.6l3.6 3.6M9.8 7.6l-3.6 3.6" />
     </>
   ),
   learn: (
@@ -162,7 +161,8 @@ const NAV_PATHS: Record<NavIconName, ReactNode> = {
   ),
   teach: (
     <>
-      <path d="M6.2 4.2l6.2 3.8-6.2 3.8z" strokeLinejoin="round" />
+      <rect x="2.2" y="2.6" width="11.6" height="10.8" rx="1.8" />
+      <path d="M6.4 5.6l4.2 2.4-4.2 2.4z" strokeLinejoin="round" />
     </>
   ),
   reward: (
@@ -171,6 +171,15 @@ const NAV_PATHS: Record<NavIconName, ReactNode> = {
       <path d="M2.4 9h11.2M8 6.4v7.2" />
       <path d="M8 6.4C6.6 6.4 4.4 6 4.4 4.4a1.6 1.6 0 0 1 3.2 0c0 .9.4 2 .4 2Z" />
       <path d="M8 6.4c1.4 0 3.6-.4 3.6-2a1.6 1.6 0 0 0-3.2 0c0 .9-.4 2-.4 2Z" />
+    </>
+  ),
+  pets: (
+    <>
+      {/* 5.3.2：猫耳 + 圆脸 + 两个眼点，16px 下与奖励礼物盒不撞义 */}
+      <path d="M4.3 6.1 3.5 3.4 6.1 5a5.4 5.4 0 0 1 3.8 0l2.6-1.6-.8 2.7" />
+      <path d="M8 13.8c3.2 0 5.2-2 5.2-4.6C13.2 6.5 11 4.9 8 4.9S2.8 6.5 2.8 9.2c0 2.6 2 4.6 5.2 4.6Z" />
+      <circle cx="6.1" cy="9.2" r=".65" fill="currentColor" stroke="none" />
+      <circle cx="9.9" cy="9.2" r=".65" fill="currentColor" stroke="none" />
     </>
   ),
   settings: (

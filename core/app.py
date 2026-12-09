@@ -298,6 +298,7 @@ def create_app(token: str = "", dev: bool = False) -> FastAPI:
     from .routers import exam as exam_router
     from .routers import health as health_router
     from .routers import profile as profile_router
+    from .routers import pets as pets_router
     from .routers import remote as remote_router
     from .routers import teacher as teacher_router
 
@@ -308,6 +309,7 @@ def create_app(token: str = "", dev: bool = False) -> FastAPI:
     app.include_router(profile_router.router)
     app.include_router(call_router.router)
     app.include_router(teacher_router.router)
+    app.include_router(pets_router.router)
     app.include_router(content_admin_router.router)
     app.include_router(remote_router.router)
     return app

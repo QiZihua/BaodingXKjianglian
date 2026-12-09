@@ -1,9 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { isTauri, type EntryKind } from "@/lib/api";
-import StudentMain from "@/screens/StudentMain";
-import TeacherOverview from "@/screens/TeacherOverview";
-import TeacherStudents from "@/screens/TeacherStudents";
-import DesignSystem from "@/screens/DesignSystem";
+
+/* ★ 5.2.1 P1-2：画廊三页只在评审时打开，别把它们塞进主包。 */
+const StudentMain = lazy(() => import("@/screens/StudentMain"));
+const TeacherOverview = lazy(() => import("@/screens/TeacherOverview"));
+const TeacherStudents = lazy(() => import("@/screens/TeacherStudents"));
+const DesignSystem = lazy(() => import("@/screens/DesignSystem"));
 import FloatWindow from "@/components/FloatWindow";
 import CallWindow from "@/components/CallWindow";
 import BootIntro from "@/components/BootIntro";
@@ -119,7 +121,9 @@ function BoardFrame({ def }: { def: BoardDef }) {
             transformOrigin: "top left",
           }}
         >
-          {def.render()}
+          <Suspense fallback={<div className="p-6 text-[13px] text-ink-faint">加载设计稿…</div>}>
+            {def.render()}
+          </Suspense>
         </div>
       </div>
 
@@ -228,10 +232,12 @@ export default function App() {
   if (isTeachWindow() || params.get("teach") === "1") {
     return (
       <div className="h-screen w-screen overflow-hidden">
-        {/* ★ 2026-11-13：?teach=1 是浏览器调试钩子，以前没传 mode，
-            StudentMain 会按学生端跑（判分规则、请求源都不对），
-            与真实讲题窗口不一致。补上 mode="teach" 才能复现讲题形态。 */}
-        <StudentMain mode="teach" />
+        <Suspense fallback={null}>
+          {/* ★ 2026-11-13：?teach=1 是浏览器调试钩子，以前没传 mode，
+              StudentMain 会按学生端跑（判分规则、请求源都不对），
+              与真实讲题窗口不一致。补上 mode="teach" 才能复现讲题形态。 */}
+          <StudentMain mode="teach" />
+        </Suspense>
       </div>
     );
   }

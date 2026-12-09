@@ -24,6 +24,20 @@ export default defineConfig({
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
+  // ★ 5.2.1 P1-2：React 运行时单独成块，业务入口按 lazy 分片。
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("react-dom") || id.includes("/react/") || id.includes("scheduler")) {
+            return "react-vendor";
+          }
+          return "vendor";
+        },
+      },
+    },
+  },
   server: {
     host: "127.0.0.1",
     port: 5173,

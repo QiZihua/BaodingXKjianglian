@@ -1,0 +1,771 @@
+# -*- coding: utf-8 -*-
+"""宠物系统数据域（5.3.1）。
+
+硬原则：
+  · **星就是积分**，同一余额；每题全对由教师端判分后写入，服务端幂等。
+  · 抽取 / 培养 / 升级概率全在这里与教师端配置里，学生端只拿到结果。
+  · 所有变动写 pet_ledger，ref_id 唯一，重复请求不重复入账。
+"""
+import json
+import logging
+import random
+import re
+import sqlite3
+import time
+import uuid
+
+from src.pet_catalog import BY_RARITY, name_of, rarity_of
+
+log = logging.getLogger("xk.pet")
+
+__all__ = (
+    "pet_wallet", "pet_owned", "pet_ledger", "pet_config",
+    "pet_set_config", "pet_award_points", "pet_draw", "pet_open_egg",
+    "pet_train", "pet_upgrade", "pet_equip", "pet_exchange", "pet_inherit",
+    "pet_grant", "pet_access_state", "pet_overview", "pet_recent_celebrations",
+)
+
+DEFAULTS = {
+    "points_per_question": 1,
+    "box_cost_stars": 10,
+    "box_egg_rate": 0.30,
+    "box_shard_min": 1,
+    "box_shard_max": 5,
+    "box_shard_cost": 68,
+    "pity_draws": 10,
+    "rarity_rates": {"normal": 0.70, "rare": 0.25, "shine": 0.05},
+    "duplicate_shards": {"normal": 8, "rare": 16, "shine": 32},
+    "train_cost_specific": 5,
+    "train_cost_random": 1,
+    "train_random_rate": 0.20,
+    "upgrade_cost_sure": 10,
+    "upgrade_cost_chance": 5,
+    "upgrade_chance_rate": 0.30,
+    "attr_base": 1,
+    "attr_cap_step": 5,
+    "level_max": 20,
+    "celebrate_seconds": 10,
+    # 5.3.3 操作权限：总开关 > 时段 > 单项操作
+    "access_enabled": True,
+    "access_mode": "always",
+    "access_windows": [],
+    "access_ops": {
+        "draw": True, "hatch": True, "train": True,
+        "evolve": True, "inherit": True, "equip": True,
+    },
+    "access_updated_at": 0,
+}
+
+
+def _cfg(_db, key):
+    try:
+        row = _db.q.execute(
+            "SELECT value FROM pet_config WHERE key=?", (key,)).fetchone()
+        if row and row[0]:
+            raw = json.loads(row[0])
+            if isinstance(raw, dict) and isinstance(DEFAULTS.get(key), dict):
+                merged = dict(DEFAULTS[key])
+                merged.update(raw)
+                return merged
+            return raw
+    except Exception:
+        pass
+    return DEFAULTS.get(key)
+
+
+def pet_config(_db) -> dict:
+    """返回全部配置（缺省值补齐），供教师端配置页与前端展示。"""
+    out = {}
+    for key, default in DEFAULTS.items():
+        out[key] = _cfg(_db, key)
+        if isinstance(default, dict):
+            m = dict(default)
+            if isinstance(out[key], dict):
+                m.update(out[key])
+            out[key] = m
+    return out
+
+
+def pet_access_state(_db, now=None) -> dict:
+    """5.3.3：按当前时间派生宠物操作权限。
+
+    总开关 > 时段 > 单项操作。学生端 poll 只拿派生结果，不自行判定服务端权限。
+    """
+    cfg = pet_config(_db)
+    now = int(now or time.time())
+    tm = time.localtime(now)
+    now_min = tm.tm_hour * 60 + tm.tm_min
+    ops = dict(DEFAULTS["access_ops"])
+    if isinstance(cfg.get("access_ops"), dict):
+        ops.update(cfg["access_ops"])
+    mode = str(cfg.get("access_mode") or "always")
+    windows = cfg.get("access_windows") or []
+    if not isinstance(windows, list):
+        windows = []
+    enabled = bool(cfg.get("access_enabled", True))
+
+    def minute_of(text):
+        try:
+            h, m = str(text).split(":")
+            return int(h) * 60 + int(m)
+        except Exception:
+            return -1
+
+    valid = []
+    for item in windows:
+        if not isinstance(item, dict):
+            continue
+        s, e = minute_of(item.get("start")), minute_of(item.get("end"))
+        if s >= 0 and e > s:
+            valid.append((s, e, item))
+
+    locked, reason = False, ""
+    next_at, next_text = 0, ""
+    if not enabled or mode == "manual":
+        locked, reason = True, "老师已暂停宠物操作"
+    elif mode == "windows":
+        active = next((w for w in valid if w[0] <= now_min < w[1]), None)
+        if not active:
+            locked, reason = True, "当前不在开放时段"
+            if valid:
+                upcoming = next((w for w in sorted(valid) if w[0] > now_min), sorted(valid)[0])
+                midnight = time.mktime((tm.tm_year, tm.tm_mon, tm.tm_mday, 0, 0, 0, 0, 0, -1))
+                next_at = int(midnight + upcoming[0] * 60)
+                if next_at <= now:
+                    next_at += 86400
+                nxt = time.localtime(next_at)
+                next_text = "%02d:%02d–%02d:%02d" % (
+                    upcoming[0] // 60, upcoming[0] % 60,
+                    upcoming[1] // 60, upcoming[1] % 60)
+                reason = "当前不在开放时段 · 下次开放 " + next_text
+
+    return {
+        "enabled": enabled, "mode": mode, "locked": locked,
+        "reason": reason, "ops": ops, "windows": windows,
+        "nextOpenAt": next_at, "nextOpenText": next_text,
+        "updatedAt": int(cfg.get("access_updated_at") or 0),
+    }
+
+
+_NUM_RANGES = {
+    "points_per_question": (0, 100), "box_cost_stars": (1, 10000),
+    "box_egg_rate": (0, 1), "box_shard_min": (0, 10000),
+    "box_shard_max": (0, 10000), "box_shard_cost": (1, 100000),
+    "pity_draws": (1, 1000), "train_cost_specific": (0, 10000),
+    "train_cost_random": (0, 10000), "train_random_rate": (0, 1),
+    "upgrade_cost_sure": (0, 10000), "upgrade_cost_chance": (0, 10000),
+    "upgrade_chance_rate": (0, 1), "attr_base": (1, 100),
+    "attr_cap_step": (1, 1000), "level_max": (1, 100),
+    "celebrate_seconds": (1, 600),
+}
+
+
+def _valid_pet_config(values: dict):
+    """返回 (清洗后的值, 错误字段)。宁可拒绝，也不让负成本刷星。"""
+    clean = {}
+    for key, val in values.items():
+        if key not in DEFAULTS:
+            continue
+        if key in _NUM_RANGES:
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                return None, key
+            lo, hi = _NUM_RANGES[key]
+            if not (lo <= val <= hi):
+                return None, key
+            clean[key] = int(val) if isinstance(DEFAULTS[key], int) else float(val)
+        elif key == "rarity_rates":
+            if not isinstance(val, dict):
+                return None, key
+            got = {}
+            for k in ("normal", "rare", "shine"):
+                v = val.get(k, DEFAULTS[key][k])
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or not (0 <= v <= 1):
+                    return None, key
+                got[k] = float(v)
+            if sum(got.values()) > 1.0001:
+                return None, key
+            clean[key] = got
+        elif key == "duplicate_shards":
+            if not isinstance(val, dict):
+                return None, key
+            got = {}
+            for k in ("normal", "rare", "shine"):
+                v = val.get(k, DEFAULTS[key][k])
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or not (0 <= v <= 10000):
+                    return None, key
+                got[k] = int(v)
+            clean[key] = got
+        elif key == "access_enabled":
+            if not isinstance(val, bool):
+                return None, key
+            clean[key] = val
+        elif key == "access_mode":
+            if str(val) not in ("always", "windows", "manual"):
+                return None, key
+            clean[key] = str(val)
+        elif key == "access_ops":
+            if not isinstance(val, dict) or any(k not in DEFAULTS["access_ops"] or not isinstance(v, bool)
+                                                for k, v in val.items()):
+                return None, key
+            clean[key] = dict(val)
+        elif key == "access_windows":
+            if not isinstance(val, list):
+                return None, key
+            for w in val:
+                if not isinstance(w, dict) or not re.fullmatch(r"\d{1,2}:\d{2}", str(w.get("start") or "")) \
+                        or not re.fullmatch(r"\d{1,2}:\d{2}", str(w.get("end") or "")):
+                    return None, key
+            clean[key] = val
+        elif key == "access_updated_at":
+            clean[key] = int(val or 0)
+    if "box_shard_min" in clean and "box_shard_max" in clean \
+            and clean["box_shard_min"] > clean["box_shard_max"]:
+        return None, "box_shard_max"
+    return clean, ""
+
+
+def pet_set_config(_db, values: dict, operator="teacher") -> dict:
+    """教师端改配置；只接受已知键与合法范围，值落 JSON。"""
+    if not isinstance(values, dict):
+        return {"ok": False, "error": "BAD_CONFIG", "field": ""}
+    clean, bad = _valid_pet_config(values)
+    if bad:
+        return {"ok": False, "error": "BAD_CONFIG", "field": bad}
+    now = int(time.time())
+    if any(str(k).startswith("access_") and k != "access_updated_at" for k in clean):
+        clean.setdefault("access_updated_at", now)
+    with _db._lock:
+        for key, val in clean.items():
+            _db.con.execute(
+                "INSERT INTO pet_config(key,value,updated_at,operator) VALUES(?,?,?,?)"
+                " ON CONFLICT(key) DO UPDATE SET value=excluded.value,"
+                " updated_at=excluded.updated_at, operator=excluded.operator",
+                (key, json.dumps(val, ensure_ascii=False), now, operator))
+        _db.con.commit()
+    return {"ok": True, "data": pet_config(_db)}
+
+
+def _ensure_wallet(_db, klass, student):
+    _db.con.execute(
+        "INSERT OR IGNORE INTO pet_wallet(klass,student,points,shards,eggs,"
+        "draw_count,pity_count,equipped_pet_id,updated_at) VALUES(?,?,0,0,0,0,0,'',?)",
+        (klass or "", student or "", int(time.time())))
+
+
+def pet_wallet(_db, klass, student) -> dict:
+    """单个学生的钱包；不存在时返回零值，不写库。"""
+    student = str(student or "").strip()
+    if not student:
+        return _zero_wallet()
+    row = _db.q.execute(
+        "SELECT points,shards,eggs,draw_count,pity_count,equipped_pet_id,updated_at"
+        " FROM pet_wallet WHERE klass=? AND student=?", (klass or "", student)).fetchone()
+    if not row:
+        return _zero_wallet()
+    return {
+        "points": int(row[0] or 0), "shards": int(row[1] or 0),
+        "eggs": int(row[2] or 0), "drawCount": int(row[3] or 0),
+        "pityCount": int(row[4] or 0), "equippedPetId": row[5] or "",
+        "updatedAt": int(row[6] or 0),
+    }
+
+
+def _zero_wallet() -> dict:
+    return {"points": 0, "shards": 0, "eggs": 0, "drawCount": 0,
+            "pityCount": 0, "equippedPetId": "", "updatedAt": 0}
+
+
+def pet_owned(_db, klass, student) -> list:
+    rows = _db.q.execute(
+        "SELECT pet_id,level,attr_int,attr_sta,attr_agi,source,obtained_at"
+        " FROM pet_owned WHERE klass=? AND student=? ORDER BY obtained_at DESC",
+        (klass or "", student or "")).fetchall()
+    cap_step = int(_cfg(_db, "attr_cap_step") or 5)
+    out = []
+    for r in rows:
+        lv = int(r[1] or 1)
+        cap = 10 + (lv - 1) * cap_step
+        out.append({
+            "petId": r[0], "name": name_of(r[0]), "rarity": rarity_of(r[0]),
+            "level": lv, "attrInt": int(r[2] or 1), "attrSta": int(r[3] or 1),
+            "attrAgi": int(r[4] or 1), "attrCap": cap,
+            "source": r[5] or "", "obtainedAt": int(r[6] or 0),
+        })
+    return out
+
+
+def pet_ledger(_db, klass=None, student=None, limit=100) -> list:
+    w, args = [], []
+    if klass:
+        w.append("klass=?"); args.append(klass)
+    if student:
+        w.append("student=?"); args.append(student)
+    where = (" WHERE " + " AND ".join(w)) if w else ""
+    args.append(max(1, min(500, int(limit or 100))))
+    rows = _db.q.execute(
+        "SELECT id,klass,student,kind,delta_points,delta_shards,delta_eggs,"
+        "ref_id,detail,operator,created_at FROM pet_ledger%s"
+        " ORDER BY id DESC LIMIT ?" % where, args).fetchall()
+    return [{
+        "id": r[0], "klass": r[1], "student": r[2], "kind": r[3],
+        "points": r[4], "shards": r[5], "eggs": r[6], "refId": r[7],
+        "detail": r[8] or "", "operator": r[9], "ts": int(r[10] or 0),
+    } for r in rows]
+
+
+def _ledger(_db, klass, student, kind, dpts=0, dshards=0, deggs=0,
+            ref_id=None, detail=None, operator="system"):
+    _db.con.execute(
+        "INSERT INTO pet_ledger(klass,student,kind,delta_points,delta_shards,"
+        "delta_eggs,ref_id,detail,operator,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        (klass or "", student or "", kind, dpts, dshards, deggs, ref_id,
+         json.dumps(detail or {}, ensure_ascii=False), operator, int(time.time())))
+
+
+def pet_award_points(_db, klass, student, amount, ref_id, detail=None) -> int:
+    """每题全对 +1 星/积分；ref_id 唯一保证补发不重复给。返回实际入账数。"""
+    student = str(student or "").strip()
+    amount = int(amount or 0)
+    ref_id = str(ref_id or "").strip()
+    if not student or amount <= 0 or not ref_id:
+        return 0
+    with _db._lock:
+        _ensure_wallet(_db, klass, student)
+        try:
+            _ledger(_db, klass, student, "points_in", dpts=amount,
+                    ref_id=("points:" + ref_id), detail=detail)
+        except sqlite3.IntegrityError:
+            return 0
+        _db.con.execute(
+            "UPDATE pet_wallet SET points=points+?,updated_at=? WHERE klass=? AND student=?",
+            (amount, int(time.time()), klass or "", student))
+        _db.con.commit()
+    return amount
+
+
+def _roll_rarity(rates: dict) -> str:
+    r = random.random()
+    acc = 0.0
+    for key in ("shine", "rare", "normal"):
+        acc += float(rates.get(key, 0) or 0)
+        if r < acc:
+            return key
+    return "normal"
+
+
+def _celebrate(_db, klass, student, pet_id, event, text, seat_no=0):
+    now = int(time.time())
+    cur = _db.con.execute(
+        "INSERT INTO pet_celebrate(klass,student,seat_no,pet_id,pet_name,rarity,"
+        "event,text,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+        (klass or "", student or "", int(seat_no or 0), pet_id, name_of(pet_id),
+         rarity_of(pet_id), event, text, now))
+    return {"id": cur.lastrowid, "klass": klass or "", "student": student,
+            "seatNo": int(seat_no or 0), "petId": pet_id,
+            "petName": name_of(pet_id), "rarity": rarity_of(pet_id),
+            "event": event, "text": text, "createdAt": now,
+            "duration": int(_cfg(_db, "celebrate_seconds") or 10)}
+
+
+def pet_draw(_db, klass, student, pay="stars") -> dict:
+    """盲盒抽奖：10 星或 68 碎片；10 抽保底必蛋。"""
+    student = str(student or "").strip()
+    if not student:
+        return {"ok": False, "error": "EMPTY"}
+    cfg = pet_config(_db)
+    cost = int(cfg["box_cost_stars"]) if pay == "stars" else int(cfg["box_shard_cost"])
+    field = "points" if pay == "stars" else "shards"
+    ref = "draw:%s:%s" % (uuid.uuid4().hex, student)
+    with _db._lock:
+        _ensure_wallet(_db, klass, student)
+        row = _db.con.execute(
+            "SELECT points,shards,eggs,draw_count,pity_count FROM pet_wallet"
+            " WHERE klass=? AND student=?", (klass or "", student)).fetchone()
+        if not row or int(row[0] if field == "points" else row[1]) < cost:
+            return {"ok": False, "error": "NOT_ENOUGH", "need": cost}
+        pity = int(row[4] or 0) + 1
+        limit = int(cfg["pity_draws"] or 10)
+        forced = pity >= limit
+        egg = forced or random.random() < float(cfg["box_egg_rate"])
+        shards = 0
+        if egg:
+            pity = 0
+        else:
+            lo = max(0, int(cfg["box_shard_min"]))
+            hi = max(lo, int(cfg["box_shard_max"]))
+            shards = random.randint(lo, hi)
+        _ledger(_db, klass, student, "draw",
+                dpts=(-cost if field == "points" else 0),
+                dshards=(shards - cost if field == "shards" else shards),
+                deggs=(1 if egg else 0), ref_id=ref,
+                detail={"pay": pay, "egg": egg, "forced": forced, "shards": shards})
+        # 碎片奖励必须回写钱包：星支付时加 shards，碎片支付时扣成本后再回奖。
+        if field == "points":
+            _db.con.execute(
+                "UPDATE pet_wallet SET points=points-?,shards=shards+?,"
+                "eggs=eggs+?,draw_count=draw_count+1,pity_count=?,updated_at=?"
+                " WHERE klass=? AND student=?",
+                (cost, shards, 1 if egg else 0, pity,
+                 int(time.time()), klass or "", student))
+        else:
+            _db.con.execute(
+                "UPDATE pet_wallet SET shards=shards-?+?,eggs=eggs+?,"
+                "draw_count=draw_count+1,pity_count=?,updated_at=?"
+                " WHERE klass=? AND student=?",
+                (cost, shards, 1 if egg else 0, pity,
+                 int(time.time()), klass or "", student))
+        _db.con.commit()
+    return {"ok": True, "egg": egg, "forced": forced, "shards": shards,
+            "pityCount": pity, "wallet": pet_wallet(_db, klass, student)}
+
+
+def pet_open_egg(_db, klass, student, seat_no=0) -> dict:
+    """开蛋：必出宠物；稀有度 roll 后档内均匀。重复转碎片。"""
+    student = str(student or "").strip()
+    if not student:
+        return {"ok": False, "error": "EMPTY"}
+    ref = "egg:%s" % uuid.uuid4().hex
+    cfg = pet_config(_db)
+    with _db._lock:
+        _ensure_wallet(_db, klass, student)
+        row = _db.con.execute(
+            "SELECT eggs FROM pet_wallet WHERE klass=? AND student=?",
+            (klass or "", student)).fetchone()
+        if not row or int(row[0] or 0) < 1:
+            return {"ok": False, "error": "NO_EGG"}
+        rarity = _roll_rarity(cfg["rarity_rates"])
+        pool = BY_RARITY.get(rarity) or BY_RARITY["normal"]
+        pet_id = random.choice(pool)
+        dup = _db.con.execute(
+            "SELECT 1 FROM pet_owned WHERE klass=? AND student=? AND pet_id=?",
+            (klass or "", student, pet_id)).fetchone()
+        dup_shards = 0
+        if dup:
+            dup_shards = int(cfg["duplicate_shards"].get(rarity, 8))
+            _db.con.execute(
+                "UPDATE pet_wallet SET eggs=eggs-1,shards=shards+?,updated_at=?"
+                " WHERE klass=? AND student=?",
+                (dup_shards, int(time.time()), klass or "", student))
+        else:
+            _db.con.execute(
+                "INSERT INTO pet_owned(klass,student,pet_id,level,attr_int,attr_sta,"
+                "attr_agi,source,obtained_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                (klass or "", student, pet_id, 1, 1, 1, 1, "draw", int(time.time())))
+            _db.con.execute(
+                "UPDATE pet_wallet SET eggs=eggs-1,updated_at=? WHERE klass=? AND student=?",
+                (int(time.time()), klass or "", student))
+        _ledger(_db, klass, student, "open_egg", dshards=dup_shards, deggs=-1,
+                ref_id=ref, detail={"petId": pet_id, "rarity": rarity,
+                                    "duplicate": bool(dup)})
+        celeb = None
+        if not dup:
+            celeb = _celebrate(_db, klass, student, pet_id, "draw",
+                               "抽到了%s%s！" % (rarity_text(rarity), name_of(pet_id)),
+                               seat_no)
+        _db.con.commit()
+    return {"ok": True, "petId": pet_id, "name": name_of(pet_id),
+            "rarity": rarity, "duplicate": bool(dup), "shards": dup_shards,
+            "celebrate": celeb, "wallet": pet_wallet(_db, klass, student)}
+
+
+def rarity_text(r: str) -> str:
+    return {"normal": "普通", "rare": "稀有", "shine": "闪光"}.get(r, r or "")
+
+
+def _pet_row(_db, klass, student, pet_id):
+    return _db.con.execute(
+        "SELECT level,attr_int,attr_sta,attr_agi FROM pet_owned"
+        " WHERE klass=? AND student=? AND pet_id=?",
+        (klass or "", student, pet_id)).fetchone()
+
+
+def pet_train(_db, klass, student, pet_id, mode="specific", attr="attr_int") -> dict:
+    """培养：5 积分指定必成 / 1 积分随机 20%。"""
+    student = str(student or "").strip()
+    pet_id = str(pet_id or "").strip()
+    cfg = pet_config(_db)
+    cost = int(cfg["train_cost_specific"] if mode == "specific" else cfg["train_cost_random"])
+    ref = "train:%s" % uuid.uuid4().hex
+    with _db._lock:
+        row = _pet_row(_db, klass, student, pet_id)
+        if not row:
+            return {"ok": False, "error": "NO_PET"}
+        lv, aint, asta, agi = [int(x or 1) for x in row]
+        cap = 10 + (lv - 1) * int(cfg["attr_cap_step"])
+        vals = {"attr_int": aint, "attr_sta": asta, "attr_agi": agi}
+        if mode == "specific":
+            if attr not in vals:
+                return {"ok": False, "error": "BAD_ATTR"}
+            if vals[attr] >= cap:
+                return {"ok": False, "error": "ATTR_FULL"}
+            success, target = True, attr
+        else:
+            free = [k for k, v in vals.items() if v < cap]
+            if not free:
+                return {"ok": False, "error": "ATTR_FULL"}
+            success = random.random() < float(cfg["train_random_rate"])
+            target = random.choice(free) if success else ""
+        w = _db.con.execute(
+            "SELECT points FROM pet_wallet WHERE klass=? AND student=?",
+            (klass or "", student)).fetchone()
+        if not w or int(w[0] or 0) < cost:
+            return {"ok": False, "error": "NOT_ENOUGH", "need": cost}
+        _db.con.execute(
+            "UPDATE pet_wallet SET points=points-?,updated_at=? WHERE klass=? AND student=?",
+            (cost, int(time.time()), klass or "", student))
+        if success:
+            _db.con.execute(
+                "UPDATE pet_owned SET %s=%s+1 WHERE klass=? AND student=? AND pet_id=?"
+                % (target, target), (klass or "", student, pet_id))
+        else:
+            target = ""
+        _ledger(_db, klass, student, "train", dpts=-cost, ref_id=ref,
+                detail={"petId": pet_id, "mode": mode, "success": success,
+                        "attr": target, "rate": cfg["train_random_rate"]})
+        _db.con.commit()
+    return {"ok": True, "success": success, "attr": target,
+            "pet": _pet_info(_db, klass, student, pet_id),
+            "wallet": pet_wallet(_db, klass, student)}
+
+
+def _pet_info(_db, klass, student, pet_id):
+    row = _pet_row(_db, klass, student, pet_id)
+    if not row:
+        return {}
+    cap_step = int(_cfg(_db, "attr_cap_step") or 5)
+    lv = int(row[0] or 1)
+    return {"petId": pet_id, "name": name_of(pet_id), "rarity": rarity_of(pet_id),
+            "level": lv, "attrInt": int(row[1] or 1), "attrSta": int(row[2] or 1),
+            "attrAgi": int(row[3] or 1), "attrCap": 10 + (lv - 1) * cap_step}
+
+
+def pet_upgrade(_db, klass, student, pet_id, mode="sure", seat_no=0) -> dict:
+    """升级：三属性满值开放；10 必成 / 5 概率 30%。"""
+    student = str(student or "").strip()
+    pet_id = str(pet_id or "").strip()
+    cfg = pet_config(_db)
+    cost = int(cfg["upgrade_cost_sure"] if mode == "sure" else cfg["upgrade_cost_chance"])
+    ref = "upgrade:%s" % uuid.uuid4().hex
+    with _db._lock:
+        row = _pet_row(_db, klass, student, pet_id)
+        if not row:
+            return {"ok": False, "error": "NO_PET"}
+        lv, aint, asta, agi = [int(x or 1) for x in row]
+        cap = 10 + (lv - 1) * int(cfg["attr_cap_step"])
+        if min(aint, asta, agi) < cap:
+            return {"ok": False, "error": "NOT_FULL"}
+        if lv >= int(cfg["level_max"]):
+            return {"ok": False, "error": "MAX_LEVEL"}
+        success = True if mode == "sure" else random.random() < float(cfg["upgrade_chance_rate"])
+        w = _db.con.execute(
+            "SELECT points FROM pet_wallet WHERE klass=? AND student=?",
+            (klass or "", student)).fetchone()
+        if not w or int(w[0] or 0) < cost:
+            return {"ok": False, "error": "NOT_ENOUGH", "need": cost}
+        _db.con.execute(
+            "UPDATE pet_wallet SET points=points-?,updated_at=? WHERE klass=? AND student=?",
+            (cost, int(time.time()), klass or "", student))
+        if success:
+            _db.con.execute(
+                "UPDATE pet_owned SET level=level+1 WHERE klass=? AND student=? AND pet_id=?",
+                (klass or "", student, pet_id))
+        _ledger(_db, klass, student, "upgrade", dpts=-cost, ref_id=ref,
+                detail={"petId": pet_id, "mode": mode, "success": success,
+                        "rate": cfg["upgrade_chance_rate"]})
+        celeb = None
+        if success:
+            celeb = _celebrate(_db, klass, student, pet_id, "upgrade",
+                               "%s升到 Lv.%d！" % (name_of(pet_id), lv + 1), seat_no)
+        _db.con.commit()
+    return {"ok": True, "success": success, "celebrate": celeb,
+            "pet": _pet_info(_db, klass, student, pet_id),
+            "wallet": pet_wallet(_db, klass, student)}
+
+
+def pet_equip(_db, klass, student, pet_id) -> dict:
+    student = str(student or "").strip()
+    pet_id = str(pet_id or "").strip()
+    with _db._lock:
+        _ensure_wallet(_db, klass, student)
+        if pet_id and not _pet_row(_db, klass, student, pet_id):
+            return {"ok": False, "error": "NO_PET"}
+        _db.con.execute(
+            "UPDATE pet_wallet SET equipped_pet_id=?,updated_at=? WHERE klass=? AND student=?",
+            (pet_id, int(time.time()), klass or "", student))
+        _db.con.commit()
+    return {"ok": True, "wallet": pet_wallet(_db, klass, student)}
+
+
+def pet_exchange(_db, klass, student, target) -> dict:
+    """碎片兑换：box=68 碎片换一次盲盒；petId=指定宠物。"""
+    student = str(student or "").strip()
+    target = str(target or "").strip()
+    cfg = pet_config(_db)
+    if target == "box":
+        return pet_draw(_db, klass, student, pay="shards")
+    if not target or target not in BY_RARITY.get("normal", []) + \
+            BY_RARITY.get("rare", []) + BY_RARITY.get("shine", []):
+        return {"ok": False, "error": "BAD_TARGET"}
+    price = int(cfg["duplicate_shards"].get(rarity_of(target), 8))
+    ref = "exchange:%s" % uuid.uuid4().hex
+    with _db._lock:
+        _ensure_wallet(_db, klass, student)
+        w = _db.con.execute(
+            "SELECT shards FROM pet_wallet WHERE klass=? AND student=?",
+            (klass or "", student)).fetchone()
+        if not w or int(w[0] or 0) < price:
+            return {"ok": False, "error": "NOT_ENOUGH", "need": price}
+        if _pet_row(_db, klass, student, target):
+            return {"ok": False, "error": "ALREADY"}
+        _db.con.execute(
+            "UPDATE pet_wallet SET shards=shards-?,updated_at=? WHERE klass=? AND student=?",
+            (price, int(time.time()), klass or "", student))
+        _db.con.execute(
+            "INSERT INTO pet_owned(klass,student,pet_id,level,attr_int,attr_sta,attr_agi,"
+            "source,obtained_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (klass or "", student, target, 1, 1, 1, 1, "exchange", int(time.time())))
+        _ledger(_db, klass, student, "exchange", dshards=-price, ref_id=ref,
+                detail={"petId": target})
+        _db.con.commit()
+    return {"ok": True, "pet": _pet_info(_db, klass, student, target),
+            "wallet": pet_wallet(_db, klass, student)}
+
+
+# ---------------------------------------------------------------------------
+# 培养继承（5.3.2）
+#
+# 学生可能先培养 A，后来抽到更喜欢的 B。继承把 A 的三属性按 80% 搬到 B，
+# 避免已投入的培养白费；源 A 属性回退 1/1/1、等级保留，防一份投入养两只。
+# 不扣星、不触发全班祝贺，只写 pet_ledger(kind="inherit") 留痕。
+# ---------------------------------------------------------------------------
+def pet_inherit(_db, klass, student, from_pet_id, to_pet_id) -> dict:
+    student = str(student or "").strip()
+    src = str(from_pet_id or "").strip()
+    dst = str(to_pet_id or "").strip()
+    if not src or not dst:
+        return {"ok": False, "error": "EMPTY"}
+    if src == dst:
+        return {"ok": False, "error": "SAME_PET"}
+    cfg = pet_config(_db)
+    step = int(cfg["attr_cap_step"])
+    ref = "inherit:%s" % uuid.uuid4().hex
+    with _db._lock:
+        a = _pet_row(_db, klass, student, src)
+        b = _pet_row(_db, klass, student, dst)
+        if not a or not b:
+            return {"ok": False, "error": "NO_PET"}
+        lv_a, sa_int, sa_sta, sa_agi = [int(x or 1) for x in a]
+        lv_b, sb_int, sb_sta, sb_agi = [int(x or 1) for x in b]
+        src_attrs = {"attr_int": sa_int, "attr_sta": sa_sta, "attr_agi": sa_agi}
+        dst_attrs = {"attr_int": sb_int, "attr_sta": sb_sta, "attr_agi": sb_agi}
+        if all(v <= 1 for v in src_attrs.values()):
+            return {"ok": False, "error": "NO_PROGRESS"}
+        cap_b = 10 + (lv_b - 1) * step
+        inherited = {k: max(1, int(v * 0.8)) for k, v in src_attrs.items()}
+        final = {k: min(cap_b, max(dst_attrs[k], inherited[k]))
+                 for k in ("attr_int", "attr_sta", "attr_agi")}
+        _db.con.execute(
+            "UPDATE pet_owned SET attr_int=1,attr_sta=1,attr_agi=1"
+            " WHERE klass=? AND student=? AND pet_id=?",
+            (klass or "", student, src))
+        _db.con.execute(
+            "UPDATE pet_owned SET attr_int=?,attr_sta=?,attr_agi=?"
+            " WHERE klass=? AND student=? AND pet_id=?",
+            (final["attr_int"], final["attr_sta"], final["attr_agi"],
+             klass or "", student, dst))
+        _ledger(
+            _db, klass, student, "inherit", ref_id=ref,
+            detail={"from": src, "to": dst, "rate": 0.8,
+                    "fromAttrs": src_attrs, "inherited": inherited,
+                    "toAttrs": final, "fromLevel": lv_a, "toLevel": lv_b},
+            operator="student")
+        _db.con.commit()
+    return {"ok": True, "from": src, "to": dst, "rate": 0.8,
+            "fromAttrs": {k: 1 for k in src_attrs},
+            "inherited": inherited, "toAttrs": final,
+            "pet": _pet_info(_db, klass, student, dst),
+            "wallet": pet_wallet(_db, klass, student)}
+
+
+def pet_grant(_db, klass, student, kind, amount=0, pet_id="", operator="teacher",
+              reason="") -> dict:
+    """教师补偿：积分 / 碎片 / 蛋 / 指定宠物。"""
+    student = str(student or "").strip()
+    if not student:
+        return {"ok": False, "error": "EMPTY"}
+    kind = str(kind or "")
+    try:
+        amount = int(amount or 0)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "BAD_AMOUNT"}
+    if amount < 0 or amount > 100000:
+        return {"ok": False, "error": "BAD_AMOUNT"}
+    ref = "grant:%s" % uuid.uuid4().hex
+    with _db._lock:
+        _ensure_wallet(_db, klass, student)
+        dpts = dshards = deggs = 0
+        if kind == "points":
+            dpts = amount
+        elif kind == "shards":
+            dshards = amount
+        elif kind == "eggs":
+            deggs = amount
+        elif kind == "pet":
+            if not pet_id or _pet_row(_db, klass, student, pet_id):
+                return {"ok": False, "error": "BAD_PET"}
+            _db.con.execute(
+                "INSERT INTO pet_owned(klass,student,pet_id,level,attr_int,attr_sta,"
+                "attr_agi,source,obtained_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                (klass or "", student, pet_id, 1, 1, 1, 1, "grant", int(time.time())))
+        else:
+            return {"ok": False, "error": "BAD_KIND"}
+        _db.con.execute(
+            "UPDATE pet_wallet SET points=points+?,shards=shards+?,eggs=eggs+?,"
+            "updated_at=? WHERE klass=? AND student=?",
+            (dpts, dshards, deggs, int(time.time()), klass or "", student))
+        _ledger(_db, klass, student, "grant", dpts=dpts, dshards=dshards,
+                deggs=deggs, ref_id=ref,
+                detail={"kind": kind, "petId": pet_id,
+                        "reason": str(reason or "").strip()},
+                operator=operator)
+        _db.con.commit()
+    return {"ok": True, "wallet": pet_wallet(_db, klass, student)}
+
+
+def pet_overview(_db, klass=None, limit=50) -> dict:
+    """教师端班级榜：钱包 + 宠物数 + 最高等级。"""
+    w, args = [], []
+    if klass:
+        w.append("w.klass=?"); args.append(klass)
+    where = (" WHERE " + " AND ".join(w)) if w else ""
+    args.append(max(1, min(200, int(limit or 50))))
+    rows = _db.q.execute(
+        "SELECT w.klass,w.student,w.points,w.shards,w.eggs,w.equipped_pet_id,"
+        " COUNT(o.id),COALESCE(MAX(o.level),0) FROM pet_wallet w"
+        " LEFT JOIN pet_owned o ON o.klass=w.klass AND o.student=w.student"
+        + where + " GROUP BY w.klass,w.student ORDER BY w.points DESC LIMIT ?",
+        args).fetchall()
+    return {"items": [{
+        "klass": r[0], "student": r[1], "points": int(r[2] or 0),
+        "shards": int(r[3] or 0), "eggs": int(r[4] or 0),
+        "equippedPetId": r[5] or "", "pets": int(r[6] or 0),
+        "maxLevel": int(r[7] or 0),
+    } for r in rows]}
+
+
+def pet_recent_celebrations(_db, klass=None, since=0) -> list:
+    """学生端轮询取最近祝贺；since 是客户端上次看到的最大 id。"""
+    w, args = ["id>?"], [int(since or 0)]
+    if klass:
+        w.append("klass=?"); args.append(klass)
+    args.append(20)
+    rows = _db.q.execute(
+        "SELECT id,klass,student,seat_no,pet_id,pet_name,rarity,event,text,created_at"
+        " FROM pet_celebrate WHERE " + " AND ".join(w) +
+        " ORDER BY id ASC LIMIT ?", args).fetchall()
+    return [{
+        "id": int(r[0]), "klass": r[1], "student": r[2], "seatNo": int(r[3] or 0),
+        "petId": r[4], "petName": r[5] or "", "rarity": r[6] or "",
+        "event": r[7] or "", "text": r[8] or "", "ts": int(r[9] or 0),
+        "duration": int(_cfg(_db, "celebrate_seconds") or 10),
+    } for r in rows]

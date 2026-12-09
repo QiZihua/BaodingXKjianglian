@@ -158,7 +158,41 @@ def open_question(qid: int, task=None) -> dict:
 
 
 def reset_question(qid: int) -> dict:
-    return bridge.reset_asset_impl(int(qid))
+    """重置练习盘，并清掉本机该题成绩，题目树上的百分比要立刻消失。"""
+    out = dict(bridge.reset_asset_impl(int(qid)) or {})
+    try:
+        from src import store
+        cleared = int(store.clear_question(int(qid)) or 0)
+    except Exception:
+        cleared = 0
+    try:
+        from src import timer as _timer
+        _timer.clear(int(qid))
+    except Exception:
+        pass
+    out["qid"] = int(qid)
+    out["cleared"] = cleared
+    out["message"] = ("已重置本题作答与成绩，可重新作答。"
+                      + ("（清除 %d 条记录）" % cleared if cleared else ""))
+    return out
+
+
+def _save_local_record(qid: int, pub: dict, rep: dict) -> None:
+    """远程判分结果也要写本机 records，题目树成绩列才能保持/更新。"""
+    try:
+        from src import store
+        total = float(rep.get("total") or 0)
+        got = float(rep.get("got") or 0)
+        detail = {
+            "qtitle": str(pub.get("title") or pub.get("stem") or ""),
+            "seconds": int(rep.get("seconds") or 0),
+            "remote": True,
+        }
+        store.save(int(qid), str(rep.get("subject") or pub.get("type") or ""),
+                   got, total, detail)
+    except Exception as exc:  # noqa: BLE001  判分结果不能被写库失败影响
+        import logging
+        logging.getLogger("xk.remote").warning("local record save failed: %r", exc)
 
 
 def run_grade(qid: int, task=None, answer: str = "") -> dict:
@@ -207,6 +241,7 @@ def run_grade(qid: int, task=None, answer: str = "") -> dict:
             if state == "done":
                 rep = rb.grade_report(attempt_id)
                 if rep:
+                    _save_local_record(qid, pub, rep)
                     return rep
                 raise RuntimeError("判分已完成但取不到报告")
             if state == "failed":

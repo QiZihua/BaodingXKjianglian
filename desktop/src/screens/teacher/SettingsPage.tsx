@@ -21,12 +21,14 @@ import { invoke, isShell } from "@/lib/tauri";
 import type { TeacherNet, TeacherSettings } from "@/lib/apiTeacher";
 import UsagePanel from "./settings/UsagePanel";
 import ContentPanel from "./settings/ContentPanel";
+import DataMaintenancePanel from "./settings/DataMaintenancePanel";
 import type { PageKey } from "@/screens/TeacherMain";
 
 const TABS = [
   { key: "content", label: "题库与判分" },
   { key: "net", label: "网络与连接" },
   { key: "data", label: "数据与归档" },
+  { key: "maintenance", label: "数据源维护" },
   { key: "help", label: "帮助与诊断" },
   { key: "about", label: "关于" },
 ];
@@ -68,6 +70,7 @@ export default function SettingsPage({
         {tab === "content" ? <ContentPanel /> : null}
         {tab === "net" ? <NetPanel info={info} net={net} /> : null}
         {tab === "data" ? <DataPanel info={info} /> : null}
+        {tab === "maintenance" ? <DataMaintenancePanel /> : null}
         {tab === "help" ? (
           <HelpPanel info={info} onGoPage={onGoPage} onGoNet={() => setTab("net")} />
         ) : null}

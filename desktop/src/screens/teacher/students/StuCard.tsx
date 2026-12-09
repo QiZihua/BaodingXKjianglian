@@ -23,6 +23,28 @@ export function seatOf(ip: string): { no: number; text: string } {
   return { no: Number(tail), text: tail };
 }
 
+/** P2-2 统一机号口径：名单席位优先，IP 末段后两位只作兜底。
+ *
+ * 后端 /api/teacher/students 已返回 seatNo / seatSource；老内核没有字段时
+ * 仍按 IP 推导，界面不会因为版本不一致突然空掉。
+ */
+export function seatInfoOf(s: TeacherStudent): {
+  no: number;
+  text: string;
+  source: "roster" | "ip" | "";
+} {
+  const n = Number(s.seatNo);
+  if (Number.isInteger(n) && n >= 1 && n <= 99) {
+    return {
+      no: n,
+      text: seatText(n),
+      source: s.seatSource === "roster" ? "roster" : "ip",
+    };
+  }
+  const ip = seatOf(s.ip);
+  return { ...ip, source: ip.no <= 99 ? "ip" : "" };
+}
+
 /** 秒 → 分:秒 */
 export function fmtDur(sec: number): string {
   if (!sec) return "—";
@@ -141,7 +163,7 @@ export function StuCard({
   slotHint?: boolean;
   showKlass?: boolean;
 }) {
-  const seat = seatOf(s.ip);
+  const seat = seatInfoOf(s);
   const state = callStateOf(call);
   const helping = state === "help";
   const calling = state === "calling";
@@ -236,7 +258,9 @@ export function StuCard({
           {s.student}
         </span>
         <span
-          title={seat.text ? `${seat.text} 号机 · ${s.ip || "未知 IP"}` : `未知 IP（${s.ip || "—"}）`}
+          title={seat.text
+            ? `${seat.text} 号机（${seat.source === "roster" ? "名单座位" : "IP 推导"}） · ${s.ip || "未知 IP"}`
+            : `未知机号（${s.ip || "—"}）`}
           className={cn(
             "tnum ml-auto shrink-0 rounded-full bg-card-alt px-1.5 py-0.5 text-[11px] font-medium",
             seat.text ? "text-brand-dark" : "text-ink-faint",
@@ -456,7 +480,7 @@ export function GroupMemberCard({
   /** row = 12 人以内单行 31px；tile = 13–20 人双列两行 37px */
   variant?: "row" | "tile";
 }) {
-  const seat = seatOf(s.ip);
+  const seat = seatInfoOf(s);
   const state = callStateOf(call);
   const hasScore = s.lastQid !== null && s.lastQid !== undefined;
   const { total, full, answered, state: assignState } = assignProgressOf(s);
