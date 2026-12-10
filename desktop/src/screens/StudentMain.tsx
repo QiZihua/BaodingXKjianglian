@@ -182,8 +182,12 @@ export default function StudentMain({ mode = "student", offline = false, progres
       const r = await A.race();
       setRace(r.race ?? { on: false });
       if (!isTeach) setPoints(r.points ?? 0);
+      warnedRef.current.delete("race");
     } catch {
-      setRace({ on: false });
+      /* ★ 失败时**保留上一次状态**，不要置成 {on:false}。
+         启动竞态下偶发一次读取失败，原来会把竞赛栏直接藏掉 ——
+         学生会以为老师关了竞赛，要等 20 秒保活轮询才恢复。
+         现在只是这一次没刷新，界面维持原样，下一次轮询自然补上。 */
       warnOnce("race", "小组竞赛状态暂时读不到，不影响做题");
     }
   }, [isTeach, warnOnce]);
@@ -297,7 +301,18 @@ export default function StudentMain({ mode = "student", offline = false, progres
   /* 上次下发的题号串：只在「新一批题」时主动通知学生（原来只有状态栏一行字，
      学生完全感知不到老师下发了题）。 */
   const prevAssign = useRef("");
-  const loadAssign = useCallback(async () => {
+  /* ★ 下发状态读取失败要**自动重试**，不能只提示一次就作罢。
+     现场反馈（2026-12-10 之后）：刚打开软件时偶发「下发状态暂时读不到，
+     题目栏可能不是最新」。根因是启动竞态 —— 壳把前端拉起后，内核还在加载
+     355 题题库（机房老机器 3~10 秒），这时 /api/assign 偶尔接不上。
+     旧实现失败一次就只弹个警告、再也不重试：学生端又没有兜底轮询
+     （只有讲题页才 5 秒刷），于是一旦这次失败，题目栏就一直停着不动，
+     直到老师重新下发触发 WS 事件为止。
+     现在：失败按 1.5/3/6 秒退避重试 3 次，全部失败才提示一次，
+     并且提示文案说明会自己恢复，学生不用去找老师。 */
+  const RETRY_MS = [1500, 3000, 6000];
+  const loadAssignRef = useRef<(attempt?: number) => void>(() => {});
+  const loadAssign = useCallback(async (attempt = 0) => {
     if (!live || isOffline) return;
     try {
       const a = await A.assign();
@@ -312,17 +327,28 @@ export default function StudentMain({ mode = "student", offline = false, progres
       }
       prevAssign.current = key;
       setAssign(a);
+      warnedRef.current.delete("assign");   // 恢复正常后允许下次故障再提示
     } catch {
-      warnOnce("assign", "下发状态暂时读不到，题目栏可能不是最新");
+      if (attempt < RETRY_MS.length) {
+        window.setTimeout(() => loadAssignRef.current(attempt + 1), RETRY_MS[attempt]);
+        return;
+      }
+      warnOnce("assign", "下发状态暂时读不到，题目栏可能不是最新（会自动重试，也可手动刷新）");
     }
-  }, [live, toastApi, warnOnce]);
+  }, [live, isOffline, A, toastApi, warnOnce]);
+
+  useEffect(() => {
+    loadAssignRef.current = (attempt?: number) => void loadAssign(attempt);
+  }, [loadAssign]);
 
   useEffect(() => {
     void loadAssign();
-    /* ★ 讲题形态 5 秒刷一次下发状态：学生端有教室呼叫轮询 + WS 推送，
-       讲题页没有 —— 老师在顶栏点了「结束下发」，这边也要能看到按钮变灰。 */
-    if (!isTeach) return;
-    const t = window.setInterval(() => void loadAssign(), 5000);
+    /* ★ 兜底轮询：讲题页 5 秒（它在顶栏点了「结束下发」要立刻看到按钮变灰）；
+       普通学生端 10 秒 —— 学生端原来完全靠 WS 推送，事件一旦丢
+       （内核重启、切换网络、托盘隐藏后恢复）题目栏就再也不会自愈。
+       本机接口开销可忽略，换来的是"永远能自己追上老师的状态"。 */
+    const gap = isTeach ? 5000 : 10000;
+    const t = window.setInterval(() => void loadAssign(), gap);
     return () => window.clearInterval(t);
   }, [loadAssign, isTeach]);
 
