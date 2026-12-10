@@ -127,6 +127,24 @@ class TeacherDB:
                 self.con.execute(_sql)
             except Exception:
                 pass
+        # ★ 5.6.0：shop_purchase 早期版本带了 UNIQUE(sku,klass,student,created_at)，
+        #   同一秒买两次就撞约束（实测第 2 次购买报 SERVER 错误）。这里检测到旧约束
+        #   就重建表去掉它 —— 该表只记限购流水、无业务数据需要保留，重建安全。
+        try:
+            _ddl = self.con.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table'"
+                " AND name='shop_purchase'").fetchone()
+            if _ddl and _ddl[0] and "UNIQUE" in _ddl[0].upper():
+                self.con.executescript(
+                    "CREATE TABLE IF NOT EXISTS shop_purchase_new("
+                    " id INTEGER PRIMARY KEY AUTOINCREMENT, sku TEXT NOT NULL,"
+                    " klass TEXT, student TEXT, created_at INTEGER NOT NULL);"
+                    " INSERT INTO shop_purchase_new(sku,klass,student,created_at)"
+                    " SELECT sku,klass,student,created_at FROM shop_purchase;"
+                    " DROP TABLE shop_purchase;"
+                    " ALTER TABLE shop_purchase_new RENAME TO shop_purchase;")
+        except Exception:
+            pass
         self.con.commit()
         # ★ 索引必须在补完缺列之后再建（见 INDEXES 上的说明）。
         #   首次升级老库时这一句要建 6 条索引、扫一遍全表，10 万行约 1 秒 ——

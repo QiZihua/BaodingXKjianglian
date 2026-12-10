@@ -324,8 +324,11 @@ CREATE TABLE IF NOT EXISTS bond_rule(
     enabled INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS shop_purchase(
     id INTEGER PRIMARY KEY AUTOINCREMENT, sku TEXT NOT NULL,
-    klass TEXT, student TEXT, created_at INTEGER NOT NULL,
-    UNIQUE(sku, klass, student, created_at));
+    klass TEXT, student TEXT, created_at INTEGER NOT NULL);
+-- ★ 5.6.0 修复：这里**不能**加 UNIQUE(sku,klass,student,created_at) ——
+--   created_at 是秒级时间戳，同一秒内买两次同一商品就会撞唯一约束报
+--   IntegrityError（实测第 2 次购买直接 SERVER 错误）。限购靠 shop_buy 里
+--   按 day/week 窗口 COUNT 判断，不需要唯一键防重；幂等由协议层保证。
 """
 
 # ★ 索引**单独一段、在补完老库缺列之后**再建。

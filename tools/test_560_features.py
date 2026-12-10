@@ -95,6 +95,20 @@ def main():
     assert (eff["shards"], eff["egg_rate"], eff["pity"]) == (3, 0.05, -1), eff
     assert {x["bondId"] for x in eff["active"]} == {"b-pets", "b-rare"}
 
+    # 5.6.0 回归：同一秒内连续购买不得撞唯一约束（早期版本
+    # UNIQUE(sku,klass,student,created_at) 会让第 2 次购买抛 IntegrityError）
+    d.shop_set([{"sku": "lim1", "name": "限购测试", "kind": "stars",
+                 "priceShards": 10, "limitPer": "3/day", "stock": -1, "enabled": 1}])
+    d.pet_grant("26", "丁", "shards", 200)
+    oks = []
+    for _ in range(5):
+        try:
+            oks.append(bool(d.shop_buy("26", "丁", "lim1").get("ok")))
+        except Exception as exc:  # noqa: BLE001
+            raise AssertionError("连续购买抛异常（唯一约束未移除）: %r" % (exc,))
+    assert oks == [True, True, True, False, False], \
+        "限购 3/day 应前 3 次成功、后 2 次 LIMIT，实测 %r" % oks
+
     print("test_560_features OK")
 
 
