@@ -53,6 +53,42 @@ if (-not $Python) {
 }
 
 $desktop   = Join-Path $Root "desktop"
+
+# ---- 静态版本文本同步（5.5.2 起自动做）--------------------------------------
+# 为什么需要：license.txt 首行和 Cargo.toml 的 description 是写死的静态文本，
+# 不随 package.json 联动。安装向导的「许可协议」页读的正是 license.txt，
+# Windows 文件属性读的是 Cargo.toml 的 description。
+# 这两处每次发版最容易漏 —— 5.5.0→5.5.1 就漏过一次，安装包还在显示 4.1.3。
+# 现在打包前按 package.json 的版本自动刷一遍，漏项从流程上消除。
+try {
+  $pkgPath = Join-Path $desktop "package.json"
+  $ver = (Get-Content $pkgPath -Raw -Encoding UTF8 | ConvertFrom-Json).version
+  $utf8 = New-Object System.Text.UTF8Encoding($false)
+
+  $lic = Join-Path $desktop "license.txt"
+  if (Test-Path $lic) {
+    $licLines = [IO.File]::ReadAllLines($lic, [Text.Encoding]::UTF8)
+    if ($licLines.Length -gt 0) {
+      $want = "信考讲练 $ver  ——  许可协议与免责声明"
+      if ($licLines[0] -ne $want) {
+        $licLines[0] = $want
+        [IO.File]::WriteAllText($lic, (($licLines -join "`r`n") + "`r`n"), $utf8)
+      }
+    }
+  }
+
+  $cargo = Join-Path $desktop "src-tauri\Cargo.toml"
+  if (Test-Path $cargo) {
+    $t = [IO.File]::ReadAllText($cargo, [Text.Encoding]::UTF8)
+    $wantLine = 'description = "信考讲练 ' + $ver + ' · Windows 桌面壳"'
+    $t2 = [Text.RegularExpressions.Regex]::Replace(
+      $t, '(?m)^description = "信考讲练[^"]*"', $wantLine)
+    if ($t2 -ne $t) { [IO.File]::WriteAllText($cargo, $t2, $utf8) }
+  }
+  Write-Host "版本同步：license.txt / Cargo.toml 已对齐 $ver"
+} catch {
+  Write-Host "版本同步跳过（不影响打包）：$($_.Exception.Message)"
+}
 $core      = Join-Path $Root "core"
 $buildShell = Join-Path $desktop "build-shell.ps1"
 $binaries  = Join-Path $desktop "src-tauri\binaries"

@@ -183,11 +183,15 @@ export default function StudentMain({ mode = "student", offline = false, progres
       setRace(r.race ?? { on: false });
       if (!isTeach) setPoints(r.points ?? 0);
       warnedRef.current.delete("race");
-    } catch {
+    } catch (e) {
       /* ★ 失败时**保留上一次状态**，不要置成 {on:false}。
          启动竞态下偶发一次读取失败，原来会把竞赛栏直接藏掉 ——
          学生会以为老师关了竞赛，要等 20 秒保活轮询才恢复。
-         现在只是这一次没刷新，界面维持原样，下一次轮询自然补上。 */
+         现在只是这一次没刷新，界面维持原样，下一次轮询自然补上。
+
+      ★ 5.5.2：内核重启（OFFLINE）同样静默 —— 那几秒里所有请求都失败，
+        没必要为此打扰学生做题。 */
+      if (e instanceof ApiError && e.code === "OFFLINE") return;
       warnOnce("race", "小组竞赛状态暂时读不到，不影响做题");
     }
   }, [isTeach, warnOnce]);
@@ -310,8 +314,9 @@ export default function StudentMain({ mode = "student", offline = false, progres
      直到老师重新下发触发 WS 事件为止。
      现在：失败按 1.5/3/6 秒退避重试 3 次，全部失败才提示一次，
      并且提示文案说明会自己恢复，学生不用去找老师。 */
-  const RETRY_MS = [1500, 3000, 6000];
   const loadAssignRef = useRef<(attempt?: number) => void>(() => {});
+  /** 连续失败次数（跨轮询周期累计，成功即清零） */
+  const assignFails = useRef(0);
   const loadAssign = useCallback(async (attempt = 0) => {
     if (!live || isOffline) return;
     try {
@@ -327,13 +332,29 @@ export default function StudentMain({ mode = "student", offline = false, progres
       }
       prevAssign.current = key;
       setAssign(a);
+      assignFails.current = 0;
       warnedRef.current.delete("assign");   // 恢复正常后允许下次故障再提示
-    } catch {
-      if (attempt < RETRY_MS.length) {
-        window.setTimeout(() => loadAssignRef.current(attempt + 1), RETRY_MS[attempt]);
+    } catch (e) {
+      /* ★ 5.5.2：先分清「内核正在重启」和「真出问题」。
+         看门狗在 25 秒未就绪时会换掉内核，换的那几秒里**所有**请求都会抛 OFFLINE。
+         旧逻辑不分原因：失败就退避重试 3 次、然后弹「下发状态读不到」——
+         等于每次内核重启都给老师弹一次，这正是真机上「偶尔弹」的来源。
+         内核重启是系统自己的事，兜底轮询会自动接上，不该打扰上课。 */
+      const offline = e instanceof ApiError && e.code === "OFFLINE";
+      if (offline) {
+        assignFails.current = 0;   // 不算失败：是内核在换，等它回来
         return;
       }
-      warnOnce("assign", "下发状态暂时读不到，题目栏可能不是最新（会自动重试，也可手动刷新）");
+      if (attempt < 1) {           // 瞬时不稳（丢包 / 单次超时）：快重试一次就够
+        window.setTimeout(() => loadAssignRef.current(attempt + 1), 1500);
+        return;
+      }
+      assignFails.current += 1;
+      /* 要连续 3 个轮询周期（讲题页约 15 秒、学生端约 30 秒）都失败才提示，
+         避免一次抖动就弹。 */
+      if (assignFails.current >= 3) {
+        warnOnce("assign", "下发状态暂时读不到，题目栏可能稍后自动更新");
+      }
     }
   }, [live, isOffline, A, toastApi, warnOnce]);
 
