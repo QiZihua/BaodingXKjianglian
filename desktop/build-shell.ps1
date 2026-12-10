@@ -404,7 +404,7 @@ if ($Bundle) {
 Write-Host ""
 if ($Entry -eq "teacher") {
     Write-Host "教师端预期：" -ForegroundColor Yellow
-    Write-Host "  · 标题栏「信考讲练教师端」，侧栏是概览/学生/排名/错题/设置"
+    Write-Host "  · 标题栏「信考讲练教师端」，侧栏是 概览/学生/讲题/错题/学情/设置"
     Write-Host "  · 侧栏底部显示「监听中 · 端口」与本机 IP（老师照着让学生连）"
     Write-Host "  · 点关闭按钮 → 缩到托盘**继续收成绩**；托盘菜单「退出」才真退出"
     Write-Host "  · 二次启动不会新开进程，只会唤起已有窗口"
