@@ -167,6 +167,15 @@ class TeacherDB:
         # None = 还没从库里读过，无从判断 → 保守作废。
         self._known = {"classes": None, "days": None, "qlist": None}
         self._start_txn_watch()
+        # ★ 5.6.0：首装播种默认商品与羁绊（只做一次，flag 守着）。
+        #   必须放在 __init__ **最后**：seed_defaults 内部要用到只读连接 self.q
+        #   与缓存锁，提前调用会因 _tls 尚未建立而静默失败（播种只成功一半）。
+        #   失败不阻断启动 —— 默认配置只是"省老师一步"，不是必需品。
+        try:
+            from .db_parts import features as _features
+            _features.seed_defaults(self)
+        except Exception:  # noqa: BLE001
+            pass
 
     # ---------------- 写事务看门狗（2026-12-10 事故的兜底） ----------------
     def _start_txn_watch(self) -> None:

@@ -114,3 +114,46 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def test_seed_and_replace():
+    """5.6.0 默认播种 + 整表替换语义。
+
+    1. 新库自动有 4 商品 / 5 羁绊（开箱即用）
+    2. 老师删到只剩 1 件，保存后库里就只剩 1 件（不是 upsert 残留）
+    3. 清空重开库不会把默认配置又长回来（flag 守着）
+    4. 删空（空列表）等于全部清空
+    """
+    import os
+    import tempfile
+    from src.teacher.db import TeacherDB
+
+    p = os.path.join(tempfile.mkdtemp(prefix="xk-seed-"), "t.db")
+    d = TeacherDB(p)
+    assert len(d.shop_list(False)["items"]) == 4, "首装应有 4 件默认商品"
+    assert len(d.bond_list(False)["items"]) == 5, "首装应有 5 条默认羁绊"
+    assert d.get_flag("features_seeded") == "1"
+
+    # 整表替换：只留 1 件 → 其余必须被删除
+    d.shop_set([{"sku": "only", "name": "唯一商品", "kind": "stars",
+                 "priceShards": 5, "limitPer": "", "stock": -1}])
+    skus = [x["sku"] for x in d.shop_list(False)["items"]]
+    assert skus == ["only"], "整表替换失败，残留旧商品：%r" % skus
+
+    # 空列表 → 全部清空
+    d.shop_set([])
+    assert d.shop_list(False)["items"] == [], "空列表应清空全部"
+    d.bond_set([])
+    assert d.bond_list(False)["items"] == [], "空列表应清空全部羁绊"
+
+    # 清空后重开库：flag 已在，不再播种
+    d2 = TeacherDB(p)
+    assert d2.shop_list(False)["items"] == [], "清空后重开又自动播种了"
+    assert d2.bond_list(False)["items"] == [], "清空后重开又自动播种了"
+
+    print("OK seed/replace: 首装默认 4+5 / 整表替换 / 清空不复活")
+
+
+if __name__ == "__main__":
+    main()
+    test_seed_and_replace()

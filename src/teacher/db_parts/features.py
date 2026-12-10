@@ -24,6 +24,7 @@ __all__ = (
     "task_end_class",
     "shop_list", "shop_set", "shop_buy",
     "bond_list", "bond_set", "bond_effective",
+    "seed_defaults",
 )
 
 _TEMPLATES = ("correct_n", "streak", "accuracy", "question")
@@ -354,6 +355,16 @@ def shop_set(_db, items) -> dict:
                       1 if raw.get("enabled", 1) else 0,
                       payload))
     with _db._lock:
+        # ★ 5.6.0 修复：整表保存语义 —— 先删掉不在本次列表里的旧商品。
+        #   原来只 upsert（ON CONFLICT DO UPDATE），老师删掉一件再保存时
+        #   旧行仍留在库里，界面上"删了却还在"。shop_purchase 是独立流水，不受影响。
+        keep = [c[0] for c in clean]
+        if keep:
+            _db.con.execute(
+                "DELETE FROM shop_item WHERE sku NOT IN (%s)"
+                % ",".join("?" * len(keep)), keep)
+        else:
+            _db.con.execute("DELETE FROM shop_item")
         for sku, name, kind, price, limit_per, stock, enabled, payload in clean:
             _db.con.execute(
                 "INSERT INTO shop_item(sku,name,kind,price_shards,limit_per,"
@@ -492,6 +503,14 @@ def bond_set(_db, rules) -> dict:
                       json.dumps(eff, ensure_ascii=False),
                       1 if raw.get("enabled", 1) else 0))
     with _db._lock:
+        # ★ 5.6.0 修复：整表保存语义 —— 删掉不在本次列表里的旧羁绊
+        keep = [c[0] for c in clean]
+        if keep:
+            _db.con.execute(
+                "DELETE FROM bond_rule WHERE bond_id NOT IN (%s)"
+                % ",".join("?" * len(keep)), keep)
+        else:
+            _db.con.execute("DELETE FROM bond_rule")
         for bid, name, req, eff, enabled in clean:
             _db.con.execute(
                 "INSERT INTO bond_rule(bond_id,name,requirement,effect,enabled)"
@@ -550,3 +569,69 @@ def bond_effective(_db, klass, student) -> dict:
                 out[k] = out.get(k, 0) + v
     out.update({"ok": True, "active": active})
     return out
+
+
+# ---------------------------------------------------------------- 默认配置
+# ★ 5.6.0：教师端「商品管理 / 羁绊配置」首次打开是空的，老师不知道要填什么
+#   （尤其羁绊还要手敲 animal_01 这种 id）。这里内置一套开箱即用的默认规则，
+#   内核首次初始化时自动播种一次，老师可以直接用、也可以自由改。
+#   播种用 flag 只做一次：老师故意清空后不会再自动长回来。
+DEFAULT_SHOP = [
+    # 16 碎片直兑盲盒是 5.5.3 已验证的经济锚点，不涨价（Q2 决策）
+    {"sku": "draw_ticket_16", "name": "盲盒兑换券", "kind": "draw_ticket",
+     "priceShards": 16, "limitPer": "3/day", "stock": -1,
+     "enabled": True, "payload": {"count": 1}},
+    {"sku": "stars_10", "name": "星尘礼包", "kind": "stars",
+     "priceShards": 10, "limitPer": "2/day", "stock": -1,
+     "enabled": True, "payload": {"points": 10}},
+    {"sku": "egg_rare", "name": "稀有宠物蛋", "kind": "egg",
+     "priceShards": 48, "limitPer": "1/week", "stock": 20,
+     "enabled": True, "payload": {"count": 1}},
+    # 指定宠物先停用（老师想放开再勾）：避免学生一上来就把图鉴买穿
+    {"sku": "pet_pick", "name": "指定稀有宠物", "kind": "pet",
+     "priceShards": 120, "limitPer": "1/user", "stock": 5,
+     "enabled": False, "payload": {"petId": ""}},
+]
+
+DEFAULT_BONDS = [
+    # 5 大类各一条 + 稀有度一条，用的都是容易凑齐的普通宠，
+    # 效果只碰学生侧数值，同类相加有上限（碎片 ≤+3 / 蛋率 ≤+15% / 保底 ≥2）
+    {"bondId": "bond_animal", "name": "同侪之谊",
+     "requirement": {"pets": ["animal_02", "animal_03", "animal_04"]},
+     "effect": {"shards": 1, "egg_rate": 0, "pity": 0}, "enabled": True},
+    {"bondId": "bond_plant", "name": "萌芽小队",
+     "requirement": {"pets": ["plant_02", "plant_03", "plant_07"]},
+     "effect": {"shards": 0, "egg_rate": 0.05, "pity": 0}, "enabled": True},
+    {"bondId": "bond_mecha", "name": "铁甲同盟",
+     "requirement": {"pets": ["mecha_01", "mecha_02", "mecha_03"]},
+     "effect": {"shards": 0, "egg_rate": 0, "pity": -1}, "enabled": True},
+    {"bondId": "bond_stationery", "name": "同桌的你",
+     "requirement": {"pets": ["stationery_01", "stationery_02"]},
+     "effect": {"shards": 1, "egg_rate": 0, "pity": 0}, "enabled": True},
+    {"bondId": "bond_shine", "name": "星辉收藏",
+     "requirement": {"rarity": "shine", "count": 3},
+     "effect": {"shards": 2, "egg_rate": 0, "pity": 0}, "enabled": True},
+]
+
+
+def seed_defaults(_db) -> dict:
+    """首次初始化时播种默认商品与羁绊；只做一次（flag 守着）。
+
+    老师故意把商品/羁绊清空后，不会因为重启又长回来 —— 尊重老师的选择。
+    """
+    try:
+        if _db.get_flag("features_seeded"):
+            return {"ok": True, "seeded": False}
+    except Exception:  # noqa: BLE001
+        pass
+    r_shop = shop_set(_db, DEFAULT_SHOP)
+    r_bond = bond_set(_db, DEFAULT_BONDS)
+    ok = bool(r_shop.get("ok")) and bool(r_bond.get("ok"))
+    if ok:
+        try:
+            _db.set_flag("features_seeded", "1")
+        except Exception:  # noqa: BLE001
+            pass
+    log.info("默认商品/羁绊播种：shop=%s bond=%s", r_shop.get("ok"), r_bond.get("ok"))
+    return {"ok": ok, "seeded": True,
+            "shop": len(DEFAULT_SHOP), "bonds": len(DEFAULT_BONDS)}

@@ -9,6 +9,7 @@ import {
 import { Drawer } from "@/components/ui/feedback";
 import { ApiError } from "@/lib/api";
 import { petApi } from "@/lib/apiPets";
+import type { PetCatalogItem } from "@/lib/apiPets";
 import { teacherApi } from "@/lib/teacherApi";
 import type { TeacherBondRule, TeacherShopItem } from "@/lib/apiTeacher";
 
@@ -83,6 +84,10 @@ export default function PetRulesDrawer({
   const [bondLoading, setBondLoading] = useState(false);
   const [shopError, setShopError] = useState("");
   const [bondError, setBondError] = useState("");
+  /* ★ 5.6.0：羁绊的「所需宠物」不再让老师手敲 animal_01，改成可视化选。
+     这里缓存宠物目录（60 只，一次拉取整抽屉共用）+ 当前展开选择器的羁绊下标。 */
+  const [catalog, setCatalog] = useState<PetCatalogItem[]>([]);
+  const [pickerFor, setPickerFor] = useState<number | null>(null);
 
   const loadShop = useCallback(async () => {
     setShopLoading(true);
@@ -129,10 +134,13 @@ export default function PetRulesDrawer({
     setTab("rules");
     void loadShop();
     void loadBonds();
+    // 宠物目录：选羁绊所需宠物用（一次拉取，失败不影响商品/规则页）
+    void petApi.catalog()
+      .then((r) => setCatalog(Array.isArray(r?.items) ? r.items : []))
+      .catch(() => { /* 目录拉不到时选择器显示"目录加载失败"，不阻断配置 */ });
   }, [open, config, loadShop, loadBonds]);
 
-  const ruleField = (f: FieldDef) => {
-    const raw = draft[f.key];
+  const ruleField = (f: FieldDef) => {    const raw = draft[f.key];
     const shown = f.pct ? String(Math.round(Number(raw ?? 0) * 100)) : String(raw ?? "");
     return (
       <label key={f.key} className="block">
@@ -154,6 +162,89 @@ export default function PetRulesDrawer({
         onChange={(v) => setDraft({ ...draft, [f.key]: v })} />
     </label>
   );
+
+  /* ★ 5.6.0：羁绊「所需宠物」可视化选择。
+     以前让老师手敲 `animal_01, animal_02` —— 根本不知道填什么。
+     现在：已选的显示成宠物名 chip（可点 × 移除），「＋选宠物」展开按分类分组的
+     目录（60 只），点一下就加入。稀有度用 5.5.3 的紫/金色标。 */
+  const RARITY_LABEL: Record<string, string> = { normal: "普通", rare: "稀有", shine: "闪光" };
+  const CATEGORY_ORDER = ["动物", "植物", "机甲", "文具", "武器"];
+  const nameOf = (id: string) => catalog.find((c) => c.id === id)?.name || id;
+
+  const petPicker = (idx: number, req: Record<string, unknown>) => {
+    const picked = Array.isArray(req.pets) ? (req.pets as string[]) : [];
+    const useRarity = !!req.rarity;
+    if (useRarity) {
+      return (
+        <div className="mt-1.5 flex items-center gap-2">
+          <span className="rounded-[6px] bg-rarity-shine-soft px-2 py-1 text-[11px] font-medium text-rarity-shine">
+            任意{RARITY_LABEL[String(req.rarity)] || String(req.rarity)} × {Number(req.count) || 1} 只
+          </span>
+          <button type="button" className="text-[11px] text-brand-dark underline"
+            onClick={() => patchBond(idx, { requirement: { pets: [] } })}>
+            改成指定宠物组合
+          </button>
+        </div>
+      );
+    }
+    const toggle = (id: string) => {
+      const next = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id];
+      patchBond(idx, { requirement: { ...req, pets: next } });
+    };
+    const open = pickerFor === idx;
+    return (
+      <div className="mt-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {picked.length === 0 ? (
+            <span className="text-[11px] text-ink-faint">还没选宠物 —— 学生凑齐后自动生效</span>
+          ) : picked.map((id) => (
+            <span key={id} className="inline-flex items-center gap-1 rounded-[6px] bg-card border border-line px-2 py-0.5 text-[11px]">
+              {nameOf(id)}
+              <button type="button" aria-label={`移除 ${nameOf(id)}`} title="移除"
+                className="text-ink-faint hover:text-danger"
+                onClick={() => toggle(id)}>×</button>
+            </span>
+          ))}
+          <button type="button"
+            className="rounded-[6px] border border-line-strong px-2 py-0.5 text-[11px] text-ink-sub hover:text-ink"
+            onClick={() => setPickerFor(open ? null : idx)}>
+            {open ? "收起" : "＋ 选宠物"}
+          </button>
+        </div>
+        {open ? (
+          <div className="mt-1.5 max-h-[190px] overflow-y-auto rounded-[8px] border border-line bg-card p-2">
+            {catalog.length === 0 ? (
+              <div className="py-3 text-center text-[11px] text-ink-faint">宠物目录加载中…</div>
+            ) : CATEGORY_ORDER.map((cat) => {
+              const items = catalog.filter((c) => c.category === cat);
+              if (!items.length) return null;
+              return (
+                <div key={cat} className="mb-1.5 last:mb-0">
+                  <div className="mb-1 text-[10px] text-ink-faint">{cat}</div>
+                  <div className="flex flex-wrap gap-1">
+                    {items.map((c) => {
+                      const on = picked.includes(c.id);
+                      const tone = c.rarity === "shine" ? "text-rarity-shine"
+                        : c.rarity === "rare" ? "text-rarity-rare" : "text-ink-sub";
+                      return (
+                        <button key={c.id} type="button" title={`${c.name}（${RARITY_LABEL[c.rarity] || c.rarity}）`}
+                          onClick={() => toggle(c.id)}
+                          className={`rounded-[6px] border px-1.5 py-0.5 text-[11px] transition-colors ${tone} ${
+                            on ? "border-brand bg-brand-soft font-medium" : "border-line hover:border-line-strong"}`}>
+                          {c.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
 
   const saveRules = async () => {
     const values: Config = {};
@@ -405,7 +496,6 @@ export default function PetRulesDrawer({
               {bondRules.map((it, i) => {
                 const req = (it.requirement && typeof it.requirement === "object") ? it.requirement : {};
                 const eff = it.effect || {};
-                const pets = Array.isArray(req.pets) ? req.pets.map(String).join(", ") : "";
                 return (
                   <div key={it.bondId || i} className="rounded-[9px] border border-line bg-card-alt p-2.5">
                     <div className="flex items-center gap-2">
@@ -416,17 +506,8 @@ export default function PetRulesDrawer({
                         onChange={(v) => patchBond(i, { enabled: v })} />
                     </div>
                     <div className="mt-1.5">
-                      <Field label="所需宠物（逗号分隔 id）" optional>
-                        <TextInput value={pets}
-                          onChange={(v) => patchBond(i, {
-                            requirement: {
-                              ...req,
-                              pets: v.split(/[,，]/).map((x) => x.trim()).filter(Boolean),
-                            },
-                          })}
-                          className="h-7 text-[11.5px]"
-                          ariaLabel={`${it.name} 所需宠物`} placeholder="animal_01, animal_02" />
-                      </Field>
+                      <div className="mb-0.5 text-[11px] text-ink-sub">所需宠物</div>
+                      {petPicker(i, req)}
                     </div>
                     <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                       <Field label="碎片加成">
