@@ -320,8 +320,6 @@ export type QuestionDetail = QuestionBrief & {
   target: string | null;
 };
 
-/** 5.2.0 全量迁移：学生端瘦壳与教师端内容服务的连接状态。 */
-
 /* ----------------------------- 端点 ----------------------------- */
 
 export const api = {

@@ -58,21 +58,6 @@ export type TeacherOverview = {
   hard: TeacherHardItem[];
 };
 
-/** ★ 5.2.0 全量迁移：集中判分队列的一条记录 */
-export type TeacherGradeAttempt = {
-  attempt_id: string;
-  qid: number;
-  klass: string;
-  student: string;
-  /** pending / running / done / failed */
-  state: string;
-  got: number | null;
-  total: number | null;
-  error: string;
-  created_at: number;
-  updated_at: number;
-};
-
 /** 班级 / 日期清单（顶栏下拉） */
 export type TeacherClasses = { items: string[] };
 export type TeacherDays = { items: string[] };

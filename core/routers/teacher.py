@@ -282,8 +282,6 @@ from .teacher_parts.overview import (  # noqa: F401
 
     overview_lesson_last,
 
-    grade_queue,
-
     overview,
 
     _dedupe_same_host,

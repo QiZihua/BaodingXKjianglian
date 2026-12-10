@@ -208,6 +208,11 @@ CREATE TABLE IF NOT EXISTS teach_progress(
 );
 CREATE INDEX IF NOT EXISTS idx_tp_klass_ts ON teach_progress(klass, updated_at);
 -- ★ 5.2.0 集中判分：学生端上传快照后，教师端后台判分的任务队列
+--
+-- ★ 5.4.0 现状：集中判分已下线（判分回到学生机本机），这张表**没有写入方**了。
+--   保留原因：① 旧版本升级上来的库里已有历史数据，删表会让老师查不到旧判分明细；
+--             ② test_db_facade 仍覆盖 attempt_* 接口，保持 DB 层稳定。
+--   新装机器这张表恒为空，属正常。DELETE 到这里的历史数据可用数据维护页清理。
 CREATE TABLE IF NOT EXISTS attempts(
     attempt_id      TEXT PRIMARY KEY,
     qid             INTEGER NOT NULL,

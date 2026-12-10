@@ -27,7 +27,6 @@ import type {
   LessonLast,
   SessionView,
   TeacherCall,
-  TeacherGradeAttempt,
   TeacherOverview,
   TeacherStudent,
 } from "@/lib/apiTeacher";
@@ -85,26 +84,6 @@ export default function OverviewPage({
     const t = window.setInterval(() => void loadSession(), REFRESH_GAP);
     return () => window.clearInterval(t);
   }, [loadSession]);
-
-  /* ★ 5.2.0 全量迁移：集中判分队列（异步判分，老师要看到它跑完） */
-  const [queue, setQueue] = useState<TeacherGradeAttempt[]>([]);
-  useEffect(() => {
-    let alive = true;
-    const load = async () => {
-      try {
-        const r = await teacherApi.gradeQueue(8);
-        if (alive) setQueue(r.items || []);
-      } catch {
-        /* 队列取不到不影响本堂主线 */
-      }
-    };
-    void load();
-    const t = window.setInterval(() => void load(), REFRESH_GAP);
-    return () => {
-      alive = false;
-      window.clearInterval(t);
-    };
-  }, []);
 
   /* ---------------- 本堂计数（口径：roster 的 level，与学生页一致） ---------------- */
   const stat = useMemo(() => {
@@ -437,45 +416,6 @@ export default function OverviewPage({
           </div>
         </Card>
 
-        {/* ★ 5.2.0 全量迁移：集中判分队列（空态说明会出现什么，不摆空表） */}
-        <Card className="px-3 py-2.5">
-          <div className="mb-1.5 flex items-center">
-            <span className="text-[13px] font-semibold">集中判分队列</span>
-            <span className="ml-2 text-[11px] text-ink-faint">学生交卷后自动回分</span>
-          </div>
-          {queue.length === 0 ? (
-            <div className="rounded-[8px] border border-dashed border-line px-3 py-2.5 text-[12px] text-ink-sub">
-              本堂还没有集中判分任务。学生交卷后，这里会显示待判 / 判分中 / 已回的进度。
-            </div>
-          ) : (
-            <div className="divide-y divide-line">
-              {queue.map((a) => {
-                const tone =
-                  a.state === "done" ? "ok"
-                    : a.state === "failed" ? "danger"
-                      : a.state === "running" ? "brand" : "warn";
-                const label =
-                  a.state === "done" ? `已回 ${a.got ?? 0}/${a.total ?? 0}`
-                    : a.state === "failed" ? "判分失败"
-                      : a.state === "running" ? "判分中" : "待判";
-                return (
-                  <div key={a.attempt_id} className="flex items-center gap-2 py-1.5 text-[12px]">
-                    <span className="min-w-0 flex-1 truncate">
-                      <b className="font-medium">{a.student || "未知学生"}</b>
-                      <span className="ml-2 text-ink-sub">题号 {a.qid}</span>
-                    </span>
-                    <Badge tone={tone}>{label}</Badge>
-                    {a.state === "failed" && a.error ? (
-                      <span className="max-w-[180px] truncate text-[11px] text-danger" title={a.error}>
-                        {a.error}
-                      </span>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </Card>
 
         {/* ---------------- ③ 现在要处理的 + 最近提交 ---------------- */}
         <div className="flex flex-col gap-3">

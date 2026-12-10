@@ -111,7 +111,6 @@ export default function StudentMain({ mode = "student", offline = false, progres
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailErr, setDetailErr] = useState<string | null>(null);
 
-  // ★ 5.2.0 全量迁移：教师端内容服务连接状态（瘦壳学生端靠它判断能不能交卷）
 
   // Phase 3：打开 / 评分 / 重置 / 最近记录
   const [step, setStep] = useState(1);          // 1 选题 2 已打开 3 已评分
@@ -476,9 +475,10 @@ export default function StudentMain({ mode = "student", offline = false, progres
       // 老师下发了题（或这批题做完了）→ 立刻刷新题目栏
       void loadAssign();
     } else if (ev.type === "bank") {
-      /* 教师端换了内容包版本（题库/规则热更新）→ 重拉目录。
-         老师在设置里装了补丁、下课后切换版本，学生端软件不用更新，
-         但题目栏必须跟着刷新，否则新加的题刷不出来、删掉的题还挂着。 */
+      /* 本机题库被替换 / 重新读取后 → 重拉目录。
+         ★ 5.4.0：题库来自本机安装目录，教师端不再推送题库版本；
+           这条事件只剩「老师在本机换题库、点重新读取」一种来源，
+           保留是因为重读后题目栏必须跟着刷新，否则新题刷不出来。 */
       kernel.reload();
     } else if (ev.type === "race") {
       // 老师开 / 关竞赛：增量直达，学生端右栏零延迟出现 / 收起（再补一次全量拿榜单数据）

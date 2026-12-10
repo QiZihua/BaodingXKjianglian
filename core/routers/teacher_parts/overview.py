@@ -70,12 +70,6 @@ def overview_lesson_last(klass: str | None = None) -> dict:
     return {"ok": True, "data": db().lesson_last(klass or None)}
 
 
-@router.get("/grade/queue", response_model=None)
-def grade_queue(limit: int = 12) -> dict:
-    """★ 5.2.0 全量迁移：集中判分队列，概览页实时展示异步判分进度。"""
-    return {"ok": True, "data": db().attempt_recent(limit)}
-
-
 @router.get("/overview", response_model=None)
 def overview(klass: str | None = None, day: str | None = None,
               demo: bool = False) -> dict:
