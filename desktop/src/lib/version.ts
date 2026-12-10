@@ -5,7 +5,7 @@
  * 现在所有界面都读这里；真正权威的版本仍以内核 /health 的 api_version 为准，
  * 这里只作内核没连上时的兜底显示。
  */
-export const APP_VERSION = "5.6.1";
+export const APP_VERSION = "5.7.0";
 
 /** 完整的版本短语，如「教师端 4.1.8」 */
 export function appLabel(prefix: string): string {
