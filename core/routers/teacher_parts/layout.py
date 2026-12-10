@@ -58,12 +58,51 @@ def _clean_layout(raw) -> dict | None:
         group_size = 6
     group_size = max(1, min(50, group_size))
     return {
-        "view": raw.get("view") if raw.get("view") in ("grid", "table", "group") else "grid",
+        # ★ 5.5.0：列表视图已下线，只剩 网格 / 分组；旧库里残留的 "table" 落回网格。
+        "view": raw.get("view") if raw.get("view") in ("grid", "group") else "grid",
         "order": order,
         "groupSize": group_size,
         "assignMode": "sequential" if raw.get("assignMode") == "sequential" else "snake",
         "groups": groups,
+        # ★ 这个字段**不随下课清**（见 session.py 的 keep_pref），是老师的课堂偏好。
+        "autoRace": bool(raw.get("autoRace")),
     }
+
+
+def keep_pref() -> dict:
+    """下课/开课时调用：**清掉本堂的分组与卡片顺序，保留界面偏好**。
+
+    ★ 为什么需要它：``session_end`` 原来直接 ``set_flag("students_layout","{}")``
+      把整份布局清空，连带"上次看的视图"一起没了 —— 于是老师每次打开都要重新
+      点一次「分组」，``view`` 字段自己的注释「回来接着看，不用每次点分组」
+      形同虚设。5.5.0 起改成两层：
+        · 偏好层（view / groupSize / assignMode / autoRace）→ **永久保留**
+        · 本堂层（order / groups）→ 照旧清空（上一班的分组对新班本来就无效）
+
+    返回保留下来的偏好，调用方据此恢复竞赛开关：
+        d.set_group_race(pref["autoRace"]); d.set_group_mode(pref["autoRace"])
+    """
+    from src.teacher.typed_flags import get_model
+    d = db()
+    try:
+        m = get_model(d, _LAYOUT_FLAG, TeacherLayoutData)
+    except Exception:                            # noqa: BLE001
+        m = None
+    if m is None:
+        return {"view": "grid", "groupSize": 6, "assignMode": "snake", "autoRace": False}
+    pref = {
+        "view": m.view if m.view in ("grid", "group") else "grid",
+        "groupSize": max(1, min(50, int(getattr(m, "groupSize", 6) or 6))),
+        "assignMode": "sequential" if getattr(m, "assignMode", "") == "sequential" else "snake",
+        "autoRace": bool(getattr(m, "autoRace", False)),
+    }
+    try:
+        d.set_flag(_LAYOUT_FLAG, json.dumps({
+            **pref, "order": [], "groups": [],
+        }, ensure_ascii=False))
+    except Exception:                            # noqa: BLE001
+        pass
+    return pref
 
 
 @router.get("/layout", response_model=None)

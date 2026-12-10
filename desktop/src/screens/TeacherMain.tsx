@@ -39,22 +39,32 @@ import type {
 } from "@/lib/apiTeacher";
 import OverviewPage from "@/screens/teacher/OverviewPage";
 import StudentsPage from "@/screens/teacher/StudentsPage";
-import GroupPage from "@/screens/GroupPage";
-import RankPage from "@/screens/teacher/RankPage";
 import WrongPage from "@/screens/teacher/WrongPage";
 import SettingsPage from "@/screens/teacher/SettingsPage";
-import RewardPage from "@/screens/teacher/RewardPage";
-import PetPage from "@/screens/teacher/PetPage";
 import PetGrantDialog from "@/components/teacher/pet/PetGrantDialog";
 import { NavIcon, SidebarToggleIcon, type NavIconName } from "@/components/icons";
-import RosterPage from "@/screens/teacher/RosterPage";
-import LearnPage from "@/screens/teacher/LearnPage";
-import ProgressPage from "@/screens/teacher/ProgressPage";
+import LearnShell from "@/screens/teacher/LearnShell";
 import StudentMain from "@/screens/StudentMain";
 import StudentDrawer from "@/components/StudentDrawer";
 import { appLabel } from "@/lib/version";
 
-export type PageKey = "overview" | "students" | "roster" | "group" | "reward" | "pets" | "rank" | "wrong" | "teach" | "settings" | "learn" | "progress";
+/* ★ 5.5.0 侧边栏收敛：12 项 → 6 项。
+ *
+ * 分组 / 奖励并进「学生」（分组是学生页的第二个视图，发礼包在学生抽屉里）；
+ * 名单并进「学生」（工具条的名单按钮 → 抽屉）；
+ * 排名 / 学情 / 进度 / 宠物并进「学情」（同一页四个标签）。
+ * 每个功能都还在，只是换了个门。 */
+export type PageKey = "overview" | "students" | "teach" | "wrong" | "learn" | "settings";
+
+/** 旧版直达链接（?page=group 等）落到新位置，避免老师收藏的地址变成空白页 */
+const LEGACY_PAGE: Record<string, PageKey> = {
+  group: "students",
+  roster: "students",
+  reward: "students",
+  pets: "learn",
+  rank: "learn",
+  progress: "learn",
+};
 
 /* 导航分组（5.2.1 · 前端改造）：
    概览置顶 → 「上课」组（课堂进行时的高频操作：看学生 / 分组 / 讲题下发 / 错题讲评）
@@ -63,28 +73,22 @@ export type PageKey = "overview" | "students" | "roster" | "group" | "reward" | 
 const NAV_ITEMS: { key: PageKey; label: string }[] = [
   { key: "overview", label: "概览" },
   { key: "students", label: "学生" },
-  { key: "group", label: "分组" },
-  { key: "reward", label: "奖励" },
-  { key: "pets", label: "宠物" },
   { key: "teach", label: "讲题" },
   { key: "wrong", label: "错题" },
-  { key: "roster", label: "名单" },
-  { key: "rank", label: "排名" },
   { key: "learn", label: "学情" },
-  { key: "progress", label: "进度" },
   { key: "settings", label: "设置" },
 ];
 const NAV_TOP: PageKey[] = ["overview"];
 const NAV_GROUPS: { title: string; keys: PageKey[] }[] = [
-  { title: "上课", keys: ["students", "group", "reward", "pets", "teach", "wrong"] },
-  { title: "数据", keys: ["roster", "rank", "learn", "progress"] },
+  { title: "上课", keys: ["students", "teach", "wrong"] },
+  { title: "分析", keys: ["learn"] },
 ];
 const NAV_BOTTOM: PageKey[] = ["settings"];
 const navLabel = (k: PageKey) => NAV_ITEMS.find((n) => n.key === k)?.label ?? k;
 
 /* ★ 5.2.1：这几个页面还在快速打磨期，标签上标 Beta，老师一眼知道
    「功能可用，但版本还可能变」。不要在页面里再放一遍说明，标签就够了。 */
-const BETA_PAGES = new Set<PageKey>(["reward", "pets", "wrong", "learn", "progress"]);
+const BETA_PAGES = new Set<PageKey>(["wrong", "learn"]);
 
 /** 侧栏单个导航项：选中态在左侧加 3px 品牌竖条（本次改造新增）。 */
 function NavButton({
@@ -344,7 +348,13 @@ export default function TeacherMain() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const v = new URLSearchParams(window.location.search).get("page");
-    if (v && NAV_ITEMS.some((n) => n.key === v)) setPage(v as PageKey);
+    if (v) {
+      // 5.5.0：旧链接（?page=group / rank / pets ...）落到合并后的新页面
+      const k = NAV_ITEMS.some((n) => n.key === v)
+        ? (v as PageKey)
+        : LEGACY_PAGE[v];
+      if (k) setPage(k);
+    }
   }, []);
 
   /* ---------------- 顶栏筛选 ---------------- */
@@ -1308,61 +1318,31 @@ export default function TeacherMain() {
               seatMax={seatMax}
               onGoalChange={changeGoal}
               onRefresh={() => void load(true)}
+              klass={klass}
             />
           ) : null}
 
-          {page === "roster" ? <RosterPage klass={klass} /> : null}
-          {page === "reward" ? (
-            <RewardPage
-              students={students}
-              loading={loading}
-              klass={sessionKlass || klass}
-              onOpenPetGrant={(names) => setPetGrantStudents(names)}
-            />
-          ) : null}
-          {page === "pets" ? (
-            <PetPage
-              klass={sessionKlass || klass}
-              students={(students || []).map((s) => s.student)}
-              onOpenGrant={(s) => setPetGrantStudents(s ? [s] : [])}
-            />
-          ) : null}
-          {page === "group" ? (
-            <GroupPage
-              students={students}
-              calls={calls}
-              loading={loading}
-              onOpenStudent={(s) => { setDrawerTab("档案"); setDrawer(s); }}
-              goal={classGoal}
-              autoGoal={autoGoal}
-              unsignedSeats={unsignedSeats}
-              seatMax={seatMax}
-              onGoalChange={changeGoal}
-            />
-          ) : null}
-
-          {page === "rank" ? <RankPage filter={filter} klass={klass} /> : null}
           {page === "wrong" ? (
             <WrongPage
               filter={wrongFilter}
               onClearFocus={() => setWrongHotspot("")}
             />
           ) : null}
+          {/* 学情（5.5.0 合并页）：排名 / 学情 / 进度 / 宠物 四个标签 */}
           {page === "learn" ? (
-            <LearnPage
+            <LearnShell
               filter={filter}
+              klass={klass}
               onOpenStudent={openLearnStudent}
               onOpenWrong={(label) => {
                 setWrongHotspot(label);
                 setPage("wrong");
               }}
-            />
-          ) : null}
-          {page === "progress" ? (
-            <ProgressPage
               onGoTeach={goProgressTeach}
               inClass={inClass}
               sessionKlass={sessionKlass}
+              students={(students || []).map((s) => s.student)}
+              onOpenPetGrant={(names) => setPetGrantStudents(names)}
             />
           ) : null}
           {page === "settings" ? <SettingsPage net={net} onGoPage={setPage} /> : null}

@@ -507,6 +507,9 @@ class TeacherLayoutData(BaseModel):
     groupSize: int = 6
     assignMode: str = "snake"
     groups: list[LayoutGroupData] = Field(default_factory=list)
+    # ★ 5.5.0：课堂偏好，**不随下课清** —— 老师设一次就一直保持。
+    #   上课自动开启竞赛（学生端右栏实时榜）；关掉则每堂课默认不竞赛。
+    autoRace: bool = False
 
 
 class ReviewRecordData(BaseModel):

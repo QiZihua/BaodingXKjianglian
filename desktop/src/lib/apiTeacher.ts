@@ -201,8 +201,8 @@ export type TeacherSettings = {
 
 /** 学生页布局：老师手工调过的卡片顺序与分组（内核 flags 表里存着，跨重启保留） */
 export type TeacherStudentsLayout = {
-  /** 上次看的视图（回来接着看，不用每次点分组） */
-  view?: "grid" | "table" | "group";
+  /** 默认视图（5.5.0 起跨下课保留，老师设一次就一直进这个视图；列表视图已下线） */
+  view?: "grid" | "group";
   /** 网格里拖动后的槽位顺序（键 = klass + \u0000 + student） */
   order?: string[];
   /** 自动分组时每组人数 */
@@ -211,6 +211,8 @@ export type TeacherStudentsLayout = {
   assignMode?: "sequential" | "snake";
   /** 手动分好的组（含组内顺序），空数组 = 回到自动分组 */
   groups?: { id: string; members: string[]; manual?: boolean }[];
+  /** ★ 5.5.0 课堂偏好：上课自动开启小组竞赛（**不随下课清**） */
+  autoRace?: boolean;
 };
 
 /* ------------------------------ 奖励礼包 ------------------------------ */

@@ -21,6 +21,8 @@ import { Tooltip } from "@/components/ui/feedback";
 import { useToast } from "@/components/ui/feedback";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import RosterDrawer from "@/components/teacher/RosterDrawer";
+import RewardDrawer from "@/components/teacher/RewardDrawer";
 import Modal from "@/components/Modal";
 import { BellIcon } from "@/components/icons";
 import type { TeacherDeduction } from "@/lib/apiTeacher";
@@ -32,9 +34,10 @@ import GroupBoard, { buildGroups, syncGroupsWithSeats, type Group, type GroupAct
 import { assignProgressOf, callStateOf, fmtDur, isHole, keyOf, seatInfoOf, type AssignState } from "./students/StuCard";
 import Empty from "@/components/ui/Empty";
 
-type View = "grid" | "table" | "group";
-/** 分组视图现在由独立的「分组」页承载（forceView="group"），学生页自身只剩网格/列表 */
-type ForceView = "grid" | "table" | "group";
+/* ★ 5.5.0：列表视图下线，分组视图回归本页 —— 只剩 网格 / 分组 两个视图。
+   分组原本是独立页签（GroupPage 只有 31 行：<StudentsPage forceView="group" />），
+   合并后 GroupBoard(897 行) 原样复用，只是换了个入口。 */
+type View = "grid" | "group";
 type SortKey = "seat" | "name" | "rate" | "count" | "time";
 type AssignFilter = "all" | Exclude<AssignState, "none">;
 
@@ -47,17 +50,10 @@ const ASSIGN_FILTERS: { key: AssignFilter; label: string; active: string }[] = [
   { key: "expired", label: "已截止", active: "border-danger/40 bg-danger-soft text-danger" },
 ];
 
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: "seat", label: "按机号" },
-  { key: "name", label: "按姓名" },
-  { key: "rate", label: "按得分率" },
-  { key: "count", label: "按交卷次数" },
-  { key: "time", label: "按最近活动" },
-];
 
 const VIEWS: { key: View; label: string }[] = [
   { key: "grid", label: "网格" },
-  { key: "table", label: "列表" },
+  { key: "group", label: "分组" },
 ];
 
 const ORDER_KEY = "xk.stuorder.v1";
@@ -127,10 +123,10 @@ export default function StudentsPage({
   unsignedSeats = [],
   seatMax = 0,
   onGoalChange,
-  /** 由独立的「分组」页以 forceView="group" 调用；学生页自身的 tab 只有网格/列表 */
-  forceView,
   /** 卡片上做完一个动作后请父级刷一次数据 */
   onRefresh,
+  /** 当前班级（名单抽屉默认落到这个班） */
+  klass = "",
 }: {
   students: TeacherStudent[];
   calls: TeacherCall[];
@@ -144,21 +140,24 @@ export default function StudentsPage({
   /** 本堂配置的最大机号；0 = 默认 54 个机位 */
   seatMax?: number;
   onGoalChange?: (n: number | "auto") => void;
-  forceView?: ForceView;
   onRefresh?: () => void;
+  klass?: string;
 }) {
   const [view, setView] = useState<View>(() => {
-    if (forceView) return forceView;
-    /* ?view=grid|table：回归/截图用的直达钩子（同 ?page= 的惯例） */
+    /* ?view=grid|group：回归/截图用的直达钩子（同 ?page= 的惯例） */
     try {
       const v = new URLSearchParams(window.location.search).get("view");
-      if (v === "grid" || v === "table") return v;
+      if (v === "grid" || v === "group") return v;
     } catch {
       /* ignore */
     }
     return "grid";
   });
   const [sort, setSort] = useState<SortKey>("seat");
+  /* 名单抽屉（5.5.0：原「名单」一级页签降级为工具条上的一个按钮） */
+  const [rosterOpen, setRosterOpen] = useState(false);
+  /* 发礼包抽屉（5.5.0：原「奖励」页并入这里，宠物已降级进学情页） */
+  const [rewardOpen, setRewardOpen] = useState(false);
   const [onlyOnline, setOnlyOnline] = useState(false);
   /** 4.3.3 只看本堂未达标（零作答 + 做得少），课中才有效 */
   const [onlyBelow, setOnlyBelow] = useState(false);
@@ -373,15 +372,15 @@ export default function StudentsPage({
         if (gs.length) setPendingGroups(gs);
         storedGroupsRef.current = gs;
         /* ?view= 显式指定的以 URL 为准（回归截图用），否则回到上次看的视图。
-           ★ forceView（分组页）永远锁分组视图：绝不用持久化的 view 覆盖它，
-             否则学生页上次看的 grid/table 会糊到分组页上、分组页显示成监控看板。 */
+           ★ 5.5.0：view 现在会跨下课保留（见后端 layout.keep_pref），
+             所以老师设成「分组」后，下次打开直接就是分组卡片。 */
         let q = "";
         try {
           q = new URLSearchParams(window.location.search).get("view") || "";
         } catch {
           /* ignore */
         }
-        if (!q && !forceView && L.view) setView(L.view);
+        if (!q && L.view) setView(L.view === "group" ? "group" : "grid");
       })
       .catch(() => {
         /* 内核没连上：localStorage 的兜底已经在生效，不报错打扰老师 */
@@ -398,13 +397,11 @@ export default function StudentsPage({
   useEffect(() => {
     if (!hydrated) return;
     const t = window.setTimeout(() => {
-      /* ★ 分组视图才把自己这份 groups 写回；其它视图（网格/列表）用内核镜像回填，
-         绝不把分好的组冲掉。view 也同理：分组页（forceView）不写 view，
-         避免把共享记录里的 view 改成 "group" 又把学生页带偏。 */
+      /* ★ 分组视图才把自己这份 groups 写回；网格视图用内核镜像回填，绝不把分好的组冲掉。 */
       const outGroups = view === "group" ? (groups ?? []) : storedGroupsRef.current;
       void teacherApi
         .saveLayout({
-          view: forceView ? undefined : view,
+          view,
           order,
           groupSize,
           assignMode,
@@ -734,12 +731,6 @@ export default function StudentsPage({
     return () => window.removeEventListener("keydown", onKey);
   }, [view, undo]);
 
-  /* 切换排序 = 老师明确要重排，清掉网格里的手动顺序 */
-  const changeSort = (v: string) => {
-    setSort(v as SortKey);
-    setOrder([]);
-  };
-
   if (loading && students.length === 0) {
     return (
       <div className="py-16 text-center text-[13px] text-ink-faint">正在读取学生名单…</div>
@@ -911,10 +902,9 @@ export default function StudentsPage({
 
       {/* ------------------------------ 工具条 ------------------------------ */}
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        {/* 三视图分段控件（定稿：网格 / 列表）；分组视图由独立的「分组」页承载 */}
-        {!forceView ? (
-          <div className="flex overflow-hidden rounded-[8px] border border-line bg-card-alt p-0.5">
-            {VIEWS.map((v) => (
+        {/* 视图切换（5.5.0：网格 / 分组；列表已下线） */}
+        <div className="flex overflow-hidden rounded-[8px] border border-line bg-card-alt p-0.5">
+          {VIEWS.map((v) => (
               <button
                 key={v.key}
                 type="button"
@@ -927,10 +917,9 @@ export default function StudentsPage({
                 )}
               >
                 {v.label}
-              </button>
-            ))}
-          </div>
-        ) : null}
+            </button>
+          ))}
+        </div>
 
         {view === "group" ? (
           <>
@@ -1031,22 +1020,12 @@ export default function StudentsPage({
           </>
         ) : (
           <>
-            {view === "table" ? (
-              <Select
-                value={sort}
-                onChange={changeSort}
-                options={SORTS.map((s) => ({ value: s.key, label: s.label }))}
-                className="w-[124px]"
-                ariaLabel="学生排序方式"
-              />
-            ) : (
-              <span
-                className="shrink-0 rounded-[6px] border border-line bg-card-alt px-2 py-1 text-[11px] text-ink-faint"
-                title="网格按机号固定定位，不受排序影响；排序只作用于列表视图"
-              >
-                机号固定 · 9 列
-              </span>
-            )}
+            <span
+              className="shrink-0 rounded-[6px] border border-line bg-card-alt px-2 py-1 text-[11px] text-ink-faint"
+              title="网格按机号固定定位，不受排序影响"
+            >
+              机号固定 · 9 列
+            </span>
             <button
               type="button"
               onClick={() => setOnlyOnline((v) => !v)}
@@ -1062,6 +1041,26 @@ export default function StudentsPage({
             </button>
           </>
         )}
+
+        {/* 发礼包：原「奖励」一级页签已并入这里 */}
+        <button
+          type="button"
+          onClick={() => setRewardOpen(true)}
+          title="给全班 / 某个组 / 部分学生发礼包"
+          className="ml-auto h-7 shrink-0 rounded-[8px] border border-line bg-card px-2.5 text-[12px] font-medium text-ink-sub transition-colors dur-fast hover:border-brand/40 hover:text-ink"
+        >
+          发礼包
+        </button>
+
+        {/* 名单：打开右侧抽屉（原「名单」页签已并入这里） */}
+        <button
+          type="button"
+          onClick={() => setRosterOpen(true)}
+          title="导入花名册、改姓名与机位"
+          className="h-7 shrink-0 rounded-[8px] border border-line bg-card px-2.5 text-[12px] font-medium text-ink-sub transition-colors dur-fast hover:border-brand/40 hover:text-ink"
+        >
+          名单
+        </button>
 
         {/* ★ 4.3.3 本堂达标线：默认跟随下发题数，老师可手改；
             「只看未达标」把零作答 / 做得少的人一次筛出来（分母含一题没做的人）。 */}
@@ -1243,107 +1242,21 @@ export default function StudentsPage({
             <div className="py-16 text-center text-[13px] text-ink-faint">正在分组…</div>
           )}
         </div>
-      ) : (
-        <div key="table" className="anim-view-in">
-          <StudentTable
-            list={list}
-            callOf={callOf}
-            onOpen={onOpenStudent}
-            emptyHint={assignFilter !== "all" ? "本轮没有该状态的学生" : undefined}
-          />
-        </div>
-      )}
+      ) : null}
+      {rosterOpen ? (
+        <RosterDrawer klass={klass} onClose={() => setRosterOpen(false)} />
+      ) : null}
+
+      {rewardOpen ? (
+        <RewardDrawer
+          students={students}
+          loading={loading}
+          klass={klass}
+          onClose={() => setRewardOpen(false)}
+        />
+      ) : null}
+
     </>
   );
 }
 
-/* ------------------------------------------------------------------ 列表 */
-
-function StudentTable({
-  list,
-  callOf,
-  onOpen,
-  emptyHint,
-}: {
-  list: TeacherStudent[];
-  callOf: Map<string, TeacherCall>;
-  onOpen: (s: TeacherStudent) => void;
-  emptyHint?: string;
-}) {
-  if (list.length === 0) {
-    return (
-      <div className="py-16 text-center text-[13px] text-ink-faint">
-        {emptyHint || "当前没有在线的学生。把「只看当前在线」关掉就能看到全部。"}
-      </div>
-    );
-  }
-  return (
-    <div className="overflow-hidden rounded-[12px] border border-line bg-card">
-      <table className="w-full text-[13px]">
-        <thead>
-          <tr className="border-b border-line bg-card-alt text-left text-[12px] text-ink-sub">
-            <th className="px-3 py-2 font-medium">班级</th>
-            <th className="px-3 py-2 font-medium">姓名</th>
-            <th className="px-3 py-2 font-medium">机位</th>
-            <th className="px-3 py-2 font-medium">状态</th>
-            <th className="px-3 py-2 text-right font-medium">交卷</th>
-            <th className="px-3 py-2 text-right font-medium">得分率</th>
-            <th className="px-3 py-2 text-right font-medium">最近题</th>
-            <th className="px-3 py-2 text-right font-medium">得分</th>
-            <th className="px-3 py-2 text-right font-medium">用时</th>
-          </tr>
-        </thead>
-        <tbody>
-          {list.map((s, i) => {
-            const call = callOf.get(keyOf(s));
-            const state = callStateOf(call);
-            const full = s.lastTotal > 0 && s.lastScore >= s.lastTotal;
-            return (
-              <tr
-                key={keyOf(s)}
-                onDoubleClick={() => onOpen(s)}
-                title="双击查看详情"
-                className={cn(
-                  "cursor-pointer border-b border-line transition-colors dur-fast last:border-b-0",
-                  i % 2 === 1 ? "bg-card-alt/40" : "",
-                  "hover:bg-brand-soft/40",
-                )}
-              >
-                <td className="tnum px-3 py-1.5 text-ink-sub">{s.klass}</td>
-                <td className="px-3 py-1.5">
-                  {s.student}
-                  {state === "help" ? (
-                    <span title="正在求指教" className="ml-1 inline-flex text-danger">
-                      <BellIcon />
-                    </span>
-                  ) : null}
-                </td>
-                <td className="px-3 py-1.5 text-ink-sub">{s.host || "—"}</td>
-                <td className="px-3 py-1.5">
-                  <Badge tone={s.online ? "ok" : "muted"}>{s.online ? "在线" : "离线"}</Badge>
-                </td>
-                <td className="tnum px-3 py-1.5 text-right">{s.count}</td>
-                <td className="tnum px-3 py-1.5 text-right">{Math.round(s.rate * 100)}%</td>
-                <td className="tnum px-3 py-1.5 text-right text-ink-sub">{s.lastQid ?? "—"}</td>
-                <td
-                  className={cn(
-                    "tnum px-3 py-1.5 text-right font-medium",
-                    full ? "text-ok" : "",
-                  )}
-                >
-                  {s.lastQid === null || s.lastQid === undefined
-                    ? "—"
-                    : `${s.lastScore}/${s.lastTotal}`}
-                </td>
-                <td className="tnum px-3 py-1.5 text-right text-ink-sub">
-                  {fmtDur(s.seconds)}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-
-    </div>
-  );
-}

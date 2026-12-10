@@ -20,6 +20,7 @@ from ...schemas import (
     TeacherStudentsOk,
 )
 from ..teacher import _fail, _filter, _flag, db, router, server_state
+from .layout import keep_pref
 
 from .diagnosis import (
     _classroom_dir, _classroom_stem, _next_classroom_seq, _safe_name,
@@ -230,11 +231,13 @@ def session_action(model: SessionActionBody) -> dict:
                     "data": conflicts,
                 })
         info = d.session_start(klass, label, seats)
-        # ★ 4.2.3 开新课堂时把上一堂残留的课堂态清干净：
-        #   下发 / 小组竞赛 / 手动分组都不该带进新的一堂课。
+        # ★ 4.2.3 开新课堂时把上一堂残留的课堂态清干净：下发 / 手动分组不带进新课堂。
         d.assign_clear()
-        d.set_group_race(False)
-        d.set_group_mode(False)
+        # ★ 5.5.0：竞赛不强制关，按老师的课堂偏好恢复（设一次就一直保持）。
+        #   偏好存在 students_layout.autoRace 里，不随下课清 —— 见 layout.keep_pref。
+        _pref = keep_pref()
+        d.set_group_race(_pref["autoRace"])
+        d.set_group_mode(_pref["autoRace"])
         msg = "已开始上课"
         if info.get("klass"):
             # 班级名可能自带「班」字（初二3班），别再补一个变成「初二3班 班」。
@@ -369,12 +372,19 @@ def session_action(model: SessionActionBody) -> dict:
     except Exception:
         pass
 
-    # ★ 课堂整周期收尾：下发 / 小组竞赛 / 手动分组 / 扣分 / 积分全部清掉，
-    #   教师端回到"等下一次上课选班"的初始状态。
+    # ★ 课堂整周期收尾：下发 / 扣分 / 积分全部清掉，教师端回到"等下一次上课选班"。
+    #
+    # ★ 5.5.0 改了这里的两件事（课改需求："老师设置一次就每次打开保持状态"）：
+    #   ① 原来 `set_flag("students_layout","{}")` 把**整份**布局清空，连
+    #      "上次看的视图"都没了，老师每堂课都要重新点一次「分组」；
+    #      现在由 keep_pref() 清掉本堂的分组与卡片顺序，**保留 view / 自动竞赛**。
+    #   ② 原来强制 `set_group_race(False)`；现在按偏好恢复，竞赛开关跟着老师走。
+    #      榜数据仍由下面的 clear_points() 清空 —— 开关在、数据空，
+    #      学生端显示"竞赛进行中（等待作答）"，不会看到上一堂的排名。
     d.assign_clear()
-    d.set_group_race(False)
-    d.set_group_mode(False)    # 分组模式随小组竞赛一起复位
-    d.set_flag("students_layout", "{}")
+    _pref = keep_pref()
+    d.set_group_race(_pref["autoRace"])
+    d.set_group_mode(_pref["autoRace"])
     d.set_goal(None)            # 达标线回到自动，下一堂课重新跟随下发题数
     d.clear_deductions()
     d.clear_points()

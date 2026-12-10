@@ -20,11 +20,13 @@ import { teacherApi } from "@/lib/teacherApi";
 import { invoke, isShell } from "@/lib/tauri";
 import type { DiagInfo, TeacherNet, TeacherSettings } from "@/lib/apiTeacher";
 import UsagePanel from "./settings/UsagePanel";
+import ClassroomPrefPanel from "./settings/ClassroomPrefPanel";
 import ContentPanel from "./settings/ContentPanel";
 import DataMaintenancePanel from "./settings/DataMaintenancePanel";
 import type { PageKey } from "@/screens/TeacherMain";
 
 const TABS = [
+  { key: "classroom", label: "课堂偏好" },
   { key: "content", label: "题库与判分" },
   { key: "net", label: "网络与连接" },
   { key: "data", label: "数据与归档" },
@@ -41,7 +43,7 @@ export default function SettingsPage({
   /** 「使用方法」卡片里的直达链接：切到对应页面 */
   onGoPage?: (p: PageKey) => void;
 }) {
-  const [tab, setTab] = useState("content");
+  const [tab, setTab] = useState("classroom");
   const [info, setInfo] = useState<TeacherSettings | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -67,6 +69,7 @@ export default function SettingsPage({
       <Tabs tabs={TABS} active={tab} onChange={setTab} className="mb-4 shrink-0" />
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+        {tab === "classroom" ? <ClassroomPrefPanel /> : null}
         {tab === "content" ? <ContentPanel /> : null}
         {tab === "net" ? <NetPanel info={info} net={net} /> : null}
         {tab === "data" ? <DataPanel info={info} /> : null}
