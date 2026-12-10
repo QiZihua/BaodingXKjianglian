@@ -47,20 +47,15 @@ hidden += [
     "core.routers.health", "core.routers.bank", "core.routers.exam",
     "core.routers.profile", "core.routers.call", "core.routers.teacher",
 ]
-# ★ 5.2.0 内容链路（函数内 import，静态分析收不到，必须显式列）：
-#   content_service 在教师端启动内容服务；content_builder 做题库→内容包自动构建；
-#   teacher_grade 集中判分；remote/content_admin 是学生端/管理面路由。
-hidden += [
-    "src.contentpack", "src.content_builder",
-    "core.content_service", "core.content_patch", "core.remote_bank",
-    "core.services.teacher_grade",
-    "core.routers.content_admin", "core.routers.remote", "core.routers.assign",
-]
+# ★ 5.4.0：内容链路（content_service / content_builder / teacher_grade /
+#   remote / content_admin / remote_bank / content_patch）已整体删除，
+#   这里只剩函数内 import 的 assign 路由。
+hidden += ["core.routers.assign"]
 
-# ★ 5.2.0：把规则源文件作为 datas 打进去。content_builder 冻结后要算
-#   rule_patch.py / ruleengine.py 的 sha256 来决定内容包是否过期，而 PyInstaller
-#   默认只把 .py 编进 PYZ（没有物理文件）。放一份到 _internal/src/ 下，
-#   config._bundle() 正好指到那儿；体积代价 < 100KB。
+# ★ 把规则源文件作为 datas 打进去：冻结后仍需要物理文件做 sha256 校验
+#   （rule_patch / ruleengine 的版本判定），PyInstaller 默认只把 .py 编进 PYZ
+#   （没有物理文件）。放一份到 _internal/src/ 下，config._bundle() 正好指到那儿；
+#   体积代价 < 100KB。
 datas = [
     (os.path.join(ROOT, "src", "rule_patch.py"), "src"),
     (os.path.join(ROOT, "src", "ruleengine.py"), "src"),

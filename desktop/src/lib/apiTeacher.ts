@@ -601,117 +601,6 @@ export type SeatPlan = {
   message?: string;
 };
 
-/* ----------------------------- 5.2.0 内容管理 ----------------------------- */
-
-/** 内容服务状态 */
-export type ContentStatus = {
-  ok: boolean;
-  version: string;
-  previous_version: string;
-  port: number;
-  token: string;
-  question_count: number;
-  enabled_types: string[];
-  manifest: {
-    bank_version?: string;
-    source_hash?: string;
-    rule_patch_version?: string;
-    grader_engine_version?: string;
-    required_student_protocol?: string;
-    created_at?: string;
-    counts?: Record<string, number>;
-  };
-  versions: string[];
-  /** 待生效版本（导了补丁但还没到下课/没切换）—— 空串表示没有 */
-  pending_version?: string;
-  /** 本次导入实际走过的版本链（含自动链式补齐的中间版本） */
-  chain?: string[];
-  error: string;
-  /** 8.1 后台自动构建进度（顶栏状态徽标读这里） */
-  build: {
-    active: boolean;
-    stage: string;
-    version: string;
-    error: string;
-  };
-};
-
-/** 内容版本信息 */
-export type ContentVersion = {
-  version: string;
-  question_count: number;
-  created_at: string;
-  counts: Record<string, number>;
-};
-
-/** 增量补丁的逐题明细（预览与导入结果共用） */
-export type PatchChange = {
-  qid: number;
-  code: string;
-  type: string;
-  qtype?: string;
-  title: string;
-  /** add=新增题 del=删除题 mod=题干/素材等改动 score=只改评分口径 */
-  change: "add" | "del" | "mod" | "score";
-  fields: { name: string; old: string; new: string }[];
-  scores: { op: "plus" | "minus" | "edit"; text: string; from: string; to: string; was?: string }[];
-};
-
-export type PatchPreview = {
-  descriptor: {
-    base_version: string;
-    target_version: string;
-    created_at: string;
-    note: string;
-    removes: number;
-    files: number;
-    size: number;
-    name: string;
-  };
-  counts: {
-    added: number;
-    removed: number;
-    modified: number;
-    score_added: number;
-    score_removed: number;
-    score_edited: number;
-    questions_before: number;
-    questions_after: number;
-  };
-  items: PatchChange[];
-  truncated: number;
-  total: number;
-};
-
-/** 版本历史里的一行 */
-export type ContentHistoryItem = {
-  version: string;
-  questions: number;
-  counts: Record<string, number>;
-  rule_patch_version: string;
-  grader_engine_version: string;
-  created_at: string;
-  /** built=安装包内置/自动构建 patch=增量补丁 */
-  source: "built" | "patch" | string;
-  source_name: string;
-  /** 补丁的基线版本（built 为空） */
-  source_base?: string;
-  /** 补丁文件大小（字节） */
-  source_size?: number;
-  /** 补丁文件在本机补丁库里的绝对路径（用于「查看明细」） */
-  patch_path?: string;
-  current: boolean;
-  pending: boolean;
-};
-
-export type ContentHistory = {
-  ok: boolean;
-  items: ContentHistoryItem[];
-  pending: string;
-  versions: string[];
-  keep: number;
-};
-
 /* ----------------------------- 2026-12-10 运行诊断 ----------------------------- */
 
 /** 单条写连接的健康快照 */
@@ -724,35 +613,9 @@ export type DiagDbDetail = {
   readers: number;
 };
 
-/** 集中判分队列 */
-export type DiagGrade = {
-  queued: number;
-  running: number;
-  done: number;
-  failed: number;
-  rejected: number;
-  workers: number;
-  queue_max: number;
-};
-
-/** 运行诊断（/api/teacher/diag）：库写锁 / 判分队列 / 内容服务存活 / 网络 */
+/** 运行诊断（/api/teacher/diag）：成绩库写锁 / TCP 服务（5.4.0 起无判分队列与内容服务） */
 export type DiagInfo = {
   db: { instances?: number; details?: DiagDbDetail[]; error?: string };
-  grade: DiagGrade & { error?: string };
-  content: {
-    version?: string;
-    port?: number;
-    listening?: boolean;
-    error?: string;
-    question_count?: number;
-    selfcheck?: {
-      ok: boolean;
-      fails: number;
-      restarts: number;
-      error: string;
-      last_ok: number;
-    };
-  };
   net: {
     running: boolean;
     port: number;

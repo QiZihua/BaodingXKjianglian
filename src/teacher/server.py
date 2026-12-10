@@ -30,25 +30,6 @@ from .. import netproto, diaglog
 from core import events as kevents
 from . import db
 
-def _content_version() -> str:
-    """教师端当前内容包版本（供学生端感知题库热更新）。
-
-    ★ 为什么放在 poll_ack 里：学生端启动时只拉一次索引，之后不再刷新。
-      教师端下课后切了带新题 / 删了题的版本，已经在跑的学生端会一直显示
-      旧列表（机房学生机常常整节课不关机）。轮询每 2.5 秒一次，顺手带一个
-      十几字节的版本号，学生端发现变了就自己重拉索引。
-
-    延迟导入：core 与 src 互相依赖，模块加载期不能直接 import core。
-    学生端内核里没有 core.content_service（spec 已排除），导入失败返回空串
-    即可 —— 学生端自己不会走到这里。
-    """
-    try:
-        from core import content_service as cs
-        return str(cs.STATE.version or "")
-    except Exception:  # noqa: BLE001
-        return ""
-
-
 def _own_ips():
     """本机的全部 IP（回环 + 各网卡局域网地址 + 主机名解析结果）。
 
@@ -379,13 +360,6 @@ class TeacherServer:
             elif kind == "ping":
                 await asyncio.to_thread(self.db.touch, msg, ip)
                 self.stats["pings"] += 1
-                # 5.2.0：在 ack 中附带内容服务的 token 和端口，学生端用它们拉题库/素材
-                try:
-                    from core import content_service as _cs
-                    reply["content_token"] = _cs.token()
-                    reply["content_port"] = _cs.port()
-                except Exception:
-                    pass
             elif kind == "bye":
                 # ★ 学生端**正常退出**（关软件 / 关机）时会发这一条。
                 #   在线判据是"last_seen 在 15 分钟内"，那是为扛网络抖动；
@@ -547,8 +521,8 @@ class TeacherServer:
                 "calls": calls, "help": help_state, "assign": assign,
                 "ban_help": ban_help, "race": race, "points": points,
                 "pet": pet_data, "pet_celebrations": celebrations,
-                # 内容包版本：学生端据此判断要不要重拉索引（题库热更新）
-                "content_version": _content_version(),
+                # ★ 5.4.0：不再带 content_version —— 题库热更新随内容服务一起下线，
+                #   学生端用自己安装目录里的题库判分。
                 "server_now": time.time()}
 
     async def _on_help(self, msg, ip):

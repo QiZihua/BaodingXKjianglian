@@ -10,7 +10,7 @@
 #
 # ★ 5.2.0 起两端 sidecar 物理分离：
 #   teacher → core/core.spec          → xk-core-teacher-*.exe
-#   student → core/core.student.spec  → xk-core-student-*.exe（瘦壳，不含题库/规则）
+#   student → core/core.student.spec  → xk-core-student-*.exe（5.4.0 起自带题库与判分算子）
 #   每次按入口冻结后，再拷成 Tauri 认识的 binaries\xk-core-*.exe。
 #   后续只更新教师端时，学生端冻结产物不会被覆盖。
 #
@@ -121,8 +121,11 @@ if ($Entry -ne "student") {
 
 # 2) student
 if ($Entry -ne "teacher") {
-  # ★ 5.2.0 学生端是瘦壳：必须用 core.student.spec，绝不能复用教师端内核
-  if ($SkipFreeze) { Use-FrozenSidecar -From $studentFrozen -MinMB 12 } else { Freeze-Sidecar -SpecName "core.student.spec" -ExeName "xk-core-student.exe" -WorkName "core-student" -Archive $studentFrozen }
+  # ★ 学生端必须用 core.student.spec，绝不能复用教师端内核（两端依赖集不同：
+  #   学生端不含 src.teacher 成绩库，教师端不含部分学生端模块）。
+  # ★ 5.4.0 起学生端带完整判分算子（src.checker + ruleengine + docx/openpyxl/pptx），
+  #   体积约 26~30MB；若变小到 20MB 以下，说明 spec 的 excludes 又被加回了算子。
+  if ($SkipFreeze) { Use-FrozenSidecar -From $studentFrozen -MinMB 22 } else { Freeze-Sidecar -SpecName "core.student.spec" -ExeName "xk-core-student.exe" -WorkName "core-student" -Archive $studentFrozen }
   Write-Host "[2/3] Build student installer (MSVC + tauri + NSIS)..." -ForegroundColor Cyan
   & $psExe -ExecutionPolicy Bypass -File $buildShell -Entry student -Bundle 2>&1
   if ($LASTEXITCODE -ne 0) { Write-Error "student build failed"; exit 1 }

@@ -100,13 +100,8 @@ async def _lifespan(app: FastAPI):
             profile_router.start_watch()
         except Exception:                       # noqa: BLE001
             log.warning("教室呼叫轮询启动失败，求指教将不可用")
-        # 5.2.0：学生端后台加载远程题库（发现教师端 → 拉取索引）
-        try:
-            from . import remote_bank
-            remote_bank.load_async()
-            log.info("远程题库加载已启动（后台异步）")
-        except Exception:                       # noqa: BLE001
-            log.warning("远程题库加载启动失败，保持本地题库模式")
+        # ★ 5.4.0：题库回到学生端本机（安装目录的「题库」），
+        #   不再向教师端拉远程索引 —— 见 core/routers/bank.py 顶部说明。
     try:
         from .routers import call as call_router
         call_router.start()
@@ -127,19 +122,11 @@ async def _lifespan(app: FastAPI):
                             r.get("error"))
         except Exception:                   # noqa: BLE001
             log.warning("教师端服务启动异常（界面照常可用）")
-    # 5.2.0：教师端启动内容服务（独立端口 19101，供学生端拉取题库/素材/上传快照）
-    if kstate.STATE.mode == "teacher":
-        try:
-            from . import content_service as cs
-            st = cs.start()
-            if st.get("ok"):
-                log.info("内容服务已启动：port=%d version=%s questions=%d",
-                         st.get("port", 0), st.get("version", ""),
-                         st.get("question_count", 0))
-            else:
-                log.warning("内容服务启动失败：%s", st.get("error", "未知"))
-        except Exception:                   # noqa: BLE001
-            log.warning("内容服务启动异常")
+    # ★ 5.4.0：不再启动 19101 内容服务。
+    #   该服务是 5.2.0「瘦学生端 + 教师端集中判分」的配套（下发题库索引/素材、
+    #   接收答案快照）。判分回归学生端本机后它没有消费方，保留只会多一个
+    #   会「假活」的端口 —— 2026-12-10 课堂故障里正是它 accept 循环被打断后
+    #   让学生端评分全部失败。删掉即根治。
     try:
         yield
     finally:
@@ -294,12 +281,10 @@ def create_app(token: str = "", dev: bool = False) -> FastAPI:
     from .routers import assign as assign_router
     from .routers import bank as bank_router
     from .routers import call as call_router
-    from .routers import content_admin as content_admin_router
     from .routers import exam as exam_router
     from .routers import health as health_router
     from .routers import profile as profile_router
     from .routers import pets as pets_router
-    from .routers import remote as remote_router
     from .routers import teacher as teacher_router
 
     app.include_router(health_router.router)
@@ -310,6 +295,4 @@ def create_app(token: str = "", dev: bool = False) -> FastAPI:
     app.include_router(call_router.router)
     app.include_router(teacher_router.router)
     app.include_router(pets_router.router)
-    app.include_router(content_admin_router.router)
-    app.include_router(remote_router.router)
     return app

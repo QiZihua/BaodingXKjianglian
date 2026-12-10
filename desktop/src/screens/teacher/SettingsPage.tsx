@@ -1,7 +1,7 @@
 /* 设置页（5.2.1 重排为 5 组）
  *
  * 分组依据是「老师要干什么」，不是技术模块：
- *   题库与判分   —— 换题库 / 改评分规则 / 开判分题型（最常用，放第一）
+ *   题库与判分   —— 本机题库状态 / 重新读取题库（最常用，放第一）
  *   网络与连接   —— 端口、本机 IP、收发统计、连不上怎么查
  *   数据与归档   —— 成绩库、导入成绩包、归档与清空
  *   帮助与诊断   —— 使用方法 + 日志路径（出问题时要发给谁）
@@ -114,10 +114,9 @@ function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null
               由启动参数 <code>--teacher-port</code> / 环境变量 <code>XK_TEACHER_PORT</code> 决定，界面只读
             </span>
           </KV>
-          <KV k="内容服务">
-            <code className="rounded bg-card-alt px-1.5 py-0.5 text-[12px]">19101</code>
-            <span className="ml-2 text-[11.5px] text-ink-faint">
-              学生端从这里拉题面、传作答快照（防火墙要和 19100 一起放行）
+          <KV k="题库下发">
+            <span className="text-[11.5px] text-ink-faint">
+              不需要额外端口 —— 学生端用自己安装目录里的题库，教师端只发题号
             </span>
           </KV>
           <KV k="本机 IP">
@@ -164,11 +163,11 @@ function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null
         {(net?.stats?.discover ?? 0) === 0 ? (
           <div className="mt-2.5 rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[11.5px] leading-[1.7] text-warn">
             还没有学生机的广播探测到达。<b>学生机连不上时：</b>先确认与教师机同网段，
-            再查教师机防火墙是否放行 19100 与 19101。
+            再查教师机防火墙是否放行 19100。
           </div>
         ) : (
           <div className="mt-2.5 rounded-[8px] border border-brand/25 bg-brand-soft px-3 py-2 text-[11.5px] leading-[1.7] text-brand-dark">
-            学生机连不上时：先确认与教师机同网段，再查教师机防火墙是否放行 19100 与 19101。
+            学生机连不上时：先确认与教师机同网段，再查教师机防火墙是否放行 19100。
           </div>
         )}
       </Card>
@@ -184,8 +183,9 @@ function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null
  * 现场最缺的不是日志，而是「一眼看出哪条链路死了」：以前只有结果，没有原因。
  * 这里把三条链路摊开：
  *   · 成绩库：写事务有没有被占住（写锁泄漏 = 全班写不进去）
- *   · 判分队列：排队多少、失败多少（队列打满 = 学生端 429）
- *   · 内容服务：端口在听吗、自检通过吗（accept 死掉时端口还在，最容易骗人）
+ *   · 学生端连接：19100 在听吗（不在听 = 学生成绩上报收不到）
+ *   ★ 5.4.0：判分已回到学生机本机，教师端没有判分队列与内容服务，
+ *     这两条从诊断里去掉 —— 它们不会再是故障源。
  * 一旦哪条不对，直接点「重启内核」，不用去任务管理器杀进程。
  */
 function DiagCard() {
@@ -212,10 +212,6 @@ function DiagCard() {
 
   const dbLocked = !!(d?.db?.details ?? []).some((x) => x.write_txn_open);
   const recovered = (d?.db?.details ?? []).reduce((n, x) => n + (x.txn_recoveries || 0), 0);
-  const contentOk = !!d?.content?.listening && (d?.content?.selfcheck?.ok ?? true)
-    && !d?.content?.error;
-  const queued = d?.grade?.queued ?? 0;
-  const failed = d?.grade?.failed ?? 0;
 
   const restart = async () => {
     setBusy(true);
@@ -243,8 +239,8 @@ function DiagCard() {
           <Badge tone="danger">读不到</Badge>
         ) : dbLocked ? (
           <Badge tone="danger">成绩库被锁</Badge>
-        ) : !contentOk ? (
-          <Badge tone="danger">内容服务异常</Badge>
+        ) : !(d?.net?.running) ? (
+          <Badge tone="danger">学生端连不上</Badge>
         ) : (
           <Badge tone="ok">正常</Badge>
         )}
@@ -263,27 +259,10 @@ function DiagCard() {
               </span>
             )}
           </KV>
-          <KV k="判分队列">
+          <KV k="判分方式">
             <span className="text-ink-sub">
-              排队 <b className="tnum">{queued}</b> / 上限 <b className="tnum">{d?.grade?.queue_max ?? 0}</b>
-              ，判分中 <b className="tnum">{d?.grade?.running ?? 0}</b>
-              ，失败 <b className="tnum">{failed}</b>
+              学生机本机判分（每台自己算分，只有成绩报上来）
             </span>
-          </KV>
-          <KV k="内容服务">
-            {contentOk ? (
-              <span className="text-ink-sub">
-                端口 {d?.content?.port ?? 19101} 正常
-                {d?.content?.version ? ` · 版本 ${d.content.version.slice(0, 12)}` : ""}
-                {(d?.content?.selfcheck?.restarts ?? 0) > 0
-                  ? `（自检已自动重启 ${d!.content.selfcheck!.restarts} 次）`
-                  : ""}
-              </span>
-            ) : (
-              <span className="text-danger">
-                {d?.content?.error || "内容服务没在接收连接 —— 学生端这时交不上卷"}
-              </span>
-            )}
           </KV>
           <KV k="学生端连接">
             <span className="text-ink-sub">
@@ -577,12 +556,13 @@ function HelpPanel({
           </KV>
           <KV k="判分异常">
             <span className="text-[12px] text-ink-sub">
-              先在「题库与判分」核对当前版本与题型开关 —— 题型没开，学生交卷会判分失败。
+              判分在每台学生机本机完成。学生报「判分失败」时，先在那台机器上看
+              「设置 → 题库与判分」题库是否加载，再检查 Office 是否已保存关闭文档。
             </span>
           </KV>
           <KV k="学生连不上">
             <span className="text-[12px] text-ink-sub">
-              先看本机 IP 与收发统计，再查防火墙是否放行 19100/19101。
+              先看本机 IP 与收发统计，再查防火墙是否放行 19100。
               <button type="button" className="ml-1 text-brand-dark underline" onClick={onGoNet}>
                 去网络设置
               </button>

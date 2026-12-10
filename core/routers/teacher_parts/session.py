@@ -264,16 +264,9 @@ def session_action(model: SessionActionBody) -> dict:
 
     info, arr = d.session_end()
 
-    # ★ 5.2.1：下课是内容补丁的切换点 —— 待生效的新题库/评分规则在这里正式生效。
-    #   放在 session_end() 之后：本节所有判分都已经用旧版本算完，不会串版本。
+    # ★ 5.4.0：内容补丁（题库/规则热更新）随内容服务一起下线。
+    #   题库现在跟着学生端安装包走，「待生效版本在下课切换」这条链路不再存在。
     switched = ""
-    try:
-        from .. import content_service as _cs
-        r = _cs.apply_pending()
-        if r.get("applied"):
-            switched = str(r.get("version") or "")
-    except Exception:  # noqa: BLE001
-        switched = ""
     ts = int(time.time())
     started = int(info.get("started_at") or ts)
     session_klass = str(info.get("klass") or "").strip() or "未选班级"

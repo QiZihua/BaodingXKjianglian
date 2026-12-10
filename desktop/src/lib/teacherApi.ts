@@ -46,10 +46,7 @@ import type {
   RosterOrphan,
   RosterHistory,
   SeatPlan,
-  ContentStatus,
   DiagInfo,
-  PatchPreview,
-  ContentHistory,
 } from "./apiTeacher";
 
 /** 顶栏筛选：班级 / 日期 / 是否含演示记录 */
@@ -455,44 +452,13 @@ export const teacherApi = {
       normalized: number;
     }>("/api/teacher/roster/parse-xlsx", { name, b64 }),
 
-  // ---- 5.2.0 内容管理 ----
-  /** 内容服务状态（版本、题数、题型开关、已安装版本列表） */
-  contentStatus: () => request<ContentStatus>("/api/teacher/content/status"),
-  /** 运行诊断：库写锁 / 判分队列 / 内容服务存活（2026-12-10 故障后加的） */
+  // ---- 5.4.0 本机题库 ----
+  /** 运行诊断：成绩库写锁 / TCP 服务存活（内容服务与集中判分已下线） */
   diag: () => request<DiagInfo>("/api/teacher/diag"),
-  /** 导入 xkpack 补丁包 */
-  contentImport: (path: string) =>
-    post<ContentStatus>("/api/teacher/content/import", { path }),
-  /** 切换到指定版本 */
-  contentActivate: (version: string) =>
-    post<ContentStatus>("/api/teacher/content/activate", { version }),
-  /** 回滚到上一版本 */
-  contentRollback: () => post<ContentStatus>("/api/teacher/content/rollback", {}),
-  /** 设置开放远程判分的题型 */
-  contentEnabledTypes: (types: string[]) =>
-    post<ContentStatus>("/api/teacher/content/enabled-types", { types }),
-  /** 手动重试题库内容自动构建（顶栏失败态按钮） */
-  contentRebuild: () => post<ContentStatus>("/api/teacher/content/rebuild", {}),
-
-  // ---- 5.2.1 增量补丁 / 版本历史 / 下课后生效 ----
-  /** 只试算：返回逐题明细，不改动任何数据 */
-  contentPatchPreview: (path: string) =>
-    post<PatchPreview>("/api/teacher/content/patch/preview", { path }),
-  /** 应用增量补丁；now=false 且正在上课时记为「待生效」 */
-  contentPatchImport: (path: string, now = false) =>
-    post<ContentStatus>("/api/teacher/content/patch/import", { path, now }),
-  /** 版本历史（含来源与当前/待生效标记） */
-  contentHistory: () => request<ContentHistory>("/api/teacher/content/history"),
-  /** 紧急立即切换待生效版本 */
-  contentPendingApply: () =>
-    post<{ applied: boolean; version: string; reason?: string }>(
-      "/api/teacher/content/pending/apply",
-      {},
-    ),
-  /** 取消待生效版本 */
-  contentPendingClear: () =>
-    post<{ cleared: boolean; version: string; status: ContentStatus }>(
-      "/api/teacher/content/pending/clear",
+  /** 重新读取本机题库（替换题库文件后用，不用重启软件） */
+  bankReload: () =>
+    post<{ status: string; message: string; total: number; load_ms: number; at: string }>(
+      "/api/bank/reload",
       {},
     ),
 };

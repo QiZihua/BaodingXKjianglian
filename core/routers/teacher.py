@@ -173,36 +173,22 @@ def _local_ips() -> list:
 
 @router.get("/diag")
 def diag() -> dict:
-    """运行诊断：库写锁 / 判分队列 / 内容服务存活。
+    """运行诊断：成绩库写锁 / TCP 服务存活。
 
     ★ 2026-12-10 恶性故障的教训：现场只有「不能评分」「结束下发失败」这种
-      结果，看不到原因。这个接口把三条链路的活体状态一次摊开，
+      结果，看不到原因。这个接口把教师端两条写库链路的活体状态摊开，
       老师截图就能定位，不用等拷日志。
+    ★ 5.4.0 起判分已回到学生端本机，教师端不再有判分队列与内容服务，
+      本条诊断只报告成绩库与 TCP 服务。
     """
-    out = {"db": {}, "grade": {}, "content": {}, "net": {}}
+    # ★ 5.4.0：集中判分与内容服务已下线，诊断只留「教师端写库」与「TCP 服务」。
+    #   判分已经回到学生端本机，教师端这边只有成绩上报/下发/下课会写库。
+    out = {"db": {}, "net": {}}
     try:
         from src.teacher import db as tdb
         out["db"] = tdb.shared_health()
     except Exception as e:  # noqa: BLE001
         out["db"] = {"error": "%s: %s" % (type(e).__name__, e)}
-    try:
-        from ..services import teacher_grade
-        out["grade"] = teacher_grade.stats()
-    except Exception as e:  # noqa: BLE001
-        out["grade"] = {"error": "%s: %s" % (type(e).__name__, e)}
-    try:
-        from .. import content_service as cs
-        st = cs.status()
-        out["content"] = {
-            "version": st.get("version") or "",
-            "port": st.get("port"),
-            "listening": bool(st.get("listening")),
-            "error": st.get("error") or "",
-            "selfcheck": dict(st.get("selfcheck") or {}),
-            "question_count": st.get("question_count"),
-        }
-    except Exception as e:  # noqa: BLE001
-        out["content"] = {"error": "%s: %s" % (type(e).__name__, e)}
     try:
         ns = server_state()
         ns.pop("ips", None)
