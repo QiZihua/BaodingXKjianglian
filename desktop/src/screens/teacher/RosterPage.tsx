@@ -33,8 +33,21 @@ function splitLine(line: string): string[] {
   return [cells[0] ?? "", cells[1] ?? "", cells[2] ?? ""];
 }
 
-export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
+export default function RosterPage({
+  klass: lockedKlass,
+  compact = false,
+}: {
+  klass?: string;
+  /** 抽屉模式（5.5.0）：★★★★
+   *  原来用 `xl:grid-cols-[360px_1fr]` —— 断点看的是**视口宽度**，不是容器宽度。
+   *  1920 屏上 xl 生效，而抽屉只有 620px，于是 360px 固定列 + 剩余约 240px，
+   *  名单表的「班级/姓名/机位/来源」挤成一团，用户以为点了没反应。
+   *  compact 时改用固定的两栏（340px + 1fr），不再受视口影响。 */
+  compact?: boolean;
+}) {
   const toast = useToast();
+  /** 「确认导入」按钮的位置：从历史生成后滚过去，避免老师以为没反应 */
+  const commitRef = useRef<HTMLDivElement | null>(null);
   const [rows, setRows] = useState<RosterRow[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [strict, setStrict] = useState(true);
@@ -205,7 +218,19 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
         return;
       }
       setPreview(r.rows.map((h) => [h.klass, h.student, ""]));
-      toast.push({ message: `从历史找到 ${r.rows.length} 人，确认后点「确认导入」`, tone: "ok" });
+      /* ★ 5.5.0 修复「点了像没反应」：结果填在左栏下方的预览区，
+         抽屉里要往下滚才看得到。这里滚过去，并给 toast 一个直达动作。 */
+      window.setTimeout(() => {
+        commitRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 80);
+      toast.push({
+        message: `从历史找到 ${r.rows.length} 人，确认后点「确认导入」`,
+        tone: "ok",
+        action: {
+          label: "去确认",
+          onClick: () => commitRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }),
+        },
+      });
     } catch (e) {
       toast.push({ message: e instanceof ApiError ? e.message : "读不到历史", tone: "warn" });
     } finally {
@@ -408,7 +433,8 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
 
       <div
         className={cn(
-          "grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-[360px_1fr]",
+          "grid min-h-0 flex-1 grid-cols-1 gap-3",
+          compact ? "grid-cols-[340px_1fr]" : "xl:grid-cols-[360px_1fr]",
           table === "seat" && "hidden",
         )}
       >
@@ -505,15 +531,17 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
                     </div>
                   ))}
                 </div>
-                <Button
-                  size="md"
-                  variant="primary"
-                  className="mt-2 w-full"
-                  disabled={busy === "import"}
-                  onClick={() => void doImport("paste")}
-                >
-                  {busy === "import" ? "导入中…" : `确认导入 ${preview.length} 行`}
-                </Button>
+                <div ref={commitRef}>
+                  <Button
+                    size="md"
+                    variant="primary"
+                    className="mt-2 w-full"
+                    disabled={busy === "import"}
+                    onClick={() => void doImport("paste")}
+                  >
+                    {busy === "import" ? "导入中…" : `确认导入 ${preview.length} 行`}
+                  </Button>
+                </div>
               </div>
             ) : null}
 

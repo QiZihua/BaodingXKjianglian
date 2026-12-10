@@ -13,6 +13,7 @@ import { Badge, Button, Card, TextArea, TextInput } from "@/components/ui/kit";
 import Empty from "@/components/ui/Empty";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
+import { seatInfoOf } from "@/screens/teacher/students/StuCard";
 import { ApiError } from "@/lib/api";
 import { teacherApi } from "@/lib/teacherApi";
 import type {
@@ -157,8 +158,15 @@ export default function RewardPage({ students, loading, klass, onOpenPetGrant }:
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return students;
-    return students.filter((s) =>
-      s.student.toLowerCase().includes(q) || s.host.toLowerCase().includes(q));
+    return students.filter((s) => {
+      const seat = seatInfoOf(s).text;
+      return (
+        s.student.toLowerCase().includes(q) ||
+        s.host.toLowerCase().includes(q) ||
+        // ★ 老师是按座位找人的（"03 号机那个"），机号必须能搜到
+        (seat && seat.includes(q))
+      );
+    });
   }, [students, search]);
 
   const targets = useMemo<TeacherRewardTarget[]>(() => {
@@ -411,8 +419,10 @@ export default function RewardPage({ students, loading, klass, onOpenPetGrant }:
                           ) : null}
                         </span>
                         <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", s.online ? "bg-ok" : "bg-ink-faint")} />
-                        <span className="tnum shrink-0 text-[11px] text-ink-faint">
-                          {s.host || "—"}
+                        {/* ★ 5.5.0：原来显示计算机名（pc-114），老师要按座位找人还得换算；
+                            改成「机号 + 姓名」，与卡片、呼叫窗、抽屉同一口径。 */}
+                        <span className="tnum shrink-0 rounded-[4px] bg-card-alt px-1 text-[11px] text-ink-sub">
+                          {seatInfoOf(s).text || "—"}
                         </span>
                         <span className="truncate">{s.student}</span>
                       </button>

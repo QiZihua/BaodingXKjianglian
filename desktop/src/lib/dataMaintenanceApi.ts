@@ -10,7 +10,13 @@ export type Finding = {
   severity: "info" | "warn" | "danger"; actionable: boolean; count: number;
 };
 export type ScanResult = { findings: Finding[]; checkedAt: number };
-export type RowItem = Record<string, unknown> & { id?: number };
+export type RowItem = Record<string, unknown> & {
+  id?: number;
+  /** ★ 5.5.0：空串 = 可清理；非空 = 受保护原因（近 7 天 / 进行中的课堂 / 系统设置…）。
+   *  以前前端拿不到这个信息，勾了受保护的行点清理会被后端静默拒绝，列表不变，
+   *  老师看到的就是「删了还在」。 */
+  _protected?: string;
+};
 export type QuarantineItem = {
   id: number; batchId: string; table: string; refId: string;
   klass: string; student: string; reason: string; operator: string;

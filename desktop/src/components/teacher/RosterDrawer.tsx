@@ -34,7 +34,7 @@ export default function RosterDrawer({
         aria-hidden
       />
       <aside
-        className="anim-drawer-in fixed top-0 right-0 z-50 flex h-full w-[620px] max-w-[94vw] flex-col border-l border-line bg-card shadow-[-8px_0_24px_rgba(27,34,51,.10)]"
+        className="anim-drawer-in fixed top-0 right-0 z-50 flex h-full w-[980px] max-w-[94vw] flex-col border-l border-line bg-card shadow-[-8px_0_24px_rgba(27,34,51,.10)]"
         role="dialog"
         aria-label="名单管理"
       >
@@ -54,8 +54,11 @@ export default function RosterDrawer({
           </button>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          <RosterPage klass={klass} />
+        {/* ★ 5.5.0：容器必须是 flex 列（不是 overflow-y-auto）。
+            原来包在滚动容器里，RosterPage 内部的 min-h-0/flex-1 拿不到确定高度，
+            右栏名单表的滚动区高度塌陷 —— 表现为"点了从已有成绩生成没反应"。 */}
+        <div className="flex min-h-0 flex-1 flex-col p-4">
+          <RosterPage klass={klass} compact />
         </div>
       </aside>
     </>

@@ -130,8 +130,16 @@ def data_rows(_db, kind: str, limit=50, offset=0) -> dict:
     cur = _db.q.execute(
         'SELECT * FROM "%s" WHERE %s ORDER BY id DESC LIMIT ? OFFSET ?'
         % (rule["table"], rule["where"]), (limit, offset))
-    return {"items": [dict(zip(cols, r)) for r in cur.fetchall()],
-            "columns": cols, "table": rule["table"]}
+    # ★ 5.5.0：把「这一行能不能删」连同原因一起回给前端。
+    #   以前前端只能拿到行数据，勾了受保护的行点清理 → 后端静默拒绝（moved=0,
+    #   refused=[{reason:"近 7 天数据不可删除"}]），列表没变，老师看到的就是
+    #   "删了还在"。现在前端能提前标出受保护行、并解释为什么。
+    items = []
+    for r in cur.fetchall():
+        row = dict(zip(cols, r))
+        row["_protected"] = _protect(_db, rule["table"], row)
+        items.append(row)
+    return {"items": items, "columns": cols, "table": rule["table"]}
 
 
 def data_backup(_db) -> dict:
