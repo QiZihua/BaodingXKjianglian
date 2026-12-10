@@ -8,14 +8,15 @@
  * ★ 礼包不是直接弹内容：学生端先收到未拆封卡片，点了「拆开礼包」才显示弹层。
  *   教师端这一页只负责写清楚内容与范围，不假装能控制学生什么时候拆。
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Badge, Button, Card, TextArea, TextInput } from "@/components/ui/kit";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Badge, Button, Card, Select, TextArea, TextInput } from "@/components/ui/kit";
 import Empty from "@/components/ui/Empty";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
 import { seatInfoOf } from "@/screens/teacher/students/StuCard";
 import { ApiError } from "@/lib/api";
 import { teacherApi } from "@/lib/teacherApi";
+import { petApi } from "@/lib/apiPets";
 import type {
   RewardKind,
   RewardScope,
@@ -40,13 +41,26 @@ const SCOPES: { key: RewardScope; label: string }[] = [
   { key: "groups", label: "部分小组" },
   { key: "class", label: "全班" },
 ];
-const KINDS: { key: RewardKind; label: string }[] = [
-  { key: "url", label: "网址" },
-  { key: "text", label: "文字" },
-  { key: "pet", label: "宠物（填 id）" },
-  { key: "petEgg", label: "宠物蛋（填数量）" },
-  { key: "shard", label: "碎片（填数量）" },
+/* ★ 5.5.3 统一发放：6 种类型都在**这一页**完成。
+ *   旧版只有 url/text 真走发礼包；pet/petEgg/shard 点发送会跳去补偿弹窗
+ *   （`onOpenPetGrant` 后直接 return），学生根本收不到礼包卡。
+ *   现在四种钱包类同走 /reward/send：既写礼包卡，也落服务端账。 */
+const KINDS: { key: RewardKind; label: string; hint: string }[] = [
+  { key: "text", label: "文字寄语", hint: "学生拆开看到一段话" },
+  { key: "url", label: "网址", hint: "点开是局域网小游戏" },
+  { key: "points", label: "星 / 积分", hint: "钱包加星，等于课堂积分" },
+  { key: "shard", label: "碎片", hint: "攒够可在宠物页兑换" },
+  { key: "petEgg", label: "宠物蛋", hint: "去宠物页孵化" },
+  { key: "pet", label: "指定宠物", hint: "直接获得这一只" },
 ];
+
+/** 钱包类（同时进账） */
+const WALLET_KINDS: RewardKind[] = ["points", "shard", "petEgg", "pet"];
+/** 需要数量的类型 */
+const AMOUNT_KINDS: RewardKind[] = ["points", "shard", "petEgg"];
+const RARITY_LABEL: Record<string, string> = {
+  normal: "普通", rare: "稀有", epic: "史诗", legend: "传说",
+};
 
 const URL_RE = /^https?:\/\/\S+$/i;
 
@@ -82,7 +96,10 @@ function statusOf(x: TeacherRewardItem): { label: string; tone: "brand" | "ok" |
   return { label: "已送达", tone: "brand" };
 }
 
-export default function RewardPage({ students, loading, klass, onOpenPetGrant }: Props) {
+export default function RewardPage({
+  students, loading, klass, onOpenPetGrant, initialStudents,
+}: Props & { /** ★ 5.5.3：从学生抽屉/宠物页进来时预选这些人 */
+  initialStudents?: string[] }) {
   const toast = useToast();
   const [scope, setScope] = useState<RewardScope>("students");
   const [kind, setKind] = useState<RewardKind>("url");
@@ -91,6 +108,10 @@ export default function RewardPage({ students, loading, klass, onOpenPetGrant }:
   const [groupSel, setGroupSel] = useState<Set<string>>(new Set());
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
+  /* ★ 5.5.3：数量与宠物改为显式字段（以前让老师往文字框里敲数字） */
+  const [amount, setAmount] = useState("1");
+  const [petId, setPetId] = useState("");
+  const [catalog, setCatalog] = useState<{ id: string; name: string; rarity: string }[]>([]);
   const [touched, setTouched] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -101,6 +122,19 @@ export default function RewardPage({ students, loading, klass, onOpenPetGrant }:
     assignMode: "sequential" | "snake";
     groups: Group[];
   }>({ groupSize: 6, assignMode: "snake", groups: [] });
+
+  /* 预选（5.5.3）：从"给学生发奖励"进来时直接勾好，少点两次 */
+  const presetApplied = useRef(false);
+  useEffect(() => {
+    if (presetApplied.current || !initialStudents?.length || !students.length) return;
+    presetApplied.current = true;
+    const want = new Set(initialStudents.map((n) => String(n).trim()).filter(Boolean));
+    const keys = students.filter((s) => want.has(s.student)).map(keyOf);
+    if (keys.length) {
+      setScope("students");
+      setSelected(new Set(keys));
+    }
+  }, [initialStudents, students]);
 
   const byKey = useMemo(
     () => new Map(students.map((s) => [keyOf(s), s])),
@@ -147,6 +181,17 @@ export default function RewardPage({ students, loading, klass, onOpenPetGrant }:
       setHistoryLoading(false);
     }
   }, []);
+
+  /* 宠物选择器：只在切到「指定宠物」时才拉目录（60 只，不必常驻） */
+  useEffect(() => {
+    if (kind !== "pet" || catalog.length) return;
+    let alive = true;
+    void petApi
+      .catalog()
+      .then((r) => { if (alive) setCatalog(r.items || []); })
+      .catch(() => { /* 拉不到就留空，用户可重开面板 */ });
+    return () => { alive = false; };
+  }, [kind, catalog.length]);
 
   useEffect(() => {
     void loadHistory();
@@ -203,8 +248,16 @@ export default function RewardPage({ students, loading, klass, onOpenPetGrant }:
   }, [scope, groups, groupSel, targets.length]);
 
   const urlOk = kind !== "url" || URL_RE.test(content.trim());
-  const canSend = !sending && !loading && targets.length > 0 &&
-    !!content.trim() && urlOk;
+  /* ★ 5.5.3：必填项按类型判断。
+     旧版是 `!!content.trim()` 一刀切 —— 钱包类（星/碎片/蛋）正文可以留空，
+     但按钮会一直是灰的，老师会以为"这个功能没实装"。 */
+  const contentOk = kind === "url" || kind === "text" ? !!content.trim() : true;
+  const amountNum = Number(amount);
+  const amountOk = !AMOUNT_KINDS.includes(kind)
+    || (Number.isInteger(amountNum) && amountNum >= 1 && amountNum <= 1000);
+  const petOk = kind !== "pet" || !!petId;
+  const canSend = !sending && !loading && targets.length > 0
+    && contentOk && urlOk && amountOk && petOk;
 
   const toggle = (set: Set<string>, key: string, setFn: (s: Set<string>) => void) => {
     const next = new Set(set);
@@ -218,7 +271,9 @@ export default function RewardPage({ students, loading, klass, onOpenPetGrant }:
       setError("先从左侧选学生、小组或全班。");
       return;
     }
-    if (!content.trim()) {
+    /* ★ 5.5.3：只有「礼包卡」类（网址 / 文字）才需要正文；
+       钱包类要的是数量或宠物，正文可选（可以留一句说明）。 */
+    if ((kind === "url" || kind === "text") && !content.trim()) {
       setError(kind === "url" ? "请填要打开的网址。" : "请填奖励文字。");
       return;
     }
@@ -226,19 +281,44 @@ export default function RewardPage({ students, loading, klass, onOpenPetGrant }:
       setError("网址要以 http:// 或 https:// 开头，且不能有空格。");
       return;
     }
-    if (kind === "pet" || kind === "petEgg" || kind === "shard") {
-      onOpenPetGrant?.(targets.map((t) => t.student));
+    if (kind === "pet" && !petId.trim()) {
+      setError("请先选择要发放的宠物。");
       return;
+    }
+    if (AMOUNT_KINDS.includes(kind)) {
+      const n = Number(amount);
+      if (!Number.isInteger(n) || n < 1 || n > 1000) {
+        setError("数量要是 1~1000 的整数。");
+        return;
+      }
     }
     setSending(true);
     setError("");
     try {
       const r = await teacherApi.rewardSend({
         scope, scopeLabel, targets, kind,
-        title: title.trim(), content: content.trim(),
+        title: title.trim(),
+        content: content.trim() || (kind === "pet" ? petId : ""),
+        amount: AMOUNT_KINDS.includes(kind) ? Number(amount) : undefined,
+        petId: kind === "pet" ? petId : undefined,
         klass: klass || undefined,
       });
-      toast.push({ message: r.message || `已写入 ${r.sent} 份礼包`, tone: "ok" });
+      /* 钱包失败必须让老师看见：以前后端 except 掉，界面上永远显示"已发 N 份" */
+      const failed = r.walletFailed || [];
+      if (failed.length) {
+        toast.push({
+          message: `礼包已发 ${r.sent} 份，但 ${failed.length} 份钱包没到账`,
+          detail: failed.slice(0, 3).map((x) => `${x.student}：${x.reason}`).join("；"),
+          tone: "danger",
+        });
+      } else if (r.walletOk) {
+        toast.push({
+          message: `已发 ${r.sent} 份礼包，钱包同步到账 ${r.walletOk} 份`,
+          tone: "ok",
+        });
+      } else {
+        toast.push({ message: r.message || `已写入 ${r.sent} 份礼包`, tone: "ok" });
+      }
       await loadHistory(true);
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : "礼包没发出去，请重试";
@@ -473,6 +553,7 @@ export default function RewardPage({ students, loading, klass, onOpenPetGrant }:
                     setError("");
                     setTouched(false);
                   }}
+                  title={k.hint}
                   className={cn(
                     "rounded-[6px] px-2.5 py-1 text-[12px] transition-colors dur-fast",
                     kind === k.key
@@ -524,7 +605,7 @@ export default function RewardPage({ students, loading, klass, onOpenPetGrant }:
                   </div>
                 ) : null}
               </div>
-            ) : (
+            ) : kind === "text" ? (
               <div className="mb-3">
                 <label className="mb-1.5 block text-[12px] text-ink-sub">
                   文字内容 <span className="text-danger">*</span>
@@ -543,6 +624,68 @@ export default function RewardPage({ students, loading, klass, onOpenPetGrant }:
                   <div id="reward-content-error" role="alert" className="mt-1 text-[11.5px] text-danger">奖励文字不能为空。</div>
                 ) : null}
               </div>
+            ) : kind === "pet" ? (
+              <div className="mb-3">
+                <label className="mb-1.5 block text-[12px] text-ink-sub">
+                  选一只宠物 <span className="text-danger">*</span>
+                </label>
+                <Select
+                  value={petId}
+                  onChange={setPetId}
+                  options={catalog.map((p) => ({
+                    value: p.id,
+                    label: `${p.name} · ${RARITY_LABEL[p.rarity] || p.rarity}`,
+                  }))}
+                  className="w-full"
+                  ariaLabel="选择要发放的宠物"
+                />
+                <div className="mt-1.5 text-[11.5px] leading-5 text-ink-faint">
+                  {catalog.length
+                    ? `共 ${catalog.length} 只。学生已经在养的同一只会记为发放失败，不会重复获得。`
+                    : "正在读取宠物目录…"}
+                </div>
+              </div>
+            ) : (
+              /* 数量：星 / 碎片 / 蛋 —— 以前这里是个「文字内容」框，让老师往里敲数字 */
+              <div className="mb-3">
+                <label className="mb-1.5 block text-[12px] text-ink-sub">
+                  发放数量 <span className="text-danger">*</span>
+                </label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[1, 3, 5, 10].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setAmount(String(n))}
+                      className={cn(
+                        "h-8 min-w-[34px] rounded-[8px] border px-2 text-[12px] tnum transition-colors dur-fast",
+                        Number(amount) === n
+                          ? "border-brand bg-brand-soft font-medium text-brand-dark"
+                          : "border-line text-ink-sub hover:border-brand/40",
+                      )}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                  <TextInput
+                    value={amount}
+                    onChange={setAmount}
+                    className="h-8 w-[84px] text-[12px]"
+                    ariaLabel="发放数量"
+                  />
+                  <span className="text-[11.5px] text-ink-faint">1 ~ 1000</span>
+                </div>
+                <div className="mt-1.5 text-[11.5px] leading-5 text-ink-faint">
+                  每人加 {amount || "?"} 个，下面是可选的说明文字（学生拆开礼包时一起看到）。
+                </div>
+                <TextInput
+                  value={content}
+                  onChange={setContent}
+                  placeholder="可选：全班这次都很棒，追加奖励"
+                  ariaLabel="可选说明"
+                  className="mt-2 w-full"
+                />
+              </div>
             )}
 
             <div className="flex items-center gap-3 rounded-[10px] border border-dashed border-line-strong bg-card-alt px-3 py-3">
@@ -552,7 +695,15 @@ export default function RewardPage({ students, loading, klass, onOpenPetGrant }:
                   {title.trim() || "老师送来的奖励"}
                 </div>
                 <div className="mt-1 break-all text-[11.5px] leading-5 text-ink-sub">
-                  {content.trim() || (kind === "url" ? "还没填网址" : "还没填奖励文字")}
+                  {kind === "url"
+                    ? (content.trim() || "还没填网址")
+                    : kind === "text"
+                      ? (content.trim() || "还没填奖励文字")
+                      : kind === "pet"
+                        ? (petId
+                            ? `获得宠物：${catalog.find((p) => p.id === petId)?.name || petId}`
+                            : "还没选宠物")
+                        : `每人 ${amount || "?"} 个${KINDS.find((k) => k.key === kind)?.label || ""}${content.trim() ? ` · ${content.trim()}` : ""}`}
                 </div>
                 <div className="mt-1 text-[11px] text-ink-faint">
                   学生先看到未拆封礼包，点「拆开礼包」后才显示上面这份内容。
@@ -574,7 +725,14 @@ export default function RewardPage({ students, loading, klass, onOpenPetGrant }:
                 variant="primary"
                 loading={sending}
                 disabled={!canSend}
-                title={!targets.length ? "先从左侧选接收对象" : !content.trim() ? "先填奖励内容" : !urlOk ? "网址格式不对" : "发送礼包"}
+                title={
+                  !targets.length ? "先从左侧选接收对象"
+                    : !contentOk ? (kind === "url" ? "先填要打开的网址" : "先填奖励文字")
+                      : !urlOk ? "网址格式不对"
+                        : !petOk ? "先选要发放的宠物"
+                          : !amountOk ? "数量要是 1~1000 的整数"
+                            : "发送礼包"
+                }
                 onClick={() => void send()}
               >
                 {sending ? "发送中…" : "发送礼包"}

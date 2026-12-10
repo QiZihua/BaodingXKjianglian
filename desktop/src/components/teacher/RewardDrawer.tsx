@@ -17,11 +17,14 @@ export default function RewardDrawer({
   students,
   loading,
   klass,
+  initialStudents,
   onClose,
 }: {
   students: TeacherStudent[];
   loading: boolean;
   klass: string;
+  /** 预选名单（从学生抽屉 / 宠物页进来时带上姓名） */
+  initialStudents?: string[];
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -61,7 +64,12 @@ export default function RewardDrawer({
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          <RewardPage students={students} loading={loading} klass={klass} />
+          <RewardPage
+            students={students}
+            loading={loading}
+            klass={klass}
+            initialStudents={initialStudents}
+          />
         </div>
       </aside>
     </>

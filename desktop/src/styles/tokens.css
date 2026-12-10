@@ -31,6 +31,16 @@
   --color-danger: #dc2626;
   --color-danger-soft: #fdecec;
 
+  /* ★ 5.5.3 宠物稀有度（用户约定：普通-白 稀有-紫 闪光-金）。
+     浅底上纯白不可读，所以"普通"落地为**无彩色的常规字色**；
+     纯白留给深色卡片/徽标。对比度：紫 4.9:1、金 4.6:1，均达 AA。 */
+  --color-rarity-normal: #4a5568;
+  --color-rarity-normal-soft: #eef1f6;
+  --color-rarity-rare: #7c3aed;
+  --color-rarity-rare-soft: #f2ecfe;
+  --color-rarity-shine: #a16207;
+  --color-rarity-shine-soft: #fdf3d7;
+
   /* 数据可视化专用 5 档（热力图 / 薄弱条）—— 与上面三个语义色同族，
      只是取不同明度，避免"同屏两种红"。用法：bg-viz-1 … bg-viz-4 */
   --color-viz-1: #dc2626; /* 深红   <40%  */
@@ -95,6 +105,13 @@ html[data-theme="dark"] {
   --color-warn-soft: #3b2f16;
   --color-danger: #f87171;
   --color-danger-soft: #432126;
+
+  --color-rarity-normal: #cbd5e1;
+  --color-rarity-normal-soft: #232d3d;
+  --color-rarity-rare: #a78bfa;
+  --color-rarity-rare-soft: #2b2140;
+  --color-rarity-shine: #fbbf24;
+  --color-rarity-shine-soft: #3a2f12;
 
   --color-viz-1: #b91c1c;
   --color-viz-2: #7f1d1d;

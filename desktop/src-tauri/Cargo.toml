@@ -1,7 +1,7 @@
 [package]
 name = "xk-desktop"
-version = "5.5.2"
-description = "信考讲练 5.5.2 · Windows 桌面壳"
+version = "5.5.3"
+description = "信考讲练 5.5.3 · Windows 桌面壳"
 edition = "2021"
 rust-version = "1.77"
 

@@ -77,10 +77,48 @@ export const petApi = {
 };
 
 /* ------------------------------------------------------------------
+   5.5.3：宠物规则默认值 —— 前端唯一真源（6 题/课口径）
+   ★ 改这里必须同步 src/teacher/db_parts/pets.py 的 DEFAULTS（一端 Python 内核、
+     一端 TS 前端，语言不同所以各存一份）。以前每个页面各写各的
+     `|| 10` / `|| 68` / `?? 0.30`，改了规则后学生端照样显示旧数字 ——
+     现在所有 fallback 一律走 petNum()，规则页「恢复默认」也用这份。
+   ------------------------------------------------------------------ */
+export const PET_DEFAULTS = {
+  points_per_question: 1,
+  box_cost_stars: 4,
+  box_egg_rate: 0.5,
+  box_shard_min: 4,
+  box_shard_max: 8,
+  box_shard_cost: 16,
+  pity_draws: 4,
+  train_cost_specific: 3,
+  train_cost_random: 1,
+  train_random_rate: 0.2,
+  upgrade_cost_sure: 10,
+  upgrade_cost_chance: 5,
+  upgrade_chance_rate: 0.3,
+  level_max: 10,
+  celebrate_seconds: 10,
+} as const;
+
+export const PET_RARITY_DEFAULTS = { normal: 0.55, rare: 0.33, shine: 0.12 };
+export const PET_DUPLICATE_DEFAULTS = { normal: 8, rare: 16, shine: 32 };
+
+export type PetNumKey = keyof typeof PET_DEFAULTS;
+
+/** 读配置数值：配置缺失/非法时回落到唯一真源，页面不再各写一份默认值 */
+export function petNum(cfg: Record<string, unknown> | undefined, key: PetNumKey): number {
+  const raw = cfg?.[key];
+  if (raw === undefined || raw === null || raw === "") return PET_DEFAULTS[key];
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : PET_DEFAULTS[key];
+}
+
+/* ------------------------------------------------------------------
    纯派生值（两端共用同一口径；不落库、不改 API 契约）
    ------------------------------------------------------------------ */
 export function distanceToBox(wallet: { points?: number } | undefined, config: Record<string, unknown> | undefined): number {
-  const cost = Number(config?.box_cost_stars ?? 10);
+  const cost = petNum(config, "box_cost_stars");
   return Math.max(0, cost - Number(wallet?.points ?? 0));
 }
 

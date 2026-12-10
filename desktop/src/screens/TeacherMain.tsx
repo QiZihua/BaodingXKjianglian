@@ -41,7 +41,7 @@ import OverviewPage from "@/screens/teacher/OverviewPage";
 import StudentsPage from "@/screens/teacher/StudentsPage";
 import WrongPage from "@/screens/teacher/WrongPage";
 import SettingsPage from "@/screens/teacher/SettingsPage";
-import PetGrantDialog from "@/components/teacher/pet/PetGrantDialog";
+import RewardDrawer from "@/components/teacher/RewardDrawer";
 import { NavIcon, SidebarToggleIcon, type NavIconName } from "@/components/icons";
 import LearnShell from "@/screens/teacher/LearnShell";
 import StudentMain from "@/screens/StudentMain";
@@ -315,7 +315,10 @@ export default function TeacherMain() {
   }, [page]);
   const [navCollapsed, setNavCollapsed] = useState(false);
   /* 5.3.2：宠物发奖励统一弹窗，null=关闭，字符串=预选学生 */
-  const [petGrantStudents, setPetGrantStudents] = useState<string[] | null>(null);
+  /* ★ 5.5.3 统一发放：整个教师端只有一个「发礼包」抽屉。
+   *   null = 关闭；[] = 打开不预选；["张三",...] = 打开并预选这些人。
+   *   原来还有一条「宠物补偿弹窗」的旁路（只能改钱包、不发礼包卡），已合并进来。 */
+  const [rewardPreset, setRewardPreset] = useState<string[] | null>(null);
   /* ★ 5.2.1：单个滑动选中条。只动 transform，不动 top/height；
      折叠侧栏、组标题、主题按钮都会改变按钮的 offsetTop，所以要重新量。 */
   const navInnerRef = useRef<HTMLDivElement | null>(null);
@@ -1319,6 +1322,7 @@ export default function TeacherMain() {
               onGoalChange={changeGoal}
               onRefresh={() => void load(true)}
               klass={klass}
+              onOpenReward={() => setRewardPreset([])}
             />
           ) : null}
 
@@ -1342,7 +1346,7 @@ export default function TeacherMain() {
               inClass={inClass}
               sessionKlass={sessionKlass}
               students={(students || []).map((s) => s.student)}
-              onOpenPetGrant={(names) => setPetGrantStudents(names)}
+              onOpenPetGrant={(names) => setRewardPreset(names || [])}
             />
           ) : null}
           {page === "settings" ? <SettingsPage net={net} onGoPage={setPage} /> : null}
@@ -1376,14 +1380,14 @@ export default function TeacherMain() {
         />
       ) : null}
 
-      {/* 5.3.2：宠物发奖励统一入口 */}
-      {petGrantStudents !== null ? (
-        <PetGrantDialog
+      {/* ★ 5.5.3：教师端唯一的发放入口 —— 奖励 / 积分 / 碎片 / 蛋 / 宠物 全在这里 */}
+      {rewardPreset !== null ? (
+        <RewardDrawer
+          students={students || []}
+          loading={loading}
           klass={sessionKlass || klass}
-          students={(students || []).map((s) => s.student)}
-          initialStudents={petGrantStudents}
-          onClose={() => setPetGrantStudents(null)}
-          onDone={() => void load()}
+          initialStudents={rewardPreset}
+          onClose={() => setRewardPreset(null)}
         />
       ) : null}
 

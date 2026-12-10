@@ -62,9 +62,10 @@ def main():
     assert db.pet_wallet("31", "甲")["shards"] == r["shards"]
     db.pet_grant("31", "甲", "shards", 70)
     before = db.pet_wallet("31", "甲")["shards"]
+    shard_cost = int(db.pet_config()["box_shard_cost"])  # 不写死，随经济参数调整
     r2 = db.pet_draw("31", "甲", "shards")
     assert r2["ok"] and not r2["egg"]
-    assert db.pet_wallet("31", "甲")["shards"] == before - 68 + r2["shards"]
+    assert db.pet_wallet("31", "甲")["shards"] == before - shard_cost + r2["shards"]
 
     # 学生端不再提供「碎片直接兑换指定宠物」通道
     srv = TeacherServer("", db_obj=db)

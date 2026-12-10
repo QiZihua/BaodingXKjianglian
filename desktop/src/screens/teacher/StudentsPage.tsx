@@ -22,7 +22,6 @@ import { useToast } from "@/components/ui/feedback";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import RosterDrawer from "@/components/teacher/RosterDrawer";
-import RewardDrawer from "@/components/teacher/RewardDrawer";
 import Modal from "@/components/Modal";
 import { BellIcon } from "@/components/icons";
 import type { TeacherDeduction } from "@/lib/apiTeacher";
@@ -127,6 +126,8 @@ export default function StudentsPage({
   onRefresh,
   /** 当前班级（名单抽屉默认落到这个班） */
   klass = "",
+  /** ★ 5.5.3：发礼包抽屉提升到主框架（唯一入口），这里只要回调 */
+  onOpenReward,
 }: {
   students: TeacherStudent[];
   calls: TeacherCall[];
@@ -142,6 +143,7 @@ export default function StudentsPage({
   onGoalChange?: (n: number | "auto") => void;
   onRefresh?: () => void;
   klass?: string;
+  onOpenReward?: () => void;
 }) {
   const [view, setView] = useState<View>(() => {
     /* ?view=grid|group：回归/截图用的直达钩子（同 ?page= 的惯例） */
@@ -156,8 +158,6 @@ export default function StudentsPage({
   const [sort, setSort] = useState<SortKey>("seat");
   /* 名单抽屉（5.5.0：原「名单」一级页签降级为工具条上的一个按钮） */
   const [rosterOpen, setRosterOpen] = useState(false);
-  /* 发礼包抽屉（5.5.0：原「奖励」页并入这里，宠物已降级进学情页） */
-  const [rewardOpen, setRewardOpen] = useState(false);
   const [onlyOnline, setOnlyOnline] = useState(false);
   /** 4.3.3 只看本堂未达标（零作答 + 做得少），课中才有效 */
   const [onlyBelow, setOnlyBelow] = useState(false);
@@ -1045,7 +1045,7 @@ export default function StudentsPage({
         {/* 发礼包：原「奖励」一级页签已并入这里 */}
         <button
           type="button"
-          onClick={() => setRewardOpen(true)}
+          onClick={() => onOpenReward?.()}
           title="给全班 / 某个组 / 部分学生发礼包"
           className="ml-auto h-7 shrink-0 rounded-[8px] border border-line bg-card px-2.5 text-[12px] font-medium text-ink-sub transition-colors dur-fast hover:border-brand/40 hover:text-ink"
         >
@@ -1245,15 +1245,6 @@ export default function StudentsPage({
       ) : null}
       {rosterOpen ? (
         <RosterDrawer klass={klass} onClose={() => setRosterOpen(false)} />
-      ) : null}
-
-      {rewardOpen ? (
-        <RewardDrawer
-          students={students}
-          loading={loading}
-          klass={klass}
-          onClose={() => setRewardOpen(false)}
-        />
       ) : null}
 
     </>

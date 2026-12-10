@@ -3,9 +3,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge, Button } from "@/components/ui/kit";
 import {
   type PetAccessState, type PetCatalogItem, type PetOwned, type PetResult, type PetState,
-  distanceToBox, insufficientText, petLockReason, petOpAllowed,
+  distanceToBox, insufficientText, petLockReason, petOpAllowed, petNum,
 } from "@/lib/apiPets";
 
+import { rarityMeta } from "@/lib/petRare";
+
+/* 稀有度标签与配色统一由 lib/petRare 提供（普通-白/无彩、稀有-紫、闪光-金） */
 const RARITY = { normal: "普通", rare: "稀有", shine: "闪光" } as const;
 
 type Props = {
@@ -20,9 +23,14 @@ type Props = {
 
 export default function PetDrawPage({ state, busy, result, access, onDraw, onOpenEgg, onGoTrain }: Props) {
   const w = state?.wallet;
-  const cost = Number(state?.config?.box_cost_stars || 10);
-  const shardCost = Number(state?.config?.box_shard_cost || 68);
-  const pity = Number(state?.config?.pity_draws || 10);
+  /* ★ 5.5.3：全部从服务端 config 读，缺省回落到 PET_DEFAULTS（6 题口径）。
+     老师在规则页改完，学生端下次轮询（≤8s）就会显示新数字，不会残留旧值。 */
+  const cfg = (state?.config || {}) as Record<string, unknown>;
+  const cost = petNum(cfg, "box_cost_stars");
+  const shardCost = petNum(cfg, "box_shard_cost");
+  const pity = petNum(cfg, "pity_draws");
+  /** 出蛋率也读配置：调了规则这个徽标要跟着变，不能写死 */
+  const eggRate = petNum(cfg, "box_egg_rate");
   const pityCount = Number(w?.pityCount || 0);
   const drawLocked = !petOpAllowed(access, "draw");
   const hatchLocked = !petOpAllowed(access, "hatch");
@@ -80,11 +88,18 @@ export default function PetDrawPage({ state, busy, result, access, onDraw, onOpe
                   碎片 +{result?.shards ?? 0}
                 </div>
               )}
-              {resultName ? (
-                <div className="absolute bottom-6 rounded-full border border-line bg-card/90 px-3 py-0.5 text-[11px]">
-                  {resultName}
-                </div>
-              ) : null}
+              {resultName ? (() => {
+                const m = rarityMeta(result?.rarity);
+                const special = (result?.rarity || "normal") !== "normal";
+                return (
+                  <div className={`absolute bottom-6 rounded-full px-3 py-0.5 text-[11px] font-medium ${
+                    special ? `${m.soft} ${m.text}` : "bg-card/90 text-ink"
+                  }`}>
+                    {resultName}
+                    {special ? ` · ${m.label}` : ""}
+                  </div>
+                );
+              })() : null}
             </div>
           )}
           {result?.forced ? <div className="pet2-pity" key="pity">保底触发</div> : null}
@@ -99,10 +114,10 @@ export default function PetDrawPage({ state, busy, result, access, onDraw, onOpe
           <div className="rounded-[10px] border border-line bg-card-alt p-3">
             <div className="flex items-center gap-2">
               <b className="text-[13px]">召集新伙伴</b>
-              <Badge tone="brand">蛋 30% / 碎片 70%</Badge>
+              <Badge tone="brand">{`蛋 ${Math.round(eggRate * 100)}% / 碎片 ${Math.round((1 - eggRate) * 100)}%`}</Badge>
             </div>
             <p className="mt-1 text-[11px] leading-5 text-ink-sub">
-              10 ★ 或 {shardCost} 碎片抽一次；每 {pity} 抽必出蛋。
+              {cost} ★ 或 {shardCost} 碎片抽一次；每 {pity} 抽必出蛋。
               距下次盲盒：{distanceToBox(w, state?.config)} ★。
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -139,26 +154,56 @@ export default function PetDrawPage({ state, busy, result, access, onDraw, onOpe
       </div>
 
       <div className="mt-3 rounded-[10px] border border-line bg-card-alt p-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <b className="text-[13px]">图鉴</b>
           <span className="text-[11px] text-ink-sub">{state?.owned.length ?? 0}/{state?.catalog.length ?? 0}</span>
+          {/* ★ 5.5.3：按稀有度分组计数 —— 只给总分的话，学生不知道"还差几只闪光"，
+              收集就没有目标感。数字用各自稀有度的颜色，扫一眼就知道缺哪档。 */}
+          <span className="flex items-center gap-2 text-[10.5px]">
+            {(["normal", "rare", "shine"] as const).map((r) => {
+              const meta = rarityMeta(r);
+              const all = (state?.catalog || []).filter((x) => (x.rarity || "normal") === r);
+              const got = all.filter((x) => owned[x.id]).length;
+              const done = all.length > 0 && got === all.length;
+              return (
+                <span key={r} className={done ? meta.text : "text-ink-faint"} title={`${meta.label} ${got}/${all.length}`}>
+                  {meta.label} <span className="tnum">{got}/{all.length}</span>
+                  {done ? " ✓" : ""}
+                </span>
+              );
+            })}
+          </span>
         </div>
         <div className="thin-scroll mt-2 grid max-h-[210px] grid-cols-6 gap-1.5 overflow-y-auto">
           {(state?.catalog || []).map((p: PetCatalogItem) => {
             const own = owned[p.id];
             return (
-              <button type="button" key={p.id} disabled={!own}
-                onClick={() => own && onGoTrain(p.id)}
-                title={`${p.name} · ${RARITY[p.rarity as keyof typeof RARITY] || "普通"}${own ? "（去养成）" : "（未拥有）"}`}
-                className={`rounded-[8px] border px-1 py-1 text-center ${own
-                  ? "cursor-pointer border-line bg-card hover:border-brand/50"
-                  : "cursor-default border-line bg-card opacity-25 grayscale"}`}
-              >
-                <span className="mx-auto block h-11 w-11">
-                  <img src={`/pets/${p.id}.png`} alt="" className="h-full w-full object-contain" />
-                </span>
-                <span className="block truncate text-[10px]">{p.name}</span>
-              </button>
+              (() => {
+                const meta = rarityMeta(p.rarity);
+                const shine = p.rarity === "shine";
+                return (
+                  <button type="button" key={p.id} disabled={!own}
+                    onClick={() => own && onGoTrain(p.id)}
+                    title={`${p.name} · ${meta.label}${own ? "（去养成）" : "（未拥有）"}`}
+                    className={`relative rounded-[8px] border px-1 py-1 text-center transition-colors dur-fast ${
+                      own
+                        ? `cursor-pointer bg-card hover:border-brand/50 ${meta.border}${shine ? " " + meta.aura : ""}`
+                        : "cursor-default border-line bg-card opacity-30 grayscale"
+                    }`}
+                  >
+                    {/* 稀有度角标：让"这只不一样"在一眼扫过时就成立 */}
+                    {own && p.rarity !== "normal" ? (
+                      <span className={`absolute right-0.5 top-0.5 rounded-[3px] px-1 text-[9px] leading-[14px] ${meta.soft} ${meta.text}`}>
+                        {meta.label}
+                      </span>
+                    ) : null}
+                    <span className="mx-auto block h-11 w-11">
+                      <img src={`/pets/${p.id}.png`} alt="" className="h-full w-full object-contain" />
+                    </span>
+                    <span className={`block truncate text-[10px] ${own ? meta.text : ""}`}>{p.name}</span>
+                  </button>
+                );
+              })()
             );
           })}
         </div>

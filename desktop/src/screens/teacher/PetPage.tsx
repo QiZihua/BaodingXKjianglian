@@ -1,10 +1,11 @@
 /* 教师端宠物页（5.3.2）：默认只看「看一眼 + 发一次」，规则收进抽屉。 */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Badge, Button } from "@/components/ui/kit";
+import { rarityMeta } from "@/lib/petRare";
 import PetRulesDrawer from "@/components/teacher/pet/PetRulesDrawer";
 import PetAccessDrawer from "@/components/teacher/pet/PetAccessDrawer";
 import {
-  petApi, type PetCatalogItem, type PetOverviewRow, distanceToBox, formatLedgerKind,
+  petApi, type PetCatalogItem, type PetOverviewRow, distanceToBox, formatLedgerKind, petNum,
 } from "@/lib/apiPets";
 
 type Config = Record<string, unknown>;
@@ -53,7 +54,16 @@ export default function PetPage({
 
   const first = rows[0];
   const recent = ledger.slice(0, 8);
-  const petName = (id: string) => catalog.find((p) => p.id === id)?.name || id || "—";
+  const petOf = (id: string) => catalog.find((p) => p.id === id);
+  const petName = (id: string) => petOf(id)?.name || id || "—";
+  /* ★ 5.5.3：教师端也要能一眼分出稀有度 —— 否则老师看不懂学生在兴奋什么。
+     名字按稀有度着色，与外框/角标同一套（lib/petRare）。 */
+  const petNameNode = (id: string) => {
+    const p = petOf(id);
+    if (!p) return <span className="text-ink-faint">—</span>;
+    const m = rarityMeta(p.rarity);
+    return <span className={m.text}>{p.name}</span>;
+  };
 
   return (
     <div className="space-y-4 text-[12px]">
@@ -103,7 +113,7 @@ export default function PetPage({
                 {first?.equippedPetId ? (
                   <img src={`/pets/${first.equippedPetId}.png`} alt="" className="h-7 w-7 shrink-0 object-contain" />
                 ) : null}
-                <span className="truncate">{first?.equippedPetId ? petName(first.equippedPetId) : "—"}</span>
+                <span className="truncate">{first?.equippedPetId ? petNameNode(first.equippedPetId) : "—"}</span>
               </span>
             }
             hint={first?.equippedPetId ? `最高 Lv.${first.maxLevel || 1}` : "尚未佩戴"}
@@ -130,6 +140,7 @@ export default function PetPage({
                 <th className="px-2 py-2 text-right font-medium">星</th>
                 <th className="px-3 py-2 font-medium">距盲盒</th>
                 <th className="px-2 py-2 text-right font-medium">蛋</th>
+                <th className="px-2 py-2 text-right font-medium">收集</th>
                 <th className="px-3 py-2 font-medium">展示宠物</th>
                 <th className="px-3 py-2 text-right font-medium">操作</th>
               </tr>
@@ -143,7 +154,7 @@ export default function PetPage({
                     <div className="flex items-center gap-2">
                       <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded bg-line">
                         <div className="h-full rounded bg-brand" style={{
-                          width: `${Math.min(100, r.points / Math.max(1, Number(config.box_cost_stars || 10)) * 100)}%`,
+                          width: `${Math.min(100, r.points / Math.max(1, petNum(config, "box_cost_stars")) * 100)}%`,
                         }} />
                       </div>
                       <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-ink-sub">
@@ -152,8 +163,12 @@ export default function PetPage({
                     </div>
                   </td>
                   <td className="px-2 py-2.5 text-right tabular-nums">{r.eggs}</td>
+                  {/* ★ 5.5.3：宠物数 —— 一眼看出谁在认真收集，也是"班级宠物榜"的排序依据 */}
+                  <td className="px-2 py-2.5 text-right tabular-nums text-ink-sub">{r.pets || 0}</td>
                   <td className="truncate px-3 py-2.5 text-ink-sub">
-                    {r.equippedPetId ? `${petName(r.equippedPetId)} · Lv.${r.maxLevel || 1}` : "—"}
+                    {r.equippedPetId ? (
+                      <>{petNameNode(r.equippedPetId)}<span className="text-ink-sub"> · Lv.{r.maxLevel || 1}</span></>
+                    ) : "—"}
                   </td>
                   <td className="px-3 py-2 text-right">
                     <Button size="sm" onClick={() => onOpenGrant(r.student)}>发奖励</Button>
@@ -180,7 +195,16 @@ export default function PetPage({
         {recent.length ? (
           <div className="divide-y divide-line">
             {recent.map((r, i) => {
-              const delta = Number(r.delta_points || 0);
+              /* ★ 5.5.3：原来只显示星的变化 —— 发碎片/蛋（现在都能从「发礼包」发）
+                 在这里显示成「—」，让人误以为没发出去。三类增量一起显示。 */
+              const dp = Number(r.delta_points || 0);
+              const ds = Number(r.delta_shards || 0);
+              const de = Number(r.delta_eggs || 0);
+              const delta = dp || ds || de;
+              const bits: string[] = [];
+              if (dp) bits.push(`${dp > 0 ? "+" : ""}${dp}★`);
+              if (ds) bits.push(`${ds > 0 ? "+" : ""}${ds}◆`);
+              if (de) bits.push(`${de > 0 ? "+" : ""}${de}蛋`);
               return (
                 <div key={i} className="flex items-center justify-between gap-4 px-4 py-[7px] text-[11.5px] leading-4"
                   title={String(r.detail || "")}>
@@ -191,7 +215,7 @@ export default function PetPage({
                     </span>
                   </span>
                   <span className={`shrink-0 tabular-nums ${delta > 0 ? "text-ok" : delta < 0 ? "text-danger" : "text-ink-faint"}`}>
-                    {delta ? `${delta > 0 ? "+" : ""}${delta}★` : "—"}
+                    {bits.length ? bits.join(" ") : "—"}
                   </span>
                 </div>
               );

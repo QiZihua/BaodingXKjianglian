@@ -27,15 +27,26 @@ __all__ = (
 
 DEFAULTS = {
     "points_per_question": 1,
-    "box_cost_stars": 10,
-    "box_egg_rate": 0.30,
-    "box_shard_min": 1,
-    "box_shard_max": 5,
-    "box_shard_cost": 68,
-    "pity_draws": 10,
-    "rarity_rates": {"normal": 0.70, "rare": 0.25, "shine": 0.05},
+    # ============ 5.5.3 经济重平衡（用户口径：每生每节课 6 题全对 = 6 星上限） ============
+    # 原值：抽一次 10 星（=10 题，一节课抽不了一次）、出蛋 30%、碎片 1~5 个且 68 碎片才能抽一次。
+    # 三个失衡：① 碎片货币断头（68 碎片≈32 抽的产出，只换 1 抽）；② 闪光 1% 单只（3330 题才能出）；
+    #          ③ 70% 抽卡只得 1~5 个无用碎片。
+    # 6 题口径（规则页顶部节奏卡按此测算，可在 6/8/10 题间切换预览）：
+    #   4 星 = 1 抽 → 6 题可抽 1.5 次，第一节课必能抽且有余；
+    #   50% 出蛋 → 期望 0.75 蛋/节；没出蛋给 4~8 碎片（≈半抽补偿）；
+    #   16 碎片可再抽一次 → 约 2 节课的碎片换 1 抽，碎片不再是死币；
+    #   4 抽保底 → 最坏 16 星 ≈ 2.7 节课必得一只；
+    #   闪光 12% × 1/5 = 单只 2.4%（期望约 42 蛋），稀有 33% 学期内稳定可见。
+    # 结论：平均约 1.3 节课得一只，最坏 2.7 节课保底；一学期 20 节课约 15 只。
+    "box_cost_stars": 4,
+    "box_egg_rate": 0.50,
+    "box_shard_min": 4,
+    "box_shard_max": 8,
+    "box_shard_cost": 16,
+    "pity_draws": 4,
+    "rarity_rates": {"normal": 0.55, "rare": 0.33, "shine": 0.12},
     "duplicate_shards": {"normal": 8, "rare": 16, "shine": 32},
-    "train_cost_specific": 5,
+    "train_cost_specific": 3,
     "train_cost_random": 1,
     "train_random_rate": 0.20,
     "upgrade_cost_sure": 10,
@@ -43,7 +54,8 @@ DEFAULTS = {
     "upgrade_chance_rate": 0.30,
     "attr_base": 1,
     "attr_cap_step": 5,
-    "level_max": 20,
+    # Lv20 需要约 1750 星（一学期 500 题只能到 Lv5~6），20 级形同虚设；10 级可达成
+    "level_max": 10,
     "celebrate_seconds": 10,
     # 5.3.3 操作权限：总开关 > 时段 > 单项操作
     "access_enabled": True,

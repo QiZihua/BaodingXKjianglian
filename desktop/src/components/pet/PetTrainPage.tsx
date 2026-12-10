@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Badge, Button } from "@/components/ui/kit";
 import {
   type PetAccessState, type PetOwned, type PetResult, type PetState,
-  canEvolve, insufficientText, petLockReason, petOpAllowed, targetInheritValue,
+  canEvolve, insufficientText, petLockReason, petNum, petOpAllowed, targetInheritValue,
 } from "@/lib/apiPets";
 
 const RARITY = { normal: "普通", rare: "稀有", shine: "闪光" } as const;
@@ -35,11 +35,22 @@ export default function PetTrainPage({
   const [flash, setFlash] = useState("");
   const w = state?.wallet;
   const owned = useMemo(() => state?.owned || [], [state]);
+  /* ★ 5.5.3：这几个数字**必须**跟着规则页走，缺省回落到 PET_DEFAULTS。
+     以前写死「10★ 进化必成 / 5★ 概率 30%」，老师把进化改便宜了，
+     学生端还在说 10★ —— 学生会以为规则没生效。顺带把按钮的禁用阈值也一起改成动态：
+     只改文案不改阈值的话，规则改便宜了、学生有钱却点不动，比不显示还糟。 */
+  const cfg = (state?.config || {}) as Record<string, unknown>;
+  const evoSure = petNum(cfg, "upgrade_cost_sure");
+  const evoChance = petNum(cfg, "upgrade_cost_chance");
+  const evoRate = Math.round(petNum(cfg, "upgrade_chance_rate") * 100);
+  const boxCost = petNum(cfg, "box_cost_stars");
+  const trainSure = petNum(cfg, "train_cost_specific");
+  const trainRand = petNum(cfg, "train_cost_random");
+  const trainRate = Math.round(petNum(cfg, "train_random_rate") * 100);
   const cur: PetOwned | undefined = owned.find((p) => p.petId === selected) || owned[0];
   const others = owned.filter((p) => p.petId !== cur?.petId);
   const to = others.find((p) => p.petId === target) || others[0];
   const hasProgress = !!cur && ATTRS.some((a) => cur[a.key] > 1);
-  const enough = !!w && (w.points ?? 0) >= 5;
   const evolved = !!cur && canEvolve(cur);
   const trainLocked = !petOpAllowed(access, "train");
   const evolveLocked = !petOpAllowed(access, "evolve");
@@ -104,27 +115,27 @@ export default function PetTrainPage({
               ))}
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {ATTRS.map((a) => (
-                  <Button key={a.key} size="sm" disabled={busy || trainLocked || (w?.points ?? 0) < 5 || cur[a.key] >= cur.attrCap}
-                    title={petLockReason(access, "train") || (cur[a.key] >= cur.attrCap ? `${a.label}已满 ${cur.attrCap}/${cur.attrCap}` : insufficientText(5, w?.points ?? 0))}
+                  <Button key={a.key} size="sm" disabled={busy || trainLocked || (w?.points ?? 0) < trainSure || cur[a.key] >= cur.attrCap}
+                    title={petLockReason(access, "train") || (cur[a.key] >= cur.attrCap ? `${a.label}已满 ${cur.attrCap}/${cur.attrCap}` : insufficientText(trainSure, w?.points ?? 0))}
                     onClick={() => act(`train-${a.key}`, () => onTrain(cur.petId, "specific", a.api))}>
-                    {a.label} +1（5★）
+                    {a.label} +1（{trainSure}★）
                   </Button>
                 ))}
-                <Button size="sm" disabled={busy || trainLocked || (w?.points ?? 0) < 1}
-                  title={petLockReason(access, "train") || insufficientText(1, w?.points ?? 0)}
+                <Button size="sm" disabled={busy || trainLocked || (w?.points ?? 0) < trainRand}
+                  title={petLockReason(access, "train") || insufficientText(trainRand, w?.points ?? 0)}
                   onClick={() => act("train-random", () => onTrain(cur.petId, "random"))}>
-                  随机 +1（1★）
+                  随机 +1（{trainRand}★ · {trainRate}%）
                 </Button>
                 <Button size="sm" variant="ok" className={evolved ? "pet-pulse-sure" : ""}
-                  disabled={busy || evolveLocked || !evolved || (w?.points ?? 0) < 10}
-                  title={petLockReason(access, "evolve") || (!evolved ? "三属性满才能进化" : insufficientText(10, w?.points ?? 0))}
+                  disabled={busy || evolveLocked || !evolved || (w?.points ?? 0) < evoSure}
+                  title={petLockReason(access, "evolve") || (!evolved ? "三属性满才能进化" : insufficientText(evoSure, w?.points ?? 0))}
                   onClick={() => act("evolve-sure", () => onUpgrade(cur.petId, "sure"))}>
-                  10★ 进化必成
+                  {evoSure}★ 进化必成
                 </Button>
-                <Button size="sm" disabled={busy || evolveLocked || !evolved || (w?.points ?? 0) < 5}
-                  title={petLockReason(access, "evolve") || (!evolved ? "三属性满才能进化" : insufficientText(5, w?.points ?? 0))}
+                <Button size="sm" disabled={busy || evolveLocked || !evolved || (w?.points ?? 0) < evoChance}
+                  title={petLockReason(access, "evolve") || (!evolved ? "三属性满才能进化" : insufficientText(evoChance, w?.points ?? 0))}
                   onClick={() => act("evolve-chance", () => onUpgrade(cur.petId, "chance"))}>
-                  5★ 概率 30%
+                  {evoChance}★ 概率 {evoRate}%
                 </Button>
               </div>
             </div>
@@ -137,7 +148,7 @@ export default function PetTrainPage({
         </div>
       ) : (
         <div className="mt-3 rounded-[10px] border border-line bg-card-alt p-6 text-center text-[12px] text-ink-sub">
-          还没有宠物。完成全对题目攒够 10 ★，去抽卡页换一个盲盒吧！
+          还没有宠物。完成全对题目攒够 {boxCost} ★，去抽卡页换一个盲盒吧！
         </div>
       )}
 
@@ -173,8 +184,8 @@ export default function PetTrainPage({
             等级不继承，源宠物属性回 1/1/1。
           </div>
           <Button size="sm" variant="primary" className="mt-2"
-            disabled={busy || inheritLocked || !to || !hasProgress || !enough}
-            title={petLockReason(access, "inherit") || (!hasProgress ? "源宠物还没有可继承的培养值" : !enough ? insufficientText(5, w?.points ?? 0) : "免费继承")}
+            disabled={busy || inheritLocked || !to || !hasProgress}
+            title={petLockReason(access, "inherit") || (!hasProgress ? "源宠物还没有可继承的培养值" : "免费继承，不消耗星")}
             onClick={() => act("inherit", () => to && onInherit(cur.petId, to.petId))}>
             继承到 {to?.name}
           </Button>

@@ -38,6 +38,7 @@ type Props = {
   inClass: boolean;
   sessionKlass: string;
   students: string[];
+  /** ★ 5.5.3：统一到发礼包抽屉（原宠物补偿弹窗已合并） */
   onOpenPetGrant: (names: string[] | null) => void;
 };
 

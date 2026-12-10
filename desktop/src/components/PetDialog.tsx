@@ -5,27 +5,27 @@ import { Badge } from "@/components/ui/kit";
 import PetDrawPage from "@/components/pet/PetDrawPage";
 import PetTrainPage from "@/components/pet/PetTrainPage";
 import PetToastStack, { usePetToasts, type PetToastTone } from "@/components/pet/PetToast";
-import { petApi, type PetResult, type PetState } from "@/lib/apiPets";
+import { petApi, petNum, type PetResult, type PetState } from "@/lib/apiPets";
 
 type Tab = "draw" | "train";
 const OP_LABELS: Record<string, string> = {
   draw: "抽卡", hatch: "孵化", train: "训练", evolve: "进化", inherit: "继承", equip: "佩戴",
 };
 
-function successToast(kind: string, r: PetResult, fallback: string): {
+function successToast(kind: string, r: PetResult, fallback: string, shardCost: number, trainRand: number): {
   message: string; detail?: string; tone: PetToastTone;
 } {
   if (kind === "draw") {
     if (r.forced) return { message: "保底触发：抽到宠物蛋！", detail: "去养成页孵化新伙伴", tone: "ok" };
     if (r.egg) return { message: "抽到宠物蛋！", detail: "去养成页孵化新伙伴", tone: "ok" };
-    if (r.shards) return { message: `碎片 +${r.shards}，已存入钱包`, detail: "可用于 68 碎片换盲盒", tone: "ok" };
+    if (r.shards) return { message: `碎片 +${r.shards}，已存入钱包`, detail: `可用于 ${shardCost} 碎片换盲盒`, tone: "ok" };
   }
   if (kind === "hatch") {
     if (r.duplicate) return { message: `重复的${r.name || "宠物"}已转碎片 +${r.shards || 0}`, tone: "info" };
     if (r.petId) return { message: `获得 ${r.name || r.petId}！`, detail: r.celebrate?.text || "已加入图鉴", tone: "ok" };
   }
   if (kind === "train" && r.success === false) {
-    return { message: "随机培养未成功，属性不变", detail: "本次消耗 1★", tone: "warn" };
+    return { message: "随机培养未成功，属性不变", detail: `本次消耗 ${trainRand}★`, tone: "warn" };
   }
   if (kind === "upgrade" && r.success === false) {
     return { message: "进化未成功，等级不变", detail: "本次消耗已扣除", tone: "warn" };
@@ -68,7 +68,10 @@ export default function PetDialog({
       const r = await fn();
       setResult(r);
       if (r.ok) {
-        const t = successToast(kind, r, fallback);
+        /* ★ 5.5.3：碎片换盲盒、随机培养的价格由规则页决定，写死会误导学生 */
+        const cfg = (state?.config || {}) as Record<string, unknown>;
+        const t = successToast(kind, r, fallback,
+          petNum(cfg, "box_shard_cost"), petNum(cfg, "train_cost_random"));
         toasts.push(t);
       } else {
         toasts.push({
@@ -90,7 +93,7 @@ export default function PetDialog({
   };
 
   const w = state?.wallet;
-  const pity = Number(state?.config?.pity_draws || 10);
+  const pity = petNum((state?.config || {}) as Record<string, unknown>, "pity_draws");
   const access = state?.access;
   const closedOps = access && !access.locked
     ? Object.entries(access.ops || {}).filter(([, v]) => !v).map(([k]) => OP_LABELS[k] || k)

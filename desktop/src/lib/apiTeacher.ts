@@ -217,7 +217,13 @@ export type TeacherStudentsLayout = {
 
 /* ------------------------------ 奖励礼包 ------------------------------ */
 
-export type RewardKind = "url" | "text" | "pet" | "petEgg" | "shard";
+/** 发礼包的 6 种类型（5.5.3 合并后唯一入口）
+ *  url/text          —— 只发礼包卡，学生拆开看内容
+ *  points/shard/petEgg —— 礼包卡 + 服务端钱包到账（星 / 碎片 / 蛋）
+ *  pet               —— 礼包卡 + 直接给一只指定宠物
+ *  以前 points 只能从学生卡片的补偿弹窗发，另外三种点击后也跳到那个弹窗，
+ *  学生根本收不到礼包卡 —— 现在全部走这里。 */
+export type RewardKind = "url" | "text" | "points" | "pet" | "petEgg" | "shard";
 export type RewardScope = "students" | "groups" | "class";
 
 /** 一个接收对象（键 = klass + \u0000 + student，后端只认当前名单里的人） */
@@ -230,6 +236,10 @@ export type TeacherRewardSendBody = {
   kind: RewardKind;
   title: string;
   content: string;
+  /** 数量：points / petEgg / shard 用（1~1000）。以前是从 content 里猜的。 */
+  amount?: number;
+  /** 宠物 id：kind=pet 用 */
+  petId?: string;
   /** 发送记录按班级筛选用；课中后端会强制本堂班级 */
   klass?: string;
 };
@@ -239,6 +249,11 @@ export type TeacherRewardSendResult = {
   sent: number;
   title: string;
   message: string;
+  kind?: RewardKind;
+  /** 钱包到账份数（points/shard/petEgg/pet 才有意义） */
+  walletOk?: number;
+  /** 钱包失败的逐条原因 —— 后端不再静默吞异常 */
+  walletFailed?: { student: string; reason: string }[];
 };
 
 /** 按批次聚合的一条发送记录（已拆开来自学生回执 done=true） */

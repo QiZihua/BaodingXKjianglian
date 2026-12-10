@@ -101,7 +101,11 @@ def group_push(body: dict) -> dict:
 # qid 放批次号 —— 同一个班、同一组、全班可以聚成一条发送记录。
 # 学生「拆开礼包」时回执 done=true，教师端据此统计「已拆开」。
 
-_REWARD_KINDS = ("url", "text", "pet", "petEgg", "shard")
+# ★ 5.5.3：统一发放。前两项是「礼包卡」（纯展示），后四项同时落服务端钱包。
+#   points 原本只能从「学生卡片 → 补偿弹窗」发，现在并入发礼包，入口唯一。
+_REWARD_KINDS = ("url", "text", "points", "pet", "petEgg", "shard")
+# 需要数量的类型（pet 例外：它要的是宠物 id，不消耗数量）
+_REWARD_AMOUNT_KINDS = ("points", "petEgg", "shard")
 _REWARD_SCOPES = ("students", "groups", "class")
 _REWARD_MAX_TITLE = 120
 _REWARD_MAX_CONTENT = 2000
@@ -140,7 +144,10 @@ def reward_send(body: dict) -> dict:
         scopeLabel  发送记录里的范围文案（如「第 2 组 · 7 人」）
         targets     [{klass, student}] —— 前端按已保存的分组结果算好；
                     scope=class 时可以留空，后端按当前筛选取全班
-        kind        url | text
+        kind        url | text | points | pet | petEgg | shard
+                    （前两项只发礼包卡；后四项同时写服务端钱包）
+        amount      数量（points/petEgg/shard 用，1~1000）
+        petId       宠物 id（kind=pet 用）
         title       礼包标题（可空，默认「老师送来的奖励」）
         content     网址或文字
 
@@ -164,6 +171,21 @@ def reward_send(body: dict) -> dict:
         low = content.lower()
         if not (low.startswith("http://") or low.startswith("https://")):
             return _fail("BAD_URL", "网址要以 http:// 或 https:// 开头。")
+
+    # ★ 5.5.3：数量与宠物 id 改为**显式字段**。
+    #   以前 amount 是从 content 猜的（int(content)），前端又没有数量输入，
+    #   老师只能在"文字内容"框里敲数字，敲错就静默发 1 个。
+    amount = 1
+    if kind in _REWARD_AMOUNT_KINDS:
+        try:
+            amount = int(body.get("amount") if body.get("amount") is not None else 1)
+        except (TypeError, ValueError):
+            return _fail("BAD_AMOUNT", "数量必须是整数。")
+        if amount < 1 or amount > 1000:
+            return _fail("BAD_AMOUNT", "数量要在 1 ~ 1000 之间。")
+    pet_id = str(body.get("petId") or content or "").strip()
+    if kind == "pet" and not pet_id:
+        return _fail("NO_PET", "请选择要发放的宠物。")
     title = title or "老师送来的奖励"
 
     candidates = _reward_candidates(str(body.get("klass") or "").strip() or None)
@@ -195,33 +217,47 @@ def reward_send(body: dict) -> dict:
     payload = json.dumps(reward.model_dump(), ensure_ascii=False,
                          separators=(",", ":"))
     d = db()
+    wallet_ok = 0
+    wallet_failed = []
     for key in wanted:
         who = candidates[key]
         d.add_call(who["klass"], who["student"], who["host"],
                    "reward", payload, batch, "teacher", "pending")
-        # 5.3.1：宠物类奖励直接落服务端钱包；礼包卡仍照常出现，学生拆开看说明。
-        if kind in ("pet", "petEgg", "shard"):
+        # ★ 5.5.3：钱包类奖励直接落服务端账。
+        #   以前这里 `except: pass` —— 发放失败被静默吞掉，老师看到"已发 N 份"
+        #   但学生钱包没变，完全无从查起。现在逐条记账，失败原因一并回给前端。
+        if kind in ("points", "pet", "petEgg", "shard"):
             try:
-                amount = 1
-                if kind == "petEgg" or kind == "shard":
-                    try:
-                        amount = max(1, int(body.get("amount") or content or 1))
-                    except (TypeError, ValueError):
-                        amount = 1
-                d.pet_grant(who["klass"], who["student"],
-                            {"petEgg": "eggs", "shard": "shards"}.get(kind, "pet"),
-                            amount, content if kind == "pet" else "",
-                            "teacher")
-            except Exception:
-                pass
+                wallet_kind = {"petEgg": "eggs", "shard": "shards"}.get(kind, kind)
+                r = d.pet_grant(who["klass"], who["student"], wallet_kind,
+                                amount, pet_id if kind == "pet" else "", "teacher")
+                if isinstance(r, dict) and r.get("ok") is False:
+                    wallet_failed.append({
+                        "student": who["student"],
+                        "reason": str(r.get("error") or "GRANT_FAILED"),
+                    })
+                else:
+                    wallet_ok += 1
+            except Exception as e:                    # noqa: BLE001
+                wallet_failed.append({"student": who["student"],
+                                      "reason": type(e).__name__})
     try:
         kevents.emit({"type": "reward", "batch": batch,
                       "count": len(wanted), "kind": kind})
     except Exception:
         pass
+    msg = "已写入 %d 份礼包，学生端拆开后显示内容。" % len(wanted)
+    if kind in ("points", "pet", "petEgg", "shard"):
+        if wallet_failed:
+            msg += " 其中 %d 份钱包发放失败（见 walletFailed）。" % len(wallet_failed)
+        else:
+            msg += " 钱包已到账 %d 份。" % wallet_ok
     return {"ok": True, "data": {
         "batch": batch, "sent": len(wanted), "title": title,
-        "message": "已写入 %d 份礼包，学生端拆开后显示内容。" % len(wanted),
+        "kind": kind,
+        "walletOk": wallet_ok,
+        "walletFailed": wallet_failed,
+        "message": msg,
     }}
 
 
