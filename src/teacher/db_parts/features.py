@@ -79,11 +79,12 @@ def _task_dict(r):
         "audience": _s(r[9]) or "all", "roundKey": _i(r[10]),
         "status": _s(r[11]) or "active", "active": _s(r[11]) == "active",
         "createdAt": _i(r[12]), "endedAt": _i(r[13]),
+        "assignTs": float(r[14] or 0),
     }
 
 
 _TASK_COLS = ("id,task_id,klass,template,name,target,reward_points,reward_shards,"
-              "reward_eggs,audience,round_key,status,created_at,ended_at")
+              "reward_eggs,audience,round_key,status,created_at,ended_at,assign_ts")
 
 
 def _get_task(_db, task_id):
@@ -94,8 +95,13 @@ def _get_task(_db, task_id):
 
 # ------------------------------------------------------------------ 课堂任务
 def task_create(_db, klass, template, name, target, reward_points=0,
-                reward_shards=0, reward_eggs=0, audience="all", task_id="") -> dict:
-    """教师创建任务；task_id 全局唯一（缺省自动生成 uuid）。"""
+                reward_shards=0, reward_eggs=0, audience="all", task_id="",
+                assign_ts=0) -> dict:
+    """创建任务；task_id 全局唯一（缺省自动生成 uuid）。
+
+    ★ 5.7.0：``assign_ts`` 传下发批次时刻 → 任务绑定该批下发的题，
+      判定只统计"这批题 + 下发之后交的卷"；0 表示独立任务（5.6.x 老行为）。
+    """
     klass, tid = _s(klass), _s(task_id) or uuid.uuid4().hex
     template = _s(template)
     name = _s(name)
@@ -117,9 +123,11 @@ def task_create(_db, klass, template, name, target, reward_points=0,
             _db.con.execute(
                 "INSERT INTO class_task(klass,task_id,template,name,target,"
                 "reward_points,reward_shards,reward_eggs,audience,round_key,"
-                "status,created_at,ended_at) VALUES(?,?,?,?,?,?,?,?,?,0,'active',?,0)",
+                "status,created_at,ended_at,assign_ts)"
+                " VALUES(?,?,?,?,?,?,?,?,?,0,'active',?,0,?)",
                 (klass, tid, template, name, target, _i(reward_points),
-                 _i(reward_shards), _i(reward_eggs), audience, now))
+                 _i(reward_shards), _i(reward_eggs), audience, now,
+                 float(assign_ts or 0)))
             _db.con.commit()
     except sqlite3.IntegrityError:
         return {"ok": False, "error": "DUPLICATE"}
@@ -151,31 +159,82 @@ def task_progress(_db, klass) -> dict:
     } for r in rows]}
 
 
-def _full_stats(_db, klass, student, since):
-    """since 之后该生全对题数（按 qid 去重）与样本数。"""
-    row = _db.q.execute(
+def _full_stats(_db, klass, student, since, qids=None, base_id=None, conn=None):
+    """since 之后该生全对题数（按 qid 去重）与样本数。
+
+    ★ 5.7.0 任务绑定下发后：额外限定
+      - ``qids``：只算这批下发的题；
+      - ``base_id``：只算下发之后交的卷（reports.id > base_id）。
+      用 base_id 而不是仅靠 ts，因为学生端 ts 只有整秒精度，同一秒连发两轮
+      时分不开（assign_set 里也是这么解决的）。
+    ★ ``conn``：任务引擎在收成绩的同一把写锁内调用时**必须传写连接**。
+      只读连接 q 在 WAL 下会持有旧快照，读不到刚入库的成绩，
+      表现为"交卷了进度还是 0"。
+    """
+    cx = conn if conn is not None else _db.q
+    where = ["klass=?", "student=?", "ts>=?", "COALESCE(demo,0)=0"]
+    args = [_s(klass), _s(student), int(since)]
+    if base_id:
+        where.append("id>?")
+        args.append(int(base_id))
+    if qids:
+        ids = [int(q) for q in qids]
+        where.append("qid IN (%s)" % ",".join("?" * len(ids)))
+        args.extend(ids)
+    row = cx.execute(
         "SELECT COUNT(DISTINCT CASE WHEN COALESCE(score,0)>=COALESCE(total,0)"
         " AND COALESCE(total,0)>0 THEN qid END), COUNT(*)"
-        " FROM reports WHERE klass=? AND student=? AND ts>=?"
-        " AND COALESCE(demo,0)=0", (_s(klass), _s(student), int(since))).fetchone()
+        " FROM reports WHERE " + " AND ".join(where), tuple(args)).fetchone()
     return (_i(row[0]) if row else 0, _i(row[1]) if row else 0)
 
 
-def _streak(_db, klass, student, since):
-    """从 reports 按 ts 顺序算当前连续全对次数（错一次归零）。
-
-    ★ 不信任外部传参：学生端不会因为一次做错而重置 streak，
-      只有教师端权威成绩库才知道"连对"是否被中断。
-    """
-    rows = _db.q.execute(
-        "SELECT score,total FROM reports WHERE klass=? AND student=? AND ts>=?"
-        " AND COALESCE(demo,0)=0 ORDER BY ts ASC, id ASC",
-        (_s(klass), _s(student), int(since))).fetchall()
-    cur = 0
-    for r in rows:
-        full = _i(r[0]) >= _i(r[1]) and _i(r[1]) > 0
+def _streak(_db, klass, student, since, qids=None, base_id=None, conn=None):
+    """since 之后"连续全对"的最长连击（错一次归零，按时间正序）。"""
+    cx = conn if conn is not None else _db.q
+    where = ["klass=?", "student=?", "ts>=?", "COALESCE(demo,0)=0"]
+    args = [_s(klass), _s(student), int(since)]
+    if base_id:
+        where.append("id>?")
+        args.append(int(base_id))
+    if qids:
+        ids = [int(q) for q in qids]
+        where.append("qid IN (%s)" % ",".join("?" * len(ids)))
+        args.extend(ids)
+    rows = cx.execute(
+        "SELECT qid, score, total FROM reports WHERE " + " AND ".join(where) +
+        " ORDER BY ts ASC, id ASC", tuple(args)).fetchall()
+    best = cur = 0
+    seen = set()
+    for qid, score, total in rows:
+        q = _s(qid)
+        if q in seen:      # 同一题重复交卷不重复计连击
+            continue
+        seen.add(q)
+        full = _i(total) > 0 and _i(score) >= _i(total)
         cur = cur + 1 if full else 0
-    return cur
+        best = max(best, cur)
+    return best
+
+
+def _assign_batch(_db, conn=None):
+    """当前下发批次 ``{ts, ids, base_id}``；没下发或没题时返回 None。
+
+    ★ 复用 assign 表的 base_id（下发那一刻 reports 最大 id）作为水位线，
+      比只用 ts 精确：学生端 ts 只有整秒精度，同秒连发两轮分不开。
+    """
+    cx = conn if conn is not None else _db.q
+    try:
+        r = cx.execute(
+            "SELECT ts, qids, COALESCE(base_id,0) FROM assign WHERE id=1"
+        ).fetchone()
+    except Exception:  # noqa: BLE001
+        return None
+    if not r:
+        return None
+    ids = [int(x) for x in (r[1] or "").split(",") if str(x).strip().isdigit()]
+    if not ids:
+        return None
+    return {"ts": float(r[0] or 0), "ids": ids, "base_id": _i(r[2])}
 
 
 def task_report(_db, klass, student, qid, is_full=False, streak=0,
@@ -188,13 +247,25 @@ def task_report(_db, klass, student, qid, is_full=False, streak=0,
     achieved = []
     with _db._lock:
         rows = _db.q.execute(
-            "SELECT task_id,template,target,audience,created_at FROM class_task"
+            "SELECT task_id,template,target,audience,created_at,"
+            " COALESCE(assign_ts,0) FROM class_task"
             " WHERE klass=? AND status='active'", (_s(klass),)).fetchall()
+        # ★ 5.7.0：绑定下发的任务只统计"这批题 + 下发之后交的卷"。
+        #   没有绑定（assign_ts=0）的独立任务仍按整堂课统计（5.6.x 行为）。
+        batch = _assign_batch(_db, _db.con)
         for r in rows:
-            tid, tpl, target, audience, created = (
-                _s(r[0]), _s(r[1]), _i(r[2]), _s(r[3]), _i(r[4]))
+            tid, tpl, target, audience, created, ats = (
+                _s(r[0]), _s(r[1]), _i(r[2]), _s(r[3]), _i(r[4]), float(r[5] or 0))
             if not _audience_ok(audience, student):
                 continue
+            qids = base_id = None
+            if ats:
+                # 只认"属于这条任务的下发批次"：批次没了或换了就不再计入。
+                # ★ 必须精确比对（1e-6）：曾用 0.5 秒容差，老师在同一秒内
+                #   改题重发时两批被当成同一批，旧任务吃到新批次的成绩。
+                if not batch or abs(float(batch["ts"]) - ats) > 1e-6:
+                    continue
+                qids, base_id = batch["ids"], batch["base_id"]
             old = _db.q.execute(
                 "SELECT progress,achieved_at FROM class_task_progress"
                 " WHERE task_id=? AND klass=? AND student=?",
@@ -202,17 +273,24 @@ def task_report(_db, klass, student, qid, is_full=False, streak=0,
             old_progress = _i(old[0]) if old else 0
             achieved_at = _i(old[1]) if old else 0
             progress, hit = old_progress, False
-            full, samples = _full_stats(_db, klass, student, created)
+            full, samples = _full_stats(_db, klass, student, created,
+                                        qids, base_id, conn=_db.con)
             if tpl == "correct_n":
                 if samples:
                     progress, hit = full, full >= target
+                elif qids is not None:
+                    # ★ 5.7.0 绑定批次：权威统计为空 = 这批题还没交够，
+                    #   不能按"本次提交次数"兜底累加（否则交非下发题也会涨进度）
+                    progress, hit = old_progress, False
                 else:
-                    # 尚无权威报告（直调场景）：按本次提交累加，仍以 is_full 为准
+                    # 无绑定的独立任务（5.6.x 老行为）：按本次提交累加
                     progress = old_progress + (1 if bool(is_full) else 0)
                     hit = progress >= target
             elif tpl == "streak":
-                st = _streak(_db, klass, student, created)
-                if not samples and _i(streak) > 0:
+                st = _streak(_db, klass, student, created, qids, base_id,
+                             conn=_db.con)
+                # 绑定批次时不信任外部 streak（那只是直调调用方的自报）
+                if qids is None and not samples and _i(streak) > 0:
                     st = max(old_progress, _i(streak))
                 progress = max(old_progress, st)
                 hit = progress >= target
@@ -221,6 +299,9 @@ def task_report(_db, klass, student, qid, is_full=False, streak=0,
                 progress = acc
                 hit = samples >= 3 and acc >= target
             elif tpl == "question":
+                # 绑定的批次里没下这道题 → 这道题的达标任务不成立
+                if qids and _i(target) not in qids:
+                    continue
                 if _s(qid) == _s(target) and bool(is_full):
                     progress = max(old_progress, 1)
                 hit = progress >= 1

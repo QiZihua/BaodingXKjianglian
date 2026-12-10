@@ -376,6 +376,8 @@ class AssignSetResult(BaseModel):
     duration_sec: int = 0
     deadline_ts: float = 0.0
     auto_sec: int = 0
+    # ★ 5.7.0：下发批次时刻，前端据此把「达标奖励」任务绑定到这批题
+    assign_ts: float = 0.0
     server_now: float = 0.0
 
 

@@ -594,6 +594,7 @@ def teacher_task_create(body: dict = Body(...)):
             int(d.get("reward_shards") or d.get("rewardShards") or 0),
             int(d.get("reward_eggs") or d.get("rewardEggs") or 0),
             audience,
+            assign_ts=float(d.get("assign_ts") or d.get("assignTs") or 0),
         )
     except (TypeError, ValueError):
         return _fail("BAD_REWARD", "奖励数量必须是整数。")

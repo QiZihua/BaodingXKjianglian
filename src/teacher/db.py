@@ -122,6 +122,8 @@ class TeacherDB:
             "ALTER TABLE assign ADD COLUMN deadline_ts REAL DEFAULT 0",
             "ALTER TABLE assign ADD COLUMN auto_sec INTEGER DEFAULT 0",
             "ALTER TABLE assign ADD COLUMN on_expire TEXT DEFAULT 'none'",
+            # ★ 5.7.0：任务绑定下发批次（老库平滑升级）
+            "ALTER TABLE class_task ADD COLUMN assign_ts REAL DEFAULT 0",
         ):
             try:
                 self.con.execute(_sql)

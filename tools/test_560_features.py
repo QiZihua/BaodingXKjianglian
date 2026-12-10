@@ -157,3 +157,56 @@ def test_seed_and_replace():
 if __name__ == "__main__":
     main()
     test_seed_and_replace()
+
+
+def test_assign_bound_task():
+    """5.7.0 方案 B：任务绑定下发批次。
+
+    判定只统计"这批下发的题 + 下发之后交的卷"：
+    1. 交非下发的题不计进度
+    2. 交下发内的题才计
+    3. 达到目标才标记完成
+    4. 换一批下发后，旧任务不再吃新批次的成绩
+    """
+    import os
+    import tempfile
+    from src.teacher.db import TeacherDB
+
+    d = TeacherDB(os.path.join(tempfile.mkdtemp(prefix="xk-bind-"), "t.db"))
+    K, S = "绑定班", "甲"
+    d.assign_set([301001, 301002, 301003], K, 600)
+    b = d.assign_get()
+    d.task_create(K, "correct_n", "答对2题", 2,
+                  reward_points=3, reward_shards=5, assign_ts=b["ts"])
+
+    def feed(qid, ts):
+        d.add({"type": "report", "klass": K, "student": S, "host": "pc1",
+               "qid": qid, "subject": "word", "score": 10, "total": 10,
+               "ts": ts, "demo": 0}, "127.0.0.1")
+        d.task_report(K, S, qid, True, 0, 100)
+
+    def prog():
+        it = [x for x in d.task_progress(K)["items"] if x["student"] == S]
+        return (it[0]["progress"], it[0]["done"]) if it else (0, False)
+
+    feed(999999, int(b["ts"]) + 1)
+    assert prog() == (0, False), "非下发题不该计入进度：%r" % (prog(),)
+    feed(301001, int(b["ts"]) + 2)
+    assert prog() == (1, False), "交 1 道下发题应进度 1：%r" % (prog(),)
+    feed(301002, int(b["ts"]) + 3)
+    assert prog() == (2, True), "交满 2 道下发题应达成：%r" % (prog(),)
+
+    # 换一批：旧任务吃掉的是旧批次成绩，已达成不撤销，但新批次不再计入旧任务
+    d.assign_set([301010, 301011], K, 600)
+    feed(301010, int(b["ts"]) + 4)
+    it = [x for x in d.task_progress(K)["items"] if x["student"] == S]
+    assert it[0]["progress"] == 2 and it[0]["done"], \
+        "换批次后旧任务进度被新批次污染：%r" % (it[0],)
+
+    print("OK assign-bound task: 非下发题不计 / 下发题计入 / 换批次不串")
+
+
+if __name__ == "__main__":
+    main()
+    test_seed_and_replace()
+    test_assign_bound_task()

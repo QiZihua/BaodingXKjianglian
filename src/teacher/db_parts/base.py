@@ -297,6 +297,8 @@ CREATE TABLE IF NOT EXISTS data_maintenance_log(
     action TEXT NOT NULL, detail TEXT NOT NULL,
     operator TEXT DEFAULT 'teacher', created_at INTEGER NOT NULL);
 -- ★ 5.6.0 课堂任务：task_id 全局唯一（uuid），round_key 每堂课由下课接口清零。
+-- ★ 5.7.0：assign_ts = 绑定的下发批次时刻（0 = 独立任务，兼容 5.6.x 老数据）。
+--   绑定后判定只统计"该批下发的题 + 下发之后交的卷"，不再算整堂课所有作答。
 CREATE TABLE IF NOT EXISTS class_task(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     klass TEXT NOT NULL, task_id TEXT NOT NULL UNIQUE,
@@ -304,6 +306,7 @@ CREATE TABLE IF NOT EXISTS class_task(
     reward_points INTEGER DEFAULT 0, reward_shards INTEGER DEFAULT 0,
     reward_eggs INTEGER DEFAULT 0,
     audience TEXT DEFAULT 'all', round_key INTEGER DEFAULT 0,
+    assign_ts REAL DEFAULT 0,
     status TEXT DEFAULT 'active',
     created_at INTEGER NOT NULL, ended_at INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS class_task_progress(

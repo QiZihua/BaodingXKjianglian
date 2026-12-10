@@ -98,6 +98,8 @@ def assign_set(body: dict) -> dict:
              "deadline_ts": float((cur or {}).get("deadline_ts") or 0),
              "auto_sec": int((cur or {}).get("auto_sec") or 0),
              "on_expire": (cur or {}).get("on_expire") or "none",
+             # ★ 5.7.0：下发批次时刻，任务据此绑定这批题（0=没下发/已清除）
+             "assign_ts": float((cur or {}).get("ts") or 0),
              "server_now": time.time()}
     # ★ 5.0.8：下发/结束下发立刻推一条事件。
     #   原来只靠教师端 5 秒轮询，老师从讲题页回到分组/学生页时，

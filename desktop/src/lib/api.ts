@@ -379,11 +379,17 @@ export const api = {
   setAssign: (ids: number[], klass = "", duration?: number | null) =>
     post<{
       ids: number[]; message: string; duration_sec: number;
-      deadline_ts: number; auto_sec: number; server_now: number;
+      deadline_ts: number; auto_sec: number; assign_ts: number; server_now: number;
     }>("/api/assign/set", {
       ids, klass,
       ...(duration === undefined ? {} : { duration }),
     }),
+  /** ★ 5.7.0：下发时顺手配的「达标奖励」——任务绑定当前下发批次。 */
+  taskCreate: (body: {
+    klass?: string; template: string; name: string; target: number;
+    reward_points?: number; reward_shards?: number; reward_eggs?: number;
+    audience?: string; assign_ts?: number;
+  }) => post<{ taskId: string }>("/api/teacher/tasks", body),
   /** 结束下发（学生端恢复普通题目列表） */
   clearAssign: () => post<{ message: string }>("/api/assign/clear", {}),
   requestHelp: (on: boolean, qid?: number, text?: string) =>
@@ -454,11 +460,17 @@ export const teachApi: typeof api = {
   setAssign: (ids: number[], klass = "", duration?: number | null) =>
     teachPost<{
       ids: number[]; message: string; duration_sec: number;
-      deadline_ts: number; auto_sec: number; server_now: number;
+      deadline_ts: number; auto_sec: number; assign_ts: number; server_now: number;
     }>("/api/assign/set", {
       ids, klass,
       ...(duration === undefined ? {} : { duration }),
     }),
+  /** ★ 5.7.0：下发时顺手配的「达标奖励」——任务绑定当前下发批次。 */
+  taskCreate: (body: {
+    klass?: string; template: string; name: string; target: number;
+    reward_points?: number; reward_shards?: number; reward_eggs?: number;
+    audience?: string; assign_ts?: number;
+  }) => teachPost<{ taskId: string }>("/api/teacher/tasks", body),
   clearAssign: () => teachPost<{ message: string }>("/api/assign/clear", {}),
   requestHelp: (on: boolean, qid?: number, text?: string) =>
     teachPost<HelpState>("/api/help", { on, qid, text }),

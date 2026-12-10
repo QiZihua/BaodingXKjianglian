@@ -258,6 +258,7 @@ def assign_set(model: AssignSetBody) -> dict:
                                      "duration_sec": int(cur.get("duration_sec") or 0),
                                      "deadline_ts": float(cur.get("deadline_ts") or 0),
                                      "auto_sec": int(cur.get("auto_sec") or 0),
+                                     "assign_ts": float(cur.get("ts") or 0),
                                      "server_now": time.time()}}
 
     # 讲题端（独立进程）：回环发给本机的教师端
@@ -277,6 +278,7 @@ def assign_set(model: AssignSetBody) -> dict:
                                  "duration_sec": int(rep.get("duration_sec") or 0),
                                  "deadline_ts": float(rep.get("deadline_ts") or 0),
                                  "auto_sec": int(rep.get("auto_sec") or 0),
+                                 "assign_ts": float(rep.get("assign_ts") or 0),
                                  "server_now": float(rep.get("server_now") or 0)}}
 
 

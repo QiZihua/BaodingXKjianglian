@@ -3,6 +3,7 @@ import type { TeachProgress } from "@/lib/apiTeacher";
 import { Badge, Button, Card, PointsBadge } from "@/components/ui/kit";
 import AboutDialog from "@/components/AboutDialog";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import Modal from "@/components/Modal";
 import HelpDialog from "@/components/HelpDialog";
 import IdentityDialog from "@/components/IdentityDialog";
 import ReportDialog from "@/components/ReportDialog";
@@ -254,6 +255,14 @@ export default function StudentMain({ mode = "student", offline = false, progres
   });
   const [customMin, setCustomMin] = useState<number | null>(null);
   const [timerEdit, setTimerEdit] = useState(false);
+  /* ★ 5.7.0：下发弹窗 —— 任务与下发合并（方案 B）。
+     点「下发」先弹窗：确认题数、选限时、可手填达标奖励；确认后一次完成
+     "推题 + 限时 + 建任务（绑定本批）"，不再有独立的任务入口。 */
+  const [assignDlg, setAssignDlg] = useState(false);
+  const [dlgMin, setDlgMin] = useState<number | null>(null);
+  const [dlgTarget, setDlgTarget] = useState<number | "">("");
+  const [dlgPoints, setDlgPoints] = useState<number | "">("");
+  const [dlgShards, setDlgShards] = useState<number | "">("");
   const togglePick = (id: number) =>
     setPicked((ks) => (ks.includes(id) ? ks.filter((k) => k !== id) : [...ks, id]));
   useEffect(() => {
@@ -317,6 +326,8 @@ export default function StudentMain({ mode = "student", offline = false, progres
      现在：失败按 1.5/3/6 秒退避重试 3 次，全部失败才提示一次，
      并且提示文案说明会自己恢复，学生不用去找老师。 */
   const loadAssignRef = useRef<(attempt?: number) => void>(() => {});
+  /* ★ 5.7.0：下发弹窗打开时，把待下发的题号暂存在这里（弹窗确认后取用） */
+  const pendingAssignRef = useRef<number[]>([]);
   /** 连续失败次数（跨轮询周期累计，成功即清零） */
   const assignFails = useRef(0);
   const loadAssign = useCallback(async (attempt = 0) => {
@@ -538,25 +549,60 @@ export default function StudentMain({ mode = "student", offline = false, progres
   /** 把题下发给全班（3.x 讲题窗口的「下发本题给全班」）。
    *
    *  `ids` 为空 → 下发当前打开的这道题；传了就是"勾选的那几道"（多题下发）。
+   *  ★ 5.7.0：先开弹窗（限时 + 达标奖励），确认后走 confirmAssign。
    */
-  const doAssign = async (ids?: number[]) => {
+  const doAssign = (ids?: number[]) => {
     if (!live) return;
     const targets = (ids && ids.length ? ids : detail ? [detail.id] : []).slice(0, 50);
     if (!targets.length) return;
+    setAssignDlg(true);
+    setDlgMin(customMin);
+    setDlgTarget("");
+    setDlgPoints("");
+    setDlgShards("");
+    pendingAssignRef.current = targets;
+  };
+
+  /** 弹窗确认：一次完成「下发 + 限时 + 建任务（绑定本批）」。 */
+  const confirmAssign = async () => {
+    const targets = pendingAssignRef.current;
+    if (!targets.length) return;
     setAssignBusy(true);
     try {
-      // ★ 5.1.1：手改过就传手改秒数；没改过传 undefined（内核按题型自动算）
-      const r = await A.setAssign(
-        targets,
-        "",
-        customMin === null ? undefined : planSec,
-      );
+      const sec = dlgMin === null ? undefined : Math.max(0, Math.round(dlgMin * 60));
+      const r = await A.setAssign(targets, "", sec);
       const tMin = Math.round((r.duration_sec || 0) / 60);
+      // 手填了奖励 → 建一条绑定本批的任务（答对 N 题）
+      let taskNote = "";
+      const target = Number(dlgTarget) || 0;
+      const pts = Number(dlgPoints) || 0;
+      const shards = Number(dlgShards) || 0;
+      if (target > 0 && (pts > 0 || shards > 0) && r.assign_ts) {
+        try {
+          await A.taskCreate({
+            klass: (r as { klass?: string }).klass || "",
+            template: "correct_n",
+            name: `答对 ${target} 题`,
+            target,
+            reward_points: pts,
+            reward_shards: shards,
+            audience: "all",
+            assign_ts: r.assign_ts,
+          });
+          taskNote = ` · 达标奖励：答对 ${target} 题 → ${pts ? `${pts} 星` : ""}${
+            pts && shards ? " + " : ""}${shards ? `${shards} 碎片` : ""}`;
+        } catch (e) {
+          // 任务建失败不影响下发本身，只提示
+          taskNote = " · 但达标奖励没设置成功，可稍后重试";
+          console.warn("task create failed", e);
+        }
+      }
       flash(
         (r.message ||
           (targets.length > 1 ? `已下发 ${targets.length} 道题` : "已下发本题")) +
-          (tMin > 0 ? ` · 计时 ${tMin} 分钟` : " · 不计时"),
+          (tMin > 0 ? ` · 计时 ${tMin} 分钟` : " · 不计时") + taskNote,
       );
+      setAssignDlg(false);
       await loadAssign();
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : "下发失败";
@@ -2188,6 +2234,94 @@ export default function StudentMain({ mode = "student", offline = false, progres
 
       {/* 关于（3.x 的「设置」）*/}
       {petOpen && <PetDialog onClose={() => setPetOpen(false)} />}
+
+      {/* ★ 5.7.0 下发弹窗：推题 + 限时 + 达标奖励一次配完（方案 B） */}
+      {assignDlg ? (
+        <Modal
+          title={`下发给全班 · ${pendingAssignRef.current.length} 道题`}
+          subtitle="学生端题目栏只显示这几道；做完全班自动恢复"
+          width={520}
+          onClose={() => setAssignDlg(false)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setAssignDlg(false)}>取消</Button>
+              <Button variant="primary" className="ml-auto" loading={assignBusy}
+                disabled={assignBusy} onClick={() => void confirmAssign()}>
+                {assignBusy ? "下发中…" : "确认下发"}
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            {/* 限时 */}
+            <div>
+              <div className="mb-1 flex items-center gap-2">
+                <span className="text-[12.5px] font-medium">限时</span>
+                <span className="text-[11px] text-ink-faint">
+                  按题量自动 {fmtClock(autoSec)}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button type="button"
+                  onClick={() => setDlgMin(null)}
+                  className={cn("rounded-[7px] border px-2.5 py-1 text-[12px]",
+                    dlgMin === null ? "border-brand bg-brand-soft text-brand-dark" : "border-line text-ink-sub hover:border-brand/40")}>
+                  自动
+                </button>
+                {[0, 5, 10, 15, 20, 30].map((m) => (
+                  <button key={m} type="button"
+                    onClick={() => setDlgMin(m)}
+                    className={cn("rounded-[7px] border px-2.5 py-1 text-[12px]",
+                      dlgMin === m ? "border-brand bg-brand-soft text-brand-dark" : "border-line text-ink-sub hover:border-brand/40")}>
+                    {m === 0 ? "不计时" : `${m} 分钟`}
+                  </button>
+                ))}
+                <input type="number" min={1} max={720} placeholder="自定义"
+                  value={dlgMin ?? ""}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setDlgMin(Number.isFinite(v) && v > 0 ? Math.min(720, v) : 0);
+                  }}
+                  className="h-7 w-[86px] rounded-[7px] border border-line px-2 text-[12px] outline-none focus:border-brand" />
+                <span className="text-[11px] text-ink-faint">分钟</span>
+              </div>
+            </div>
+
+            {/* 达标奖励 */}
+            <div className="rounded-[9px] border border-line bg-card-alt p-2.5">
+              <div className="mb-1.5 flex items-center gap-2">
+                <span className="text-[12.5px] font-medium">额外奖励</span>
+                <Badge tone="warn">可选</Badge>
+                <span className="text-[11px] text-ink-faint">
+                  只统计这批下发的题
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[12px] text-ink-sub">答对</span>
+                <input type="number" min={1} max={100} placeholder="N"
+                  value={dlgTarget}
+                  onChange={(e) => setDlgTarget(e.target.value === "" ? "" : Number(e.target.value))}
+                  className="h-7 w-[62px] rounded-[7px] border border-line px-2 text-center text-[12px] outline-none focus:border-brand" />
+                <span className="text-[12px] text-ink-sub">题，奖励</span>
+                <input type="number" min={0} placeholder="星"
+                  value={dlgPoints}
+                  onChange={(e) => setDlgPoints(e.target.value === "" ? "" : Number(e.target.value))}
+                  className="h-7 w-[62px] rounded-[7px] border border-line px-2 text-center text-[12px] outline-none focus:border-brand" />
+                <span className="text-[12px] text-ink-sub">星</span>
+                <input type="number" min={0} placeholder="碎片"
+                  value={dlgShards}
+                  onChange={(e) => setDlgShards(e.target.value === "" ? "" : Number(e.target.value))}
+                  className="h-7 w-[70px] rounded-[7px] border border-line px-2 text-center text-[12px] outline-none focus:border-brand" />
+                <span className="text-[12px] text-ink-sub">碎片</span>
+              </div>
+              <div className="mt-1.5 text-[10.5px] leading-4 text-ink-faint">
+                留空 = 只下发题目、不发奖励。达标后学生在宠物面板「任务」页领取。
+              </div>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+
       {aboutOpen && (
         <AboutDialog info={aboutInfo} onClose={() => setAboutOpen(false)} />
       )}
