@@ -100,6 +100,54 @@ def _say_goodbye() -> None:
         pass
 
 
+_INSTANCE_FH = None
+
+
+def _acquire_instance_lock() -> tuple:
+    """同一数据目录只允许一个内核。
+
+    ★ 2026-12-10 恶性故障：上一个内核没退干净（壳先死了、它还在跑），
+      新内核照样起来，两个进程抢同一个 teacher.db 的写锁、抢同一个 19101。
+      Windows 的 SO_REUSEADDR 允许「重叠绑定」，旧进程一退，新进程的 accept
+      立刻 WinError 64 —— 内容服务就变成端口还在、谁来都不受理的假活状态。
+      用一把文件锁把这件事从源头堵掉：第二个内核直接拒绝启动并说清原因。
+
+    返回 ``(ok, 说明)``。锁随进程退出由操作系统自动释放，不会留死锁。
+    """
+    global _INSTANCE_FH
+    if os.name != "nt":          # 只在 Windows 上有这个风险（SO_REUSEADDR 语义）
+        return True, ""
+    try:
+        from src import config
+        p = config.user_dir() / "core.lock"
+    except Exception as e:       # noqa: BLE001  取不到目录就不拦，别把启动搞挂
+        return True, "lock skipped: %r" % (e,)
+    fh = None
+    try:
+        fh = open(p, "a+b")
+        import msvcrt
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+    except Exception:            # noqa: BLE001
+        try:
+            if fh is not None:
+                fh.close()
+        except Exception:        # noqa: BLE001
+            pass
+        return False, ("另一个内核已在运行（数据目录 %s）——它很可能就是"
+                       "上一次没退干净的残留进程，请先在任务管理器里结束 "
+                       "xk-core.exe 再启动" % p.parent)
+    try:
+        fh.seek(0)
+        fh.truncate()
+        fh.write(str(os.getpid()).encode())
+        fh.flush()
+    except Exception:            # noqa: BLE001
+        pass
+    _INSTANCE_FH = fh            # 进程存活期间一直持有
+    return True, ""
+
+
 def _watch_parent_stdin() -> None:
     """盯住 stdin：壳一死，管道关闭，read 返回 b"" → 内核退出。
 
@@ -171,6 +219,19 @@ def main(argv=None) -> int:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
         datefmt="%H:%M:%S",
     )
+
+    # ★ 单实例：第二个内核直接退出（理由见 _acquire_instance_lock）。
+    ok, why = _acquire_instance_lock()
+    if not ok:
+        print("拒绝启动：" + why, file=sys.stderr, flush=True)
+        try:
+            from src import diaglog
+            diaglog.log("kernel_already_running", why)
+        except Exception:  # noqa: BLE001
+            pass
+        return 3
+    if why:
+        log.info("单实例锁：%s", why)
 
     token = args.token or secrets.token_urlsafe(32)
     if args.dev:

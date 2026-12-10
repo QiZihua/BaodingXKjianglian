@@ -116,15 +116,7 @@ def open_question(qid: int, task=None) -> dict:
     if not pkg:
         raise RuntimeError("题面缺素材包哈希：%s" % qid)
 
-    if task is not None:
-        task.stage = "正在从教师端下载素材"
-    raw = rb.asset(pkg)
-    if not raw:
-        raise RuntimeError("素材下载失败：%s（教师端内容服务可能已断开）" % pkg[:16])
-
-    if task is not None:
-        task.stage = "正在把素材送到练习盘"
-    r = bridge.open_asset_impl({
+    body = {
         "qid": qid,
         "code": pub.get("code") or qid,
         "type": qtype,
@@ -132,8 +124,26 @@ def open_question(qid: int, task=None) -> dict:
         "answer_dir": pub.get("answer_dir") or "",
         "target": pub.get("target") or "",
         "deploy_hints": pub.get("deploy_hints") or {},
-        "zip_b64": base64.b64encode(raw).decode("ascii"),
-    })
+        "version": str(pub.get("bank_version") or rb.status().get("version") or ""),
+    }
+
+    # ★ 2026-12-09：同一份卷面（题库版本也没变）就只打开现有作答，
+    #   不下载、不清空、不重扫基准。学生「评分后发现有错 → 再点打开本题」
+    #   走的就是这条；以前这里会无条件重发，把刚做的成果清掉。
+    if bridge.reusable(body):
+        if task is not None:
+            task.stage = "正在打开上次的作答"
+        r = bridge.open_asset_impl(dict(body, reuse=True))
+    else:
+        if task is not None:
+            task.stage = "正在从教师端下载素材"
+        raw = rb.asset(pkg)
+        if not raw:
+            raise RuntimeError("素材下载失败：%s（教师端内容服务可能已断开）" % pkg[:16])
+
+        if task is not None:
+            task.stage = "正在把素材送到练习盘"
+        r = bridge.open_asset_impl(dict(body, zip_b64=base64.b64encode(raw).decode("ascii")))
 
     # ★ 5.2.0 修复：素材落盘后必须真正打开（文件或文件夹），
     #   不能只返回 "opened: True"。打开成功才计时（与本地发卷同一口径）。
@@ -147,11 +157,17 @@ def open_question(qid: int, task=None) -> dict:
         except Exception:  # noqa: BLE001
             pass
 
+    if ok:
+        message = ("已打开上次的作答，接着改就行，改完点评「评分上报」"
+                   if r.get("reused") else "已用系统默认程序打开本题")
+    else:
+        message = "素材已就位，但自动打开失败，请到练习盘（Z:）手动打开"
+
     return {
         "qid": qid,
         "opened": bool(ok),
-        "message": "已用系统默认程序打开本题"
-                   if ok else "素材已就位，但自动打开失败，请到练习盘（Z:）手动打开",
+        "reused": bool(r.get("reused")),
+        "message": message,
         "target": opened_path or r.get("target") or None,
         "examDir": str(r.get("root") or ""),
     }

@@ -47,6 +47,7 @@ import type {
   RosterHistory,
   SeatPlan,
   ContentStatus,
+  DiagInfo,
   PatchPreview,
   ContentHistory,
 } from "./apiTeacher";
@@ -457,6 +458,8 @@ export const teacherApi = {
   // ---- 5.2.0 内容管理 ----
   /** 内容服务状态（版本、题数、题型开关、已安装版本列表） */
   contentStatus: () => request<ContentStatus>("/api/teacher/content/status"),
+  /** 运行诊断：库写锁 / 判分队列 / 内容服务存活（2026-12-10 故障后加的） */
+  diag: () => request<DiagInfo>("/api/teacher/diag"),
   /** 导入 xkpack 补丁包 */
   contentImport: (path: string) =>
     post<ContentStatus>("/api/teacher/content/import", { path }),

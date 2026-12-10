@@ -18,7 +18,7 @@ import { cn } from "@/lib/cn";
 import { ApiError } from "@/lib/api";
 import { teacherApi } from "@/lib/teacherApi";
 import { invoke, isShell } from "@/lib/tauri";
-import type { TeacherNet, TeacherSettings } from "@/lib/apiTeacher";
+import type { DiagInfo, TeacherNet, TeacherSettings } from "@/lib/apiTeacher";
 import UsagePanel from "./settings/UsagePanel";
 import ContentPanel from "./settings/ContentPanel";
 import DataMaintenancePanel from "./settings/DataMaintenancePanel";
@@ -172,7 +172,141 @@ function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null
           </div>
         )}
       </Card>
+
+      <DiagCard />
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ 运行诊断 */
+/*
+ * 2026-12-10 恶性故障（全班突然不能评分、结束下发失败、下课失败）之后加的。
+ * 现场最缺的不是日志，而是「一眼看出哪条链路死了」：以前只有结果，没有原因。
+ * 这里把三条链路摊开：
+ *   · 成绩库：写事务有没有被占住（写锁泄漏 = 全班写不进去）
+ *   · 判分队列：排队多少、失败多少（队列打满 = 学生端 429）
+ *   · 内容服务：端口在听吗、自检通过吗（accept 死掉时端口还在，最容易骗人）
+ * 一旦哪条不对，直接点「重启内核」，不用去任务管理器杀进程。
+ */
+function DiagCard() {
+  const [d, setD] = useState<DiagInfo | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const load = async () => {
+    try {
+      const r = await teacherApi.diag();
+      setD(r);
+      setErr(null);
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "读不到运行诊断");
+    }
+  };
+
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => void load(), 10000);   // 10 秒一轮，故障时能自己变红
+    return () => clearInterval(t);
+  }, []);
+
+  const dbLocked = !!(d?.db?.details ?? []).some((x) => x.write_txn_open);
+  const recovered = (d?.db?.details ?? []).reduce((n, x) => n + (x.txn_recoveries || 0), 0);
+  const contentOk = !!d?.content?.listening && (d?.content?.selfcheck?.ok ?? true)
+    && !d?.content?.error;
+  const queued = d?.grade?.queued ?? 0;
+  const failed = d?.grade?.failed ?? 0;
+
+  const restart = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const ok = await invoke<boolean>("restart_core");
+      setMsg(ok === false
+        ? "内核当前没有在运行，正在重新拉起（约 5 秒）"
+        : "已请求重启内核，约 5 秒后自动恢复");
+      setTimeout(() => void load(), 6000);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "重启请求失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card className="px-4 py-3">
+      <div className="mb-2.5 flex items-center gap-2">
+        <h3 className="text-[13px] font-semibold">运行诊断</h3>
+        <span className="text-[11.5px] text-ink-faint">出问题先看这里</span>
+        <span className="flex-1" />
+        {err ? (
+          <Badge tone="danger">读不到</Badge>
+        ) : dbLocked ? (
+          <Badge tone="danger">成绩库被锁</Badge>
+        ) : !contentOk ? (
+          <Badge tone="danger">内容服务异常</Badge>
+        ) : (
+          <Badge tone="ok">正常</Badge>
+        )}
+      </div>
+
+      {err ? (
+        <div className="text-[12px] text-ink-faint">{err}</div>
+      ) : (
+        <div className="space-y-1.5">
+          <KV k="成绩库">
+            {dbLocked ? (
+              <span className="text-danger">写事务卡住 —— 学生成绩写不进来，评分/下发都会失败</span>
+            ) : (
+              <span className="text-ink-sub">
+                写入正常{recovered > 0 ? `（已自动修复 ${recovered} 次写事务泄漏）` : ""}
+              </span>
+            )}
+          </KV>
+          <KV k="判分队列">
+            <span className="text-ink-sub">
+              排队 <b className="tnum">{queued}</b> / 上限 <b className="tnum">{d?.grade?.queue_max ?? 0}</b>
+              ，判分中 <b className="tnum">{d?.grade?.running ?? 0}</b>
+              ，失败 <b className="tnum">{failed}</b>
+            </span>
+          </KV>
+          <KV k="内容服务">
+            {contentOk ? (
+              <span className="text-ink-sub">
+                端口 {d?.content?.port ?? 19101} 正常
+                {d?.content?.version ? ` · 版本 ${d.content.version.slice(0, 12)}` : ""}
+                {(d?.content?.selfcheck?.restarts ?? 0) > 0
+                  ? `（自检已自动重启 ${d!.content.selfcheck!.restarts} 次）`
+                  : ""}
+              </span>
+            ) : (
+              <span className="text-danger">
+                {d?.content?.error || "内容服务没在接收连接 —— 学生端这时交不上卷"}
+              </span>
+            )}
+          </KV>
+          <KV k="学生端连接">
+            <span className="text-ink-sub">
+              {d?.net?.running ? `监听中 · ${d?.net?.port ?? 19100}` : "未启动"}
+              {d?.net?.error ? ` · ${d.net.error}` : ""}
+            </span>
+          </KV>
+        </div>
+      )}
+
+      <div className="mt-3 flex items-center gap-2">
+        <Button variant="ghost" onClick={() => void load()}>
+          刷新
+        </Button>
+        <Button variant="primary" disabled={busy} onClick={() => void restart()}>
+          {busy ? "正在重启…" : "重启内核"}
+        </Button>
+        <span className="text-[11.5px] leading-[1.6] text-ink-faint">
+          卡住时先点「重启内核」：不用关软件，学生端会自动重连。
+        </span>
+      </div>
+      {msg ? <div className="mt-2 text-[11.5px] text-brand-dark">{msg}</div> : null}
+    </Card>
   );
 }
 
@@ -343,7 +477,7 @@ function DataPanel({ info }: { info: TeacherSettings }) {
                 { v: "merge" as const, l: "追加（保留现有记录）" },
                 { v: "replace" as const, l: "覆盖（先清空当前库）" },
               ].map((m) => (
-                <button
+                <button type="button"
                   key={m.v}
                   onClick={() => setMode(m.v)}
                   className={cn(
@@ -449,7 +583,7 @@ function HelpPanel({
           <KV k="学生连不上">
             <span className="text-[12px] text-ink-sub">
               先看本机 IP 与收发统计，再查防火墙是否放行 19100/19101。
-              <button className="ml-1 text-brand-dark underline" onClick={onGoNet}>
+              <button type="button" className="ml-1 text-brand-dark underline" onClick={onGoNet}>
                 去网络设置
               </button>
             </span>
@@ -488,7 +622,7 @@ function AboutPanel({ info }: { info: TeacherSettings }) {
 
         {info.features ? (
           <div className="mt-2.5 border-t border-line pt-2">
-            <button
+            <button type="button"
               className="text-[11.5px] text-brand-dark"
               onClick={() => setOpen(open === "features" ? null : "features")}
             >

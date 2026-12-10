@@ -652,6 +652,8 @@ export default function ContentPanel() {
             return (
               <button
                 key={t.key}
+                type="button"
+                aria-pressed={on}
                 disabled={busy}
                 onClick={() => {
                   const cur = new Set(status?.enabled_types ?? []);

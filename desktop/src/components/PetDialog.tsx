@@ -125,12 +125,12 @@ export default function PetDialog({
       ) : null}
 
       <div className="mt-3 flex gap-1.5">
-        <button onClick={() => setTab("draw")}
+        <button type="button" onClick={() => setTab("draw")}
           className={`rounded-[8px] border px-3 py-1.5 text-[12px] ${tab === "draw"
             ? "border-brand bg-brand-soft text-brand" : "border-line text-ink-sub"}`}>
           抽卡 · 召集伙伴
         </button>
-        <button onClick={() => setTab("train")}
+        <button type="button" onClick={() => setTab("train")}
           className={`rounded-[8px] border px-3 py-1.5 text-[12px] ${tab === "train"
             ? "border-brand bg-brand-soft text-brand" : "border-line text-ink-sub"}`}>
           养成 · 培养当前伙伴

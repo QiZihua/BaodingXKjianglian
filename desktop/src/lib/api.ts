@@ -84,17 +84,46 @@ let cfg: XK | undefined = typeof window !== "undefined" ? window.__XK__ : undefi
  */
 async function ensureCfg(): Promise<XK | undefined> {
   if (!isTauri) return cfg;
+  // ★ 2026-12-10：每次都跟壳的最新注入对一次。
+  //   看门狗重启内核后端口会变（bind 0 由系统分配），若一直用缓存的旧
+  //   baseUrl，界面会永远"内核未连接"——老师以为软件坏了，其实新内核好好的。
+  const live = typeof window !== "undefined" ? window.__XK__ : undefined;
+  if (live?.baseUrl) {
+    if (!cfg || cfg.baseUrl !== live.baseUrl || cfg.token !== live.token) {
+      cfg = live;
+      saveBoot(cfg);      // 完整配置（含 token）落一份，刷新页面后能直接连回内核
+    }
+    return cfg;
+  }
   if (cfg?.baseUrl) return cfg;
   for (let i = 0; i < 200; i++) {
     const c = window.__XK__;
     if (c?.baseUrl) {
       cfg = c;
-      saveBoot(cfg);        // 完整配置（含 token）落一份，刷新页面后能直接连回内核
+      saveBoot(cfg);
       return cfg;
     }
     await new Promise((r) => setTimeout(r, 80));
   }
   return cfg;
+}
+
+/**
+ * 等内核换新的地址（看门狗重启后的常见情形）：最多等 ms 毫秒。
+ * 返回新配置；超时返回 null。
+ */
+async function waitKernelSwap(old: XK | undefined, ms = 4000): Promise<XK | null> {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    const live = typeof window !== "undefined" ? window.__XK__ : undefined;
+    if (live?.baseUrl && live.baseUrl !== old?.baseUrl) {
+      cfg = live;
+      saveBoot(cfg);
+      return live;
+    }
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  return null;
 }
 
 /** 当前入口（壳注入；浏览器里默认 student） */
@@ -183,7 +212,22 @@ export async function request<T>(
   try {
     res = await fetch((c?.baseUrl ?? "") + path, { ...init, headers });
   } catch {
-    throw new ApiError("OFFLINE", "内核未连接：请确认程序已启动（或先运行 core 服务）。");
+    // ★ 2026-12-10：内核刚被看门狗换掉（端口变了）时，先等新地址再试一次。
+    //   只对 GET 重试 —— POST 可能已经在旧内核上执行过，重发有副作用
+    //   （下发/下课/清空这类动作绝不能"自动来两遍"）。
+    const next = await waitKernelSwap(c, 4000);
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (next && method === "GET") {
+      const headers2 = { ...headers };
+      if (next.token) headers2["X-KX-Token"] = next.token;
+      try {
+        res = await fetch((next.baseUrl ?? "") + path, { ...init, headers: headers2 });
+      } catch {
+        throw new ApiError("OFFLINE", "内核未连接：内核正在重启，请稍候几秒再试。");
+      }
+    } else {
+      throw new ApiError("OFFLINE", "内核未连接：请确认程序已启动（或先运行 core 服务）。");
+    }
   }
 
   let body: any = null;

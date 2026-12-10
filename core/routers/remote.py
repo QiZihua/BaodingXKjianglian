@@ -75,18 +75,77 @@ def clear_baseline(qid: int) -> None:
         _BASELINES.pop(int(qid), None)
 
 
+def _deployed(dst: Path, body: dict) -> bool:
+    """练习盘上是否已经有一份结构完整的卷面（复用打开的前置条件之一）。"""
+    try:
+        if not dst.exists() or not any(dst.iterdir()):
+            return False
+    except OSError:
+        return False
+    target = str(body.get("target") or "")
+    exam_dir = str(body.get("exam_dir") or "")
+    if not target:
+        return True
+    p = dst / exam_dir / target if exam_dir else dst / target
+    return p.exists()
+
+
+def reusable(body: dict) -> bool:
+    """本题能否直接复用现有作答（不清空、不解压、不重新下载）。
+
+    三个条件缺一不可：
+      1. 题号目录非空，且目标文档就位；
+      2. 发卷时的基准快照还在 —— 判分靠它做差异，丢了就不能复用
+         （否则只能重发，否则「全量都是 add」，教师端重放出来的不是学生真实改动）；
+      3. 题库版本一致 —— 换了内容包必须重发，否则卷面和评分规则对不上。
+    """
+    from src import deploy, vdrive
+
+    vdrive.ensure()          # 先挂盘再算路径，否则 q_base 会退到工作区，判定错位
+    q = _q(body)
+    dst = deploy.q_base(q)
+    if not _deployed(dst, body):
+        return False
+    base = baseline_of(q["id"])
+    if not base or not (base.get("files") or base.get("dirs")):
+        return False
+    return str(base.get("version") or "") == str(body.get("version") or "")
+
+
 def open_asset_impl(body: dict) -> dict:
     """下载好的素材 zip → 本机临时练习盘的 Z:\\<题号>（可复用，不抛 HTTPException）。"""
     from src import config, deploy, vdrive
 
     q = _q(body)
+    vdrive.ensure()
+    dst = deploy.q_base(q)
+
+    target = ""
+    if body.get("target"):
+        target = str(dst / body.get("exam_dir", "") / body["target"])
+
+    # ★ 复用分支（2026-12-09）：卷面与题库版本都没变，就把现有目录原样交回。
+    #   不清空、不解压，尤其**不重扫基准快照** —— 一旦重扫，学生已经改过的状态
+    #   就成了"初始态"，下次判分差异为空，教师端按原始素材重放，分数会悄悄
+    #   退回改之前的起点分（这个坑比清空更隐蔽）。
+    if body.get("reuse") and reusable(body):
+        return {
+            "ok": True,
+            "qid": q["id"],
+            "root": str(dst),
+            "target": target,
+            "reused": True,
+            "message": "已打开上次的作答（没有重新发卷）",
+        }
+
     raw = base64.b64decode(str(body.get("zip_b64") or ""))
     if not raw:
         raise ValueError("素材包为空")
-    vdrive.ensure()
-    dst = deploy.q_base(q)
     if dst.exists() and not deploy._clear_dir(dst):
-        raise RuntimeError("答题目录被占用（Office/WPS 还开着？）：%s" % dst)
+        raise RuntimeError(
+            "答题目录被占用（Office/WPS 还开着？）：%s。"
+            "你刚才的作答没有丢，关掉文档后再点一次就行。" % dst)
+    deploy._sweep_trash(dst.parent)
     dst.mkdir(parents=True, exist_ok=True)
 
     tmp = config.user_dir() / "remote" / ("%s.zip" % uuid.uuid4().hex)
@@ -95,12 +154,12 @@ def open_asset_impl(body: dict) -> dict:
     try:
         with zipfile.ZipFile(tmp) as z:
             for name in z.namelist():
-                target = dst / name
+                dest = dst / name
                 if name.endswith("/"):
-                    target.mkdir(parents=True, exist_ok=True)
+                    dest.mkdir(parents=True, exist_ok=True)
                 else:
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(z.read(name))
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(z.read(name))
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -123,17 +182,18 @@ def open_asset_impl(body: dict) -> dict:
         (dst / q["answer_dir"]).mkdir(parents=True, exist_ok=True)
 
     # 记录初始态：后续快照靠它区分「学生改过」和「素材本来就有」。
+    # 同时记下题库版本：版本变了就不能再复用这份卷面（reusable 会据此判定）。
     with _LOCK:
-        _BASELINES[q["id"]] = _scan_baseline(dst)
+        base = _scan_baseline(dst)
+        base["version"] = str(body.get("version") or "")
+        _BASELINES[q["id"]] = base
 
-    target = ""
-    if body.get("target"):
-        target = str(dst / body.get("exam_dir", "") / body["target"])
     return {
         "ok": True,
         "qid": q["id"],
         "root": str(dst),
         "target": target,
+        "reused": False,
         "message": "素材已送到练习盘",
     }
 

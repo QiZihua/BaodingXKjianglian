@@ -82,7 +82,7 @@ export default function PetRulesDrawer({
         <span className="text-[11px] text-ink-sub">星就是积分，同一余额</span>
       </div>
       <div className="grid grid-cols-2 gap-2">{MAIN.map(field)}</div>
-      <button onClick={() => setShowAdvanced((v) => !v)}
+      <button type="button" onClick={() => setShowAdvanced((v) => !v)}
         className="mt-3 rounded-[8px] border border-line px-3 py-1.5 text-[12px] text-ink-sub hover:text-ink">
         {showAdvanced ? "收起高级规则" : "展开高级规则（11 项）"}
       </button>

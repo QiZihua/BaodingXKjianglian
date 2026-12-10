@@ -8,11 +8,13 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from . import config, vdrive
 
 LOCK_PREFIX = "~$"
+TRASH_SUFFIX = ".trash-"
 
 
 def _is_question_dir(p: Path) -> bool:
@@ -31,15 +33,83 @@ def _is_question_dir(p: Path) -> bool:
 
 
 def _clear_dir(p: Path) -> bool:
-    """删除目录；仍删不掉（文件被 Office/浏览器占用）返回 False。"""
-    shutil.rmtree(p, ignore_errors=True)
-    if p.exists():
-        for item in list(p.iterdir()):
+    """安全地清空一个题号目录；清不了就保持原样并返回 False。
+
+    ★ 不能直接 `rmtree`。Office/WPS 打开文档时那个文件删不掉，
+      `rmtree(ignore_errors=True)` 会**先把能删的删完**再放弃 —— 结果报的错是
+      「目录被占用」，实际上卷面已经被毁掉一半：学生既改不了、也重发不了，
+      连「重置本题」都会在同一处再次失败（2026-12-09 实测：3 个文件里占用 1 个，
+      清理后只剩被锁的那个，之后 deploy / ensure_deployed / reset 全部抛同一个
+      RuntimeError）。
+
+    两段式，两步都保证「失败 = 原卷完好」：
+      ① 整份改名到 `<题号>.trash-<纳秒>`。同卷改名是原子的，最快。
+         失败通常是因为**资源管理器正显示这个目录**（持有目录句柄）——
+         学生刚点完「打开本题」就是这种状态，所以必须还有第二段。
+      ② 逐个把子项搬进回收目录：某个文件被 Office 占住就搬不动，这时把
+         已经搬走的**全部搬回原位**再返回 False，卷面依然完整。
+         全部搬空即视为清理成功；空目录本身删不掉也没关系（调用方会用
+         `mkdir(exist_ok=True)` 接着把新卷解压进去，空目录不影响）。
+    """
+    if not p.exists():
+        return True
+    trash = p.with_name("%s%s%d" % (p.name, TRASH_SUFFIX, time.time_ns()))
+    try:
+        p.rename(trash)
+    except OSError:
+        return _clear_by_move(p, trash)
+    shutil.rmtree(trash, ignore_errors=True)
+    return True
+
+
+def _clear_by_move(p: Path, trash: Path) -> bool:
+    """目录本身被占用时：搬空子项；搬不动就整体回滚，保证原卷不变。"""
+    try:
+        trash.mkdir(parents=True, exist_ok=True)
+        items = list(p.iterdir())
+    except OSError:
+        return False
+
+    moved: list[tuple[Path, Path]] = []
+    ok = True
+    for item in items:
+        dest = trash / item.name
+        try:
+            item.rename(dest)
+            moved.append((item, dest))
+        except OSError:
+            ok = False
+            break
+
+    if not ok:
+        # 回滚：把已经搬走的搬回去，宁可清不掉，也不能留下半个卷面
+        for src, dest in reversed(moved):
             try:
-                shutil.rmtree(item) if item.is_dir() else item.unlink()
-            except Exception:
+                dest.rename(src)
+            except OSError:
                 pass
-    return not p.exists()
+        shutil.rmtree(trash, ignore_errors=True)
+        return False
+
+    shutil.rmtree(p, ignore_errors=True)
+    shutil.rmtree(trash, ignore_errors=True)
+    try:
+        return (not p.exists()) or (not any(p.iterdir()))
+    except OSError:
+        return False
+
+
+def _sweep_trash(root: Path) -> int:
+    """清掉之前改名挂起的回收目录（当时有文件被占用，没删干净）。"""
+    n = 0
+    try:
+        for d in list(root.iterdir()):
+            if d.is_dir() and TRASH_SUFFIX in d.name:
+                shutil.rmtree(d, ignore_errors=True)
+                n += 1
+    except Exception:
+        pass
+    return n
 
 
 def work_dir(qid) -> Path:
@@ -291,11 +361,12 @@ def deploy(q) -> Path:
     src = src_dir(q)
     dst = q_base(q)
     if dst.exists() and not _clear_dir(dst):
-        # 不清掉旧卷就重发，会把上一轮的答案当"初始素材"（判分直接满分），
-        # 所以这里必须失败得响亮，而不是静默留一半。
+        # 改名都失败 = 目录本身被占用。此时 _clear_dir 保证**原卷分毫未动**，
+        # 所以文案要明确告诉学生「你的作答没丢」，否则他会以为软件把题弄坏了。
         raise RuntimeError(
-            f"无法重置答题文件夹 {dst}：其中有文件正被占用（浏览器下载/Office 打开？），"
-            "请关闭后重试。")
+            f"无法更新答题文件夹 {dst}：里面有文件正被占用（Office/WPS 打开着？）。"
+            "你刚才的作答还在，关掉文档后再点一次就行。")
+    _sweep_trash(dst.parent)
     dst.mkdir(parents=True, exist_ok=True)
     rel = (q.get("asset_dir") or "").replace("\\", "/").strip("/")
     try:
@@ -445,6 +516,9 @@ def ensure_deployed(q):
 
     已有**结构正确**的成果则原样保留，不清学生已做的内容。
     """
+    # 顺手清掉上次遗留的回收目录（当时占用没删干净的）。放在这里而不是只在
+    # deploy() 里：复用打开走不到 deploy，残留会一直挂在 Z: 根上。
+    _sweep_trash(q_base(q).parent)
     if not _deployed_ok(q):
         deploy(q)
     else:
@@ -460,6 +534,7 @@ def clean_workspace(keep_ids=None):
     """
     z = vdrive.drive_path()
     if z:
+        _sweep_trash(z)
         removed = 0
         for d in list(z.iterdir()):
             if not _is_question_dir(d):
@@ -468,6 +543,7 @@ def clean_workspace(keep_ids=None):
             removed += 1
         return removed
     root = config.workspace_root()
+    _sweep_trash(root)
     keep = {str(i) for i in (keep_ids or [])}
     removed = 0
     for d in list(root.iterdir()):

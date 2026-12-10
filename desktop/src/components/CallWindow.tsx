@@ -296,7 +296,7 @@ export default function CallWindow() {
         <span data-tauri-drag-region className="truncate">
           老师的消息
         </span>
-        <button
+        <button type="button"
           onClick={close}
           title={pendingHard ? "必操作：需要先回复老师" : "关闭"}
           className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] p-0 text-[13px] leading-none text-white/85 hover:bg-card/20"
@@ -392,7 +392,7 @@ export default function CallWindow() {
                       {/* ★ 5.1.3：老师「发指导」是一次性通知，学生看完就算完成 ——
                           「知道了」直接把 done 一起报上去，教师端卡片立刻消黄铃。
                           原来它只报"已送达"(seen)，卡片要等老师手动点「结束呼叫」才干净。 */}
-                      <button
+                      <button type="button"
                         disabled={busy}
                         onClick={() => ack(it.id, it.kind === "note")}
                         className="rounded-[8px] border border-line bg-card/70 px-2.5 py-1 text-[12px] text-ink-sub hover:bg-card disabled:opacity-50"
@@ -401,7 +401,7 @@ export default function CallWindow() {
                       </button>
                       {/* 点名提问是"必答"，才需要「我已完成」这一档 */}
                       {it.kind === "ask" && (
-                        <button
+                        <button type="button"
                           disabled={busy}
                           onClick={() => ack(it.id, true)}
                           className="rounded-[8px] border border-line bg-card/70 px-2.5 py-1 text-[12px] text-ink-sub hover:bg-card disabled:opacity-50"

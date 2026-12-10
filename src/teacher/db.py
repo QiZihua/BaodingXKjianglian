@@ -19,6 +19,48 @@ from .db_parts.base import (CALL_KEEP, INDEXES, SCHEMA, UNSORTED_SUB, _DAY,
                             _STU_SQL, _day_range)
 
 
+class _Conn(sqlite3.Connection):
+    """连接级兜底：**任何一条语句失败都先回滚再抛**。
+
+    ★ 2026-12-10 机房事故（全班不能评分 / 结束下发失败 / 下课失败）的根因：
+      ``add()`` 只 ``except sqlite3.IntegrityError``，别的异常直接往外抛，
+      那条 INSERT 已经开启的写事务既没 commit 也没 rollback；而连接是
+      按请求新建、从不关闭的（见 core/services/teacher_grade.py 的 _db()），
+      于是 teacher.db 的写锁被一个**再也无人引用**的连接永久钉住 ——
+      之后所有写入都等满 busy_timeout 后报 database is locked。
+
+      只要语句一失败就 rollback，事务就不可能泄漏到连接生命周期之外。
+    """
+
+    def _rollback_quiet(self) -> None:
+        try:
+            if self.in_transaction:
+                self.rollback()
+        except Exception:  # noqa: BLE001  回滚失败也只能算了
+            pass
+
+    def execute(self, sql, parameters=()):  # noqa: D102
+        try:
+            return super().execute(sql, parameters)
+        except Exception:
+            self._rollback_quiet()
+            raise
+
+    def executemany(self, sql, seq_of_parameters):  # noqa: D102
+        try:
+            return super().executemany(sql, seq_of_parameters)
+        except Exception:
+            self._rollback_quiet()
+            raise
+
+    def executescript(self, script):  # noqa: D102
+        try:
+            return super().executescript(script)
+        except Exception:
+            self._rollback_quiet()
+            raise
+
+
 class TeacherDB:
     _STU_SQL = _STU_SQL
 
@@ -37,8 +79,17 @@ class TeacherDB:
     def __init__(self, path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        # ★ 锁必须最早建：__init__ 里调的 _migrate_v500() 也是「写方法」，
+        #   会被 __getattr__ 套上写守卫，守卫第一件事就是拿这把锁。
+        # ★ RLock 而不是 Lock：写方法会被包一层「进程级串行 + 失败回滚」的
+        #   守卫（见 __getattr__ / _write_guard），守卫里再加一次 self._lock，
+        #   自己调自己的写方法（add → pet_award_points）才不会自锁。
+        self._lock = threading.RLock()
+        # 写事务泄漏看门狗：真出意外时把库救回来，而不是等老师重启软件。
+        self._txn_recoveries = 0
+        self._watching = True
         self.con = sqlite3.connect(str(self.path), check_same_thread=False,
-                                   timeout=10.0)
+                                   timeout=10.0, factory=_Conn)
         # ★★ WAL 是教师端并发的地基。默认的 rollback journal 模式下**写事务会阻塞
         #    读**：60 台学生机同时交卷 = 每秒几十个短事务，界面每轮刷新那十几条
         #    汇总查询就得排队等磁盘 —— 这正是"偶发未响应"的一半来源。
@@ -84,7 +135,6 @@ class TeacherDB:
         # ★ 5.0.0：老库首次打开时把 archives 里的历史明细展开到长期表，
         #   幂等且失败不阻断启动（见 _migrate_v500）。
         self._migrate_v500()
-        self._lock = threading.Lock()
         # ★ 只读连接**按线程各一条**（见 q 属性）：界面线程、后台预计算线程、
         #   网络线程会同时读，共用一条连接时底层 mutex 会把它们串行化，
         #   等于白开 WAL。
@@ -98,6 +148,56 @@ class TeacherDB:
         # 这三类清单"已知有哪些取值"：新值第一次出现时才作废缓存（见 _note_new）。
         # None = 还没从库里读过，无从判断 → 保守作废。
         self._known = {"classes": None, "days": None, "qlist": None}
+        self._start_txn_watch()
+
+    # ---------------- 写事务看门狗（2026-12-10 事故的兜底） ----------------
+    def _start_txn_watch(self) -> None:
+        """每 5 秒确认「写连接上没有滞留的未提交事务」，滞留超过 15 秒强制回滚。
+
+        ★ 为什么需要：一旦某个写事务漏了 commit，整个库的写锁就被它占住，
+          现场表现是全班评分全失败、结束下发/下课全失败，且**只能重启整个程序**。
+          有了它，最坏情况也只是卡 15 秒，之后自动恢复并留一条日志。
+        """
+        def run() -> None:
+            stuck = 0
+            while self._watching:
+                time.sleep(5)
+                try:
+                    with self._lock:
+                        if not self.con.in_transaction:
+                            stuck = 0
+                            continue
+                        stuck += 1
+                        if stuck < 3:
+                            continue
+                        self.con.rollback()
+                        stuck = 0
+                        self._txn_recoveries += 1
+                    try:
+                        from .. import diaglog
+                        diaglog.log("db_txn_leak",
+                                    "写事务滞留 15s，已强制回滚（累计 %d 次）"
+                                    % self._txn_recoveries)
+                    except Exception:  # noqa: BLE001
+                        pass
+                except Exception:  # noqa: BLE001
+                    pass
+
+        threading.Thread(target=run, name="xk-db-txn-watch", daemon=True).start()
+
+    def health(self) -> dict:
+        """给教师端「运行诊断」用：写锁/事务/泄漏自愈次数。"""
+        try:
+            with self._lock:
+                in_txn = bool(self.con.in_transaction)
+        except Exception:  # noqa: BLE001
+            in_txn = False
+        return {
+            "path": str(self.path),
+            "write_txn_open": in_txn,
+            "txn_recoveries": int(self._txn_recoveries),
+            "readers": len(self._readers),
+        }
 
     def _cache_get(self, key):
         with self._cache_lock:
@@ -247,8 +347,10 @@ class TeacherDB:
         # 清单缓存失效放在锁外（_note_new 要拿 _cache_lock，避免锁套锁）
         self._note_new("classes", klass)
         self._note_new("days", time.strftime("%Y-%m-%d", time.localtime(ts)))
-        return True
+        # ★ 2026-12-10：这行以前写在 return True **之后**，等于永远不执行 ——
+        #   题号清单缓存从来不失效，新交的题在"按题筛选"里要等缓存过期才出现。
         self._note_new("qlist", msg.get("qid"))
+        return True
 
     def mark_offline(self, msg):
         """学生端正常退出（``bye``）：记一笔"这个人这一秒下线了"。
@@ -604,13 +706,38 @@ class TeacherDB:
     _METHOD_MAP: dict = {}
 
     def __getattr__(self, name):
-        """域方法按需绑定；保留旧 ``db.xxx()`` 调用方式，避免一次性改全部调用方。"""
+        """域方法按需绑定；保留旧 ``db.xxx()`` 调用方式，避免一次性改全部调用方。
+
+        ★ 写方法额外套一层 ``_write_guard``：进程级串行 + 失败必回滚。
+          这条是 2026-12-10 事故的直接修复 —— 同一个库有了多把写连接时，
+          只要有一处漏提交，其余人全部 database is locked。
+        """
         fn = self._METHOD_MAP.get(name)
         if fn is None:
             raise AttributeError(f"TeacherDB has no attribute {name!r}")
-        bound = fn.__get__(self, type(self))
+        if name in _WRITE_METHODS:
+            bound = self._write_guard(fn)
+        else:
+            bound = fn.__get__(self, type(self))
         setattr(self, name, bound)
         return bound
+
+    def _write_guard(self, fn):
+        """包一层写守卫：加写锁 → 执行 → 异常先回滚再抛。"""
+        def call(*args, **kwargs):
+            with self._lock:
+                try:
+                    return fn(self, *args, **kwargs)
+                except Exception:
+                    try:
+                        if self.con.in_transaction:
+                            self.con.rollback()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    raise
+        call.__name__ = getattr(fn, "__name__", "write")
+        call.__doc__ = getattr(fn, "__doc__", None)
+        return call
 
     def __dir__(self):
         return sorted(set(super().__dir__()) | set(self._METHOD_MAP))
@@ -627,3 +754,83 @@ TeacherDB._METHOD_MAP = {
     for mod in _DOMAIN_MODULES
     for name in getattr(mod, "__all__", ())
 }
+
+
+# ---------------------------------------------------------------- 写方法清单
+# ★ 冻结版（PyInstaller）里 inspect.getsource 拿不到源码，所以必须有一份
+#   硬编码兜底；能拿到源码时再自动并集，新增的写方法不用回来改这里。
+_WRITE_FALLBACK = frozenset({
+    "add", "touch", "touch_throttled", "mark_offline", "set_flag",
+    "assign_set", "assign_clear", "assign_extend", "clear_points",
+    "mark_assign_done", "attempt_new", "attempt_done", "attempt_failed",
+    "report_detail_save", "archive_all", "import_records", "data_purge",
+    "data_quarantine", "data_restore", "roster_add", "roster_update",
+    "roster_delete", "roster_undo", "klass_book", "seat_set", "seat_clear",
+    "seat_clear_all", "add_call", "close_help", "set_call_state", "take_calls",
+    "rename_student", "pet_award_points", "pet_draw", "pet_equip",
+    "pet_exchange", "pet_grant", "pet_inherit", "pet_open_egg",
+    "pet_set_config", "pet_train", "pet_upgrade", "teach_progress_set",
+})
+
+
+def _detect_writes() -> frozenset:
+    import inspect
+    hits = set(_WRITE_FALLBACK)
+    for name, fn in TeacherDB._METHOD_MAP.items():
+        try:
+            src = inspect.getsource(fn)
+        except Exception:  # noqa: BLE001  冻结版没有源码
+            continue
+        if re.search(r"(INSERT\s|UPDATE\s|DELETE\s+FROM|REPLACE\s+INTO|"
+                     r"executescript\()", src):
+            hits.add(name)
+    return frozenset(hits)
+
+
+_WRITE_METHODS = _detect_writes()
+
+
+# ---------------------------------------------------------------- 进程内单例
+# ★ 2026-12-10 事故的另一半：content_service 与 teacher_grade 每次请求都
+#   ``TeacherDB(path)`` 新建一条写连接（还重跑一遍建表/迁移），一次课下来
+#   能漏出几十条连接 —— 几十把写锁抢同一个库。现在全进程共用一条。
+_SHARED: dict = {}
+_SHARED_LOCK = threading.Lock()
+
+
+def _default_db_path() -> str:
+    from . import paths
+    return str(paths.db_path())
+
+
+def shared(path=None) -> "TeacherDB":
+    """取进程内共享的 TeacherDB（同一个 path 只建一次）。"""
+    key = str(path or _default_db_path())
+    with _SHARED_LOCK:
+        inst = _SHARED.get(key)
+        if inst is None:
+            inst = TeacherDB(key)
+            _SHARED[key] = inst
+        return inst
+
+
+def shared_health() -> dict:
+    """所有共享实例的健康快照（教师端「运行诊断」用）。"""
+    with _SHARED_LOCK:
+        items = list(_SHARED.items())
+    return {"instances": len(items),
+            "details": [inst.health() for _, inst in items]}
+
+
+def close_shared() -> None:
+    """关掉所有共享实例（退出/切换数据目录时用）。"""
+    global _SHARED
+    with _SHARED_LOCK:
+        items, _SHARED = list(_SHARED.values()), {}
+    for inst in items:
+        try:
+            inst._watching = False
+            inst.close()
+        except Exception:  # noqa: BLE001
+            pass
+

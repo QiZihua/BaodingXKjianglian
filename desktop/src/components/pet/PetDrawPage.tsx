@@ -147,7 +147,7 @@ export default function PetDrawPage({ state, busy, result, access, onDraw, onOpe
           {(state?.catalog || []).map((p: PetCatalogItem) => {
             const own = owned[p.id];
             return (
-              <button key={p.id} disabled={!own}
+              <button type="button" key={p.id} disabled={!own}
                 onClick={() => own && onGoTrain(p.id)}
                 title={`${p.name} · ${RARITY[p.rarity as keyof typeof RARITY] || "普通"}${own ? "（去养成）" : "（未拥有）"}`}
                 className={`rounded-[8px] border px-1 py-1 text-center ${own

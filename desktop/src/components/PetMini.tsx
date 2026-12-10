@@ -41,7 +41,7 @@ export default function PetMini({ enabled, onOpen }: Props) {
 
   return (
     <>
-      <button onClick={onOpen} title="打开我的宠物：抽卡 / 养成 / 成长日记"
+      <button type="button" onClick={onOpen} title="打开我的宠物：抽卡 / 养成 / 成长日记"
         className="shrink-0">
         <Badge tone={equipped ? "ok" : "warn"} className="cursor-pointer">
           {equipped ? (
@@ -62,7 +62,7 @@ export default function PetMini({ enabled, onOpen }: Props) {
               同学 · 全班祝贺
             </div>
           </div>
-          <button onClick={onOpen} title="打开成长日记"
+          <button type="button" onClick={onOpen} title="打开成长日记"
             className="ml-auto shrink-0 rounded-[7px] border border-warn bg-card px-2 py-1 text-[11px] text-ink-sub hover:text-ink">
             成长日记
           </button>

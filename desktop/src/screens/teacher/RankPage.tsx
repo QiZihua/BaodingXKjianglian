@@ -149,6 +149,8 @@ export default function RankPage({
         />
         <div className="flex overflow-hidden rounded-[8px] border border-line">
           <button
+            type="button"
+            aria-pressed={by === "score"}
             onClick={() => setBy("score")}
             className={cn(
               "px-2.5 py-1.5 text-[12px] font-medium",
@@ -158,6 +160,8 @@ export default function RankPage({
             按得分
           </button>
           <button
+            type="button"
+            aria-pressed={by === "seconds"}
             onClick={() => setBy("seconds")}
             className={cn(
               "px-2.5 py-1.5 text-[12px] font-medium",

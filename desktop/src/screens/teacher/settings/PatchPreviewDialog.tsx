@@ -115,7 +115,7 @@ export default function PatchPreviewDialog({
             增量补丁 {(preview.descriptor.size / 1024 / 1024).toFixed(1)} MB
           </Badge>
           <span className="flex-1" />
-          <button
+          <button type="button"
             onClick={onClose}
             className="rounded-[6px] px-1.5 py-0.5 text-[15px] leading-none text-ink-faint hover:bg-card-alt hover:text-ink"
             aria-label="关闭"
@@ -190,6 +190,8 @@ export default function PatchPreviewDialog({
             {filters.map((f) => (
               <button
                 key={f.key}
+                type="button"
+                aria-pressed={filter === f.key}
                 onClick={() => setFilter(f.key)}
                 className={cn(
                   "rounded-full border px-2.5 py-[3px] text-[11.5px]",

@@ -147,6 +147,9 @@ export default function StudentMain({ mode = "student", offline = false, progres
   const [report, setReport] = useState<GradeReport | null>(
     demoReport ? MOCK_REPORT : null,
   );
+  /* 本题是否已全对：主按钮据此从「继续改错」变成「已全对」。
+     口径与后端 run_grade 里的 full 判定一致（留 1e-6 容差，避免浮点把满分判成未满）。 */
+  const allCorrect = !!report && report.total > 0 && report.got >= report.total - 1e-6;
   /* 方案 A：报告不再自动弹全屏 Modal，改为「随时可回看」的 Drawer；
      彩蛋独立成庆祝层。两者共用同一份 report，但互不遮挡。 */
   const [reportOpen, setReportOpen] = useState(demoReport);
@@ -157,8 +160,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
     demoEgg ? EGG_DEMO_REPORT : null,
   );
   /** 上一次判分的用时文案（底部步骤条要显示，关掉报告窗后也还在） */
-  const [lastTimeText, setLastTimeText] = useState("");
-  const [records, setRecords] = useState<Records | null>(null);
+  const [lastTimeText, setLastTimeText] = useState("");  const [records, setRecords] = useState<Records | null>(null);
 
   /* ---------------- 身份（班级 / 姓名）----------------
      3.x：启动必弹「登记班级和姓名」（同机位每节课换人，不沿用上一位），
@@ -566,7 +568,9 @@ export default function StudentMain({ mode = "student", offline = false, progres
     setBusy("open");
     try {
       const r = await A.openExam(detail.id);
-      setStep(2);
+      /* ★ 判分后再点「继续改错」不能把 step 退回 2：一退，步骤条、评分明细入口、
+         「已评分」提示会一起消失，学生会以为成绩被清了。取 max 保住已评分态。 */
+      setStep((s) => (s > 2 ? s : 2));
       setActionErr(null);
       // 成功文案只说"已打开"，完整路径丢进 title —— 底部那一行放不下长路径
       flash(r.message, r.target ?? undefined);
@@ -616,8 +620,16 @@ export default function StudentMain({ mode = "student", offline = false, progres
       const cur = await awaitTask(t, (s) => setStage(s || "正在判分"));
       const rep = cur.result as GradeReport | null;
       if (!rep) throw new ApiError("NO_RESULT", "判分没有返回结果");
-      // 内核说"读不到文件 / 文档没关"这类问题要显式呈现，别只给一个 0 分报告
-      setActionErr(rep.error ? "判分没能完成：" + rep.error : null);
+      // ★ 内核说"读不到文件 / 文档没关"这类问题要显式呈现，别只给一个 0 分报告。
+      //   **判分没完成时绝不能推进到"已评分"**：以前这里照样 setStep(3) 并弹明细，
+      //   学生看到的是"0/10 分"，会以为自己考砸了 —— 实际上根本没判。
+      //   保持未评分态，主按钮仍是「打开素材」，学生关掉文档再评即可。
+      if (rep.error) {
+        setActionErr("判分没能完成：" + rep.error);
+        setLastTimeText("");
+        return;                 // finally 会复位 busy / stage
+      }
+      setActionErr(null);
       // 选择题就地显示（3.x 不弹报告窗）。
       // ★ 实操题弹出规则（2026-11-13 用户拍板）：
       //   · 学生端满分且够快(kind=egg)：只弹彩蛋，明细靠手动点「查看明细」；
@@ -1103,7 +1115,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
             </Badge>
           )}
           {!isTeach && !isOffline && (
-            <button
+            <button type="button"
               onClick={() => setTeacherOpen(true)}
               title={teacherStatus}
             >
@@ -1131,7 +1143,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
         <div className="ml-auto flex items-center gap-2">
           {/* 有老师的呼叫时给个显眼的提示（点一下直接弹消息窗） */}
           {!isTeach && !isOffline && callCount > 0 && (
-            <button
+            <button type="button"
               onClick={() => {
                 if (isShell()) {
                   invoke("call_show").catch(() => {});
@@ -1328,7 +1340,9 @@ export default function StudentMain({ mode = "student", offline = false, progres
           {step === 3 &&
             (detail?.is_choice
               ? "已判分，可看对错；点「重置本题」能重做"
-              : `已评分${lastTimeText ? `（用时 ${lastTimeText}）` : ""}，可重置重做`)}
+              : allCorrect
+                ? `全对${lastTimeText ? `（用时 ${lastTimeText}）` : ""}，不用再改；想重做点「重置本题」`
+                : `已评分${lastTimeText ? `（用时 ${lastTimeText}）` : ""}，点「继续改错」接着改，卷面不会重发`)}
           {step === 3 && !detail?.is_choice && report ? (
             <button
               type="button"
@@ -1388,7 +1402,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
                 !allPicked && groupIds.some((i) => picked.includes(i));
               return (
                 <div key={g.key} className="mb-1">
-                  <button
+                  <button type="button"
                     onClick={() => toggle(g.key)}
                     className={cn(
                       "flex w-full items-center gap-2 rounded-[8px] px-2 py-1.5 text-left",
@@ -1435,7 +1449,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
                   {opened && (
                     <div className="anim-fade-in mt-1 space-y-0.5 pl-3">
                       {g.questions.map((q) => (
-                        <button
+                        <button type="button"
                           key={q.id}
                           onClick={() => setSel(q.id)}
                           className={cn(
@@ -1633,7 +1647,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
                         const right = (choiceResult?.choice?.answer || "").toUpperCase() === key;
                         const done = !!choiceResult;
                         return (
-                          <button
+                          <button type="button"
                             key={k}
                             disabled={done}
                             onClick={() => {
@@ -1764,19 +1778,43 @@ export default function StudentMain({ mode = "student", offline = false, progres
                     variant="primary"
                     size="lg"
                     className="shrink-0"
-                    disabled={!live || !detail || busy !== ""}
-                    title={!live ? "内核未连接，无法打开素材" : undefined}
+                    disabled={!live || !detail || busy !== "" || (step >= 3 && allCorrect)}
+                    title={
+                      !live
+                        ? "内核未连接，无法打开素材"
+                        : step >= 3 && allCorrect
+                          ? "本题已全部答对。想重做请点「重置本题」"
+                          : step >= 3
+                            ? "打开刚才做的那份接着改，不会重新发卷，成绩保留"
+                            : undefined
+                    }
                     onClick={doOpen}
                   >
-                    {busy === "open" ? "正在打开…" : "打开本题"}
+                    {busy === "open"
+                      ? "正在打开…"
+                      : step >= 3
+                        ? allCorrect
+                          ? "已全对"
+                          : "继续改错"
+                        : step === 2
+                          ? "打开素材"
+                          : "打开本题"}
                   </Button>
                   <Button
                     variant="secondary"
                     className="shrink-0"
                     /* 没点过「打开本题」就禁用（用户拍板保留这个行为）：
                        顺序清楚，也避免在还没发卷时去判一份不存在的文件。 */
-                    disabled={!live || !detail || busy !== "" || step < 2}
-                    title={step < 2 ? "未打开本题，先点「打开本题」" : undefined}
+                    disabled={
+                      !live || !detail || busy !== "" || step < 2 || (step >= 3 && allCorrect)
+                    }
+                    title={
+                      step < 2
+                        ? "未打开本题，先点「打开本题」"
+                        : step >= 3 && allCorrect
+                          ? "已全部答对，不需要再评分"
+                          : undefined
+                    }
                     onClick={() => doGrade()}
                   >
                     {busy === "grade" ? stage || "评分中…" : isTeach ? "自主评分" : "评分上报"}
@@ -1945,7 +1983,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
                  所以显示最近若干条并可滚动，标题行给出总条数。 */
               <div className="thin-scroll grid max-h-[124px] grid-cols-3 gap-2 overflow-y-auto pr-1">
                 {records.items.slice(0, 12).map((r) => (
-                  <button
+                  <button type="button"
                     key={`${r.qid}-${r.ts}`}
                     onClick={() => setSel(r.qid)}
                     className="rounded-[8px] border border-line px-2.5 py-2 text-left hover:bg-card-alt"

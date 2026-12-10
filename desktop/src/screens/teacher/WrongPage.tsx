@@ -196,6 +196,7 @@ export default function WrongPage({
         <div className="flex overflow-hidden rounded-[8px] border border-line bg-card-alt p-0.5">
           <button
             type="button"
+            aria-pressed={tab === "byQ"}
             onClick={() => setTab("byQ")}
             className={cn(
               "rounded-[8px] px-3 py-1 text-[12px] font-medium transition-colors dur-fast",
@@ -208,6 +209,7 @@ export default function WrongPage({
           </button>
           <button
             type="button"
+            aria-pressed={tab === "byPerson"}
             onClick={() => setTab("byPerson")}
             className={cn(
               "rounded-[8px] px-3 py-1 text-[12px] font-medium transition-colors dur-fast",
@@ -303,6 +305,7 @@ export default function WrongPage({
                   <button
                     key={k}
                     type="button"
+                    aria-pressed={personChip === k}
                     onClick={() => setPersonChip(k)}
                     className={cn(
                       "shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[12px] transition-colors dur-fast",
@@ -354,8 +357,9 @@ export default function WrongPage({
                       <button
                         key={mode}
                         type="button"
+                        disabled={busy}
                         onClick={() => void doExport(mode)}
-                        className="block w-full border-b border-line px-3 py-2 text-left last:border-b-0 hover:bg-brand-soft/50"
+                        className="block w-full border-b border-line px-3 py-2 text-left last:border-b-0 hover:bg-brand-soft/50 disabled:cursor-not-allowed disabled:opacity-55"
                       >
                         <span className="block text-[12px] font-medium text-ink">{title}</span>
                         <span className="block text-[11px] leading-snug text-ink-faint">

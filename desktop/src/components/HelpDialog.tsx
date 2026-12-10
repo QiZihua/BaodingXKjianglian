@@ -130,7 +130,7 @@ export default function HelpDialog({
         <div className="flex h-[240px] overflow-hidden rounded-[8px] border border-line">
           <div className="w-[116px] shrink-0 overflow-y-auto border-r border-line bg-card-alt py-1">
             {groups.map((g) => (
-              <button
+              <button type="button"
                 key={g.key}
                 onClick={() => {
                   setSubject(g.key);
@@ -174,7 +174,7 @@ export default function HelpDialog({
                 </div>
               )}
               {list.map((q) => (
-                <button
+                <button type="button"
                   key={q.id}
                   onClick={() => {
                     setQid(String(q.id));

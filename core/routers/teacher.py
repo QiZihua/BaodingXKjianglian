@@ -49,16 +49,17 @@ _SERVER_ERROR = ""
 
 
 def db():
-    """教师端成绩库（惰性打开，进程内共用一个实例）。
+    """教师端成绩库（进程内**全共享**一个实例）。
 
-    TeacherDB 自带线程局部只读连接 + 写锁，任意线程调用都安全。
+    ★ 2026-12-10：从「本模块自己缓存一个」改成 ``tdb.shared()``。
+      内容服务、集中判分、TCP 服务必须拿到**同一个** TeacherDB，
+      否则同一个 teacher.db 上有几条写连接，一条漏提交就把整库写锁钉死。
     """
     global _DB
     with _DB_LOCK:
         if _DB is None:
             from src.teacher import db as tdb
-            from src.teacher import paths as tpaths
-            _DB = tdb.TeacherDB(str(tpaths.db_path()))
+            _DB = tdb.shared()
         return _DB
 
 
@@ -168,6 +169,47 @@ def _local_ips() -> list:
         return netproto.local_ips_v4()
     except Exception:
         return []
+
+
+@router.get("/diag")
+def diag() -> dict:
+    """运行诊断：库写锁 / 判分队列 / 内容服务存活。
+
+    ★ 2026-12-10 恶性故障的教训：现场只有「不能评分」「结束下发失败」这种
+      结果，看不到原因。这个接口把三条链路的活体状态一次摊开，
+      老师截图就能定位，不用等拷日志。
+    """
+    out = {"db": {}, "grade": {}, "content": {}, "net": {}}
+    try:
+        from src.teacher import db as tdb
+        out["db"] = tdb.shared_health()
+    except Exception as e:  # noqa: BLE001
+        out["db"] = {"error": "%s: %s" % (type(e).__name__, e)}
+    try:
+        from ..services import teacher_grade
+        out["grade"] = teacher_grade.stats()
+    except Exception as e:  # noqa: BLE001
+        out["grade"] = {"error": "%s: %s" % (type(e).__name__, e)}
+    try:
+        from .. import content_service as cs
+        st = cs.status()
+        out["content"] = {
+            "version": st.get("version") or "",
+            "port": st.get("port"),
+            "listening": bool(st.get("listening")),
+            "error": st.get("error") or "",
+            "selfcheck": dict(st.get("selfcheck") or {}),
+            "question_count": st.get("question_count"),
+        }
+    except Exception as e:  # noqa: BLE001
+        out["content"] = {"error": "%s: %s" % (type(e).__name__, e)}
+    try:
+        ns = server_state()
+        ns.pop("ips", None)
+        out["net"] = ns
+    except Exception as e:  # noqa: BLE001
+        out["net"] = {"error": "%s: %s" % (type(e).__name__, e)}
+    return {"ok": True, "data": out}
 
 
 def _fail(code: str, message: str, status: int = 400) -> JSONResponse:

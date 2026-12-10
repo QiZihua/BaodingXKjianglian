@@ -11,14 +11,16 @@ from pydantic import BaseModel
 from .. import tasks as task_mod
 from ..schemas import ApiOk
 from ..services import exam as svc
-from ..services import remote_exam as remote_svc
 
 router = APIRouter(prefix="/api", tags=["exam"])
 
-
-def _svc():
-    """5.2.0 全量迁移：教师端在线时学生端走远程瘦壳链路，否则本地（开发/讲题）。"""
-    return remote_svc if remote_svc.enabled() else svc
+# ★ 5.4.0 架构回归：判分回到**学生端本机**。
+#   5.2.0 曾把判分整体搬到教师端（远程瘦壳 + 集中判分），2026-12-10 课堂上
+#   出现「全班同时评分 → teacher.db 写锁被钉死 → 不能评分/不能结束下发」的
+#   恶性故障。根因是判分集中：20 台机同时挤一条写库连接。
+#   本机判分把负载摊回各学生机，结构性消除该故障，且与教师端集中判分
+#   用的是同一套 src.checker 算子，口径天然一致。
+#   题库同样回到本机（安装目录的「题库」），不再向教师端拉索引。
 
 
 class QidBody(BaseModel):
@@ -36,12 +38,9 @@ def open_question(body: QidBody) -> dict:
       同步 HTTP 会让界面一直转圈，还会挡住用户连点。
       和判分一样：立刻返回 taskId，前端轮询 /api/tasks/{id}（或收 WS 进度事件）。
     """
-    active = _svc()
+    active = svc
     try:
-        if active is remote_svc:
-            remote_svc.question(body.qid)
-        else:
-            svc._q(body.qid)
+        svc._q(body.qid)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     t = task_mod.TASKS.submit(
@@ -55,16 +54,18 @@ def reset_question(body: QidBody) -> dict:
         return {"ok": True, "data": _svc().reset_question(body.qid)}
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:  # noqa: BLE001
+        # ★ 目录被 Office 占用、题库缺素材这类是**可读的业务错误**，必须原样给前端。
+        #   以前只接 LookupError，RuntimeError 会变成 500「内核处理出错，请把这一句
+        #   反馈给开发者：RuntimeError」—— 学生看不懂，也定位不到该关哪个文档。
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/exam/grade", response_model=ApiOk)
 def grade(body: QidBody) -> dict:
-    active = _svc()
+    active = svc
     try:
-        if active is remote_svc:
-            remote_svc.question(body.qid)
-        else:
-            svc._q(body.qid)
+        svc._q(body.qid)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     t = task_mod.TASKS.submit(

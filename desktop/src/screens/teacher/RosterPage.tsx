@@ -213,8 +213,11 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
     }
   };
 
+  /* ★ 审计 P0：写操作统一挂 busy 互斥，连点不会重复发请求。
+     load() 自己不碰 busy， finally 复位即可。 */
   const undo = async () => {
-    if (!lastBatch) return;
+    if (!lastBatch || busy) return;
+    setBusy("undo");
     try {
       const r = await teacherApi.rosterUndo(lastBatch);
       setLastBatch("");
@@ -222,6 +225,8 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
       await load(effKlass);
     } catch (e) {
       toast.push({ message: e instanceof ApiError ? e.message : "撤销失败", tone: "warn" });
+    } finally {
+      setBusy("");
     }
   };
 
@@ -252,6 +257,8 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
     setDraft({ klass: r.klass, student: r.student, seat: r.seat });
   };
   const saveEdit = async () => {
+    if (busy) return;
+    setBusy("edit");
     try {
       await teacherApi.rosterUpdate({ id: editId, ...draft });
       setEditId(0);
@@ -259,9 +266,13 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
       await load(effKlass);
     } catch (e) {
       toast.push({ message: e instanceof ApiError ? e.message : "改名失败（可能同班已有同名）", tone: "warn" });
+    } finally {
+      setBusy("");
     }
   };
   const remove = async (id: number) => {
+    if (busy) return;
+    setBusy("remove");
     try {
       await teacherApi.rosterDelete(id);
       setConfirmId(0);
@@ -269,15 +280,21 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
       await load(effKlass);
     } catch (e) {
       toast.push({ message: e instanceof ApiError ? e.message : "删除失败", tone: "warn" });
+    } finally {
+      setBusy("");
     }
   };
   const adopt = async (o: RosterOrphan) => {
+    if (busy) return;
+    setBusy("adopt");
     try {
       await teacherApi.rosterAdd({ klass: o.klass, student: o.student });
       toast.push({ message: `已把 ${o.student} 加进 ${o.klass} 班`, tone: "ok" });
       await load(effKlass);
     } catch (e) {
       toast.push({ message: e instanceof ApiError ? e.message : "加入失败", tone: "warn" });
+    } finally {
+      setBusy("");
     }
   };
 
@@ -450,7 +467,7 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
                 解析
               </Button>
               {lastBatch ? (
-                <Button size="sm" variant="ghost" onClick={() => void undo()}>
+                <Button size="sm" variant="ghost" loading={busy === "undo"} disabled={!!busy} onClick={() => void undo()}>
                   撤销上次导入
                 </Button>
               ) : null}
@@ -466,7 +483,7 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
                       {previewMeta.sheets[previewMeta.sheets.length - 1].name}）
                     </span>
                   ) : null}
-                  <button
+                  <button type="button"
                     className="ml-auto text-ink-faint hover:text-danger"
                     onClick={() => setPreview(null)}
                   >
@@ -628,10 +645,14 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
                           </td>
                           <td className="px-2 py-1.5 text-ink-faint">—</td>
                           <td className="px-2 py-1.5 text-right">
-                            <button className="text-brand-dark" onClick={() => void saveEdit()}>
-                              保存
+                            <button type="button"
+                              className="text-brand-dark disabled:cursor-not-allowed disabled:opacity-55"
+                              disabled={!!busy}
+                              onClick={() => void saveEdit()}
+                            >
+                              {busy === "edit" ? "保存中…" : "保存"}
                             </button>
-                            <button className="ml-3 text-ink-faint" onClick={() => setEditId(0)}>
+                            <button type="button" className="ml-3 text-ink-faint" disabled={!!busy} onClick={() => setEditId(0)}>
                               取消
                             </button>
                           </td>
@@ -654,20 +675,22 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
                             )}
                           </td>
                           <td className="px-2 py-2 text-right whitespace-nowrap">
-                            <button className="text-ink-sub hover:text-ink" onClick={() => startEdit(r)}>
+                            <button type="button" className="text-ink-sub hover:text-ink" onClick={() => startEdit(r)}>
                               改
                             </button>
                             {confirmId === r.id ? (
-                              <button
-                                className="ml-3 font-medium text-danger"
+                              <button type="button"
+                                className="ml-3 font-medium text-danger disabled:cursor-not-allowed disabled:opacity-55"
+                                disabled={!!busy}
                                 onClick={() => void remove(r.id)}
-                                onBlur={() => setConfirmId(0)}
+                                onBlur={() => { if (!busy) setConfirmId(0); }}
                               >
-                                确认删?
+                                {busy === "remove" ? "删除中…" : "确认删?"}
                               </button>
                             ) : (
-                              <button
-                                className="ml-3 text-ink-faint hover:text-danger"
+                              <button type="button"
+                                className="ml-3 text-ink-faint hover:text-danger disabled:cursor-not-allowed disabled:opacity-55"
+                                disabled={!!busy}
                                 onClick={() => setConfirmId(r.id)}
                               >
                                 删
@@ -702,11 +725,12 @@ export default function RosterPage({ klass: lockedKlass }: { klass?: string }) {
                   >
                     <span className="tnum text-ink-faint">{o.klass}</span>
                     {o.student}
-                    <button
-                      className="ml-0.5 text-brand-dark hover:underline"
+                    <button type="button"
+                      className="ml-0.5 text-brand-dark hover:underline disabled:cursor-not-allowed disabled:opacity-55"
+                      disabled={!!busy}
                       onClick={() => void adopt(o)}
                     >
-                      加进名单
+                      {busy === "adopt" ? "加入中…" : "加进名单"}
                     </button>
                   </span>
                 ))}

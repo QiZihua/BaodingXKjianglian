@@ -155,8 +155,8 @@ export default function DataMaintenancePanel() {
         {([
           ["scan", "风险清单"], ["trash", "回收站"], ["log", "审计日志"],
         ] as const).map(([k, label]) => (
-          <button key={k} onClick={() => setSub(k)}
-            className={`rounded-[8px] border px-3 py-1.5 text-[12px] ${sub === k
+          <button key={k} type="button" aria-pressed={sub === k} disabled={busy} onClick={() => setSub(k)}
+            className={`rounded-[8px] border px-3 py-1.5 text-[12px] disabled:cursor-not-allowed disabled:opacity-55 ${sub === k
               ? "border-brand bg-brand-soft text-brand" : "border-line text-ink-sub"}`}>
             {label}
           </button>
@@ -167,8 +167,8 @@ export default function DataMaintenancePanel() {
         <>
           <div className="flex flex-wrap gap-1.5">
             {findings.map((f) => (
-              <button key={f.type} onClick={() => { setKind(f.type); void loadRows(f.type); }}
-                className={`rounded-full border px-2.5 py-1 text-[11.5px] ${kind === f.type
+              <button key={f.type} type="button" aria-pressed={kind === f.type} disabled={busy} onClick={() => { setKind(f.type); void loadRows(f.type); }}
+                className={`rounded-full border px-2.5 py-1 text-[11.5px] disabled:cursor-not-allowed disabled:opacity-55 ${kind === f.type
                   ? "border-brand bg-brand-soft text-brand" : "border-line text-ink-sub"}`}>
                 {f.label} {f.count}
               </button>

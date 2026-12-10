@@ -20,10 +20,10 @@ import { Badge, Button, Select, Switch, TextArea, TextInput } from "@/components
 import { Tooltip } from "@/components/ui/feedback";
 import { useToast } from "@/components/ui/feedback";
 import { ApiError } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import Modal from "@/components/Modal";
 import { BellIcon } from "@/components/icons";
 import type { TeacherDeduction } from "@/lib/apiTeacher";
-import { cn } from "@/lib/cn";
 import { teacherApi } from "@/lib/teacherApi";
 import type { TeacherCall, TeacherStudent } from "@/lib/apiTeacher";
 import { useLiveEvents } from "@/lib/live";
@@ -191,6 +191,7 @@ export default function StudentsPage({
 
   /* 小组竞赛（L2 开始/结束竞赛）：开着学生端右栏才出现，关掉即恢复原样 */
   const [raceOn, setRaceOn] = useState(false);
+  const [raceBusy, setRaceBusy] = useState(false);
   /* 开关的操作回执（4 秒后自动消失，不占地方） */
   const [raceMsg, setRaceMsg] = useState("");
   /* ★ 分组模式总开关（L0/L1）：开着分组页才可操作；WS 实时同步两端 */
@@ -208,6 +209,9 @@ export default function StudentsPage({
   );
   const [customReason, setCustomReason] = useState("");
   const [customDelta, setCustomDelta] = useState("1");
+  /* ★ 审计 P0：扣分是写流水的不可逆操作，弹窗在成功前不关闭。
+     没有忙碌态时连点同一预设会记多笔分，撤销也只能撤最后一笔 —— 这里做提交互斥。 */
+  const [deductBusy, setDeductBusy] = useState(false);
 
   const loadDeductions = useCallback(async () => {
     try {
@@ -267,14 +271,18 @@ export default function StudentsPage({
 
   /* 开始 / 结束竞赛（只在分组模式已开时可点） */
   const toggleRace = async () => {
+    if (raceBusy) return;
     const next = !raceOn;
     setRaceOn(next);
+    setRaceBusy(true);
     try {
       const r = await teacherApi.setGroupRace(next);
       setRaceMsg(r.message || "");
     } catch {
       setRaceOn(!next);
       setRaceMsg("竞赛开关没生效：内核没连上");
+    } finally {
+      setRaceBusy(false);
     }
     window.setTimeout(() => setRaceMsg(""), 4000);
   };
@@ -292,7 +300,9 @@ export default function StudentsPage({
 
   const toastApi = useToast();
   const submitDeduct = async (reason: string, delta: number) => {
-    if (!deductTarget) return;
+    /* 互斥：忙碌中再点直接丢弃，杜绝连点重复扣分 */
+    if (!deductTarget || deductBusy) return;
+    setDeductBusy(true);
     /* 原来成功/失败都静默。现在给可撤销 Toast：撤销 = 记一笔反向分，
        两条都留在扣分流水里，老师可查。 */
     const who = deductTarget.s.student;
@@ -321,6 +331,8 @@ export default function StudentsPage({
         message: "扣分没记上（内核没连上？），点「记一笔」重试",
         tone: "danger",
       });
+    } finally {
+      setDeductBusy(false);
     }
   };
 
@@ -759,13 +771,14 @@ export default function StudentsPage({
           title={`${seatInfoOf(deductTarget.s).text || "—"} 号 ${deductTarget.s.student} · 课堂扣分`}
           subtitle="一人扣分，全组连坐：扣分计入本组课堂表现（每组 10 分底），并记入当堂扣分清单。"
           width={520}
-          onClose={() => setDeductTarget(null)}
+          onClose={() => { if (!deductBusy) setDeductTarget(null); }}
           footer={
             <>
               <span className="mr-auto text-[12px] text-ink-faint">
                 本组已扣 {deductOf.get(deductTarget.group) ?? 0} 分
+                {deductBusy ? " · 提交中…" : ""}
               </span>
-              <Button variant="secondary" onClick={() => setDeductTarget(null)}>
+              <Button variant="secondary" disabled={deductBusy} onClick={() => setDeductTarget(null)}>
                 关闭
               </Button>
             </>
@@ -785,8 +798,13 @@ export default function StudentsPage({
                 <button
                   key={it.r}
                   type="button"
+                  disabled={deductBusy}
+                  title={deductBusy ? "上一笔扣分正在提交，请稍候" : undefined}
                   onClick={() => void submitDeduct(it.r, it.d)}
-                  className="flex items-center justify-between rounded-[8px] border border-danger/25 bg-danger-soft/50 px-3 py-2 text-[13px] text-ink transition-colors dur-fast hover:bg-danger/10"
+                  className={cn(
+                    "flex items-center justify-between rounded-[8px] border border-danger/25 bg-danger-soft/50 px-3 py-2 text-[13px] text-ink transition-colors dur-fast",
+                    deductBusy ? "cursor-not-allowed opacity-55" : "hover:bg-danger/10",
+                  )}
                 >
                   {it.r}
                   <span className="tnum font-semibold text-danger">-{it.d}</span>
@@ -815,6 +833,9 @@ export default function StudentsPage({
               />
               <Button
                 variant="danger"
+                loading={deductBusy}
+                disabled={deductBusy}
+                title={deductBusy ? "上一笔扣分正在提交，请稍候" : undefined}
                 onClick={() => {
                   const d = Math.max(1, Math.min(10, Number(customDelta) || 1));
                   void submitDeduct(customReason.trim() || "课堂违纪", d);
@@ -928,14 +949,15 @@ export default function StudentsPage({
               {groupMode ? (
                 <button
                   type="button"
+                  disabled={raceBusy || groupModeBusy}
                   onClick={() => void toggleRace()}
-                  title={raceOn ? "结束竞赛，学生端右栏收起" : "学生端右栏进入实时榜"}
+                  title={raceBusy ? "正在切换…" : raceOn ? "结束竞赛，学生端右栏收起" : "学生端右栏进入实时榜"}
                   className={cn(
-                    "rounded-[8px] px-2 py-1 text-[12px] font-medium",
+                    "rounded-[8px] px-2 py-1 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-60",
                     raceOn ? "bg-warn text-white" : "bg-brand text-white",
                   )}
                 >
-                  {raceOn ? "结束竞赛" : "开始竞赛"}
+                  {raceBusy ? "切换中…" : raceOn ? "结束竞赛" : "开始竞赛"}
                 </button>
               ) : null}
               <span className={cn("text-[11px]", groupModeMsg ? "text-brand-dark" : "text-ink-faint")}>
@@ -1199,7 +1221,7 @@ export default function StudentsPage({
               title="分组模式还没开启"
               hint="开启后可以把全班分成若干小组，看小组表现、开小组竞赛"
               action={
-                <Button size="md" variant="primary" onClick={() => void toggleGroupMode()}>
+                <Button size="md" variant="primary" loading={groupModeBusy} disabled={groupModeBusy} onClick={() => void toggleGroupMode()}>
                   开启分组模式
                 </Button>
               }

@@ -47,7 +47,7 @@ export default function FloatWindow() {
         <span data-tauri-drag-region className="truncate">
           {title}
         </span>
-        <button
+        <button type="button"
           onClick={close}
           title="关闭题面浮窗"
           className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] p-0 text-[13px] leading-none text-white/85 hover:bg-card/20"

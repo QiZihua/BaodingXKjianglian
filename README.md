@@ -1,4 +1,4 @@
-# 信考讲练 5.3.10（当前版本）
+# 信考讲练 5.3.11（当前版本）
 
 面向中学信息技术**操作题**的练习 + 自动判分 + 课堂讲评软件。
 机房环境：Windows + Microsoft Office 2010（32 位），不用 WPS。
@@ -6,7 +6,8 @@
 **当前事实手册：[`docs/开发手册.md`](docs/开发手册.md)** ——
 架构决策、数据库与学情口径、构建发布（含踩坑）、开发规范、设计系统、
 协议、验证与风险全在里面；只写 5.0.0 起有效的内容。
-4.x 阶段计划、3.x 文案冻结表、逐句变更记账见 `docs/开发手册-5.0之前归档.md`。
+4.x 阶段计划、3.x 文案冻结表、逐句变更记账见 `docs/归档/开发手册-5.0之前归档.md`；
+开发类文档已全部合并进 `docs/开发手册.md`（唯一真源）。
 新设备环境搭建见手册「5.1 环境自检与工具链」，日常自检跑 `tools/check-env.ps1`。
 
 > 启动时会有一段约 **5.6 秒**过场动画：圆环一笔描出 → 对勾落笔 → 牌匾上下两条线长出 →
@@ -34,10 +35,10 @@ cd desktop
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
 # 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\5.3.10" -Python "D:\dev\Python314\python.exe"
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\5.3.11" -Python "D:\dev\Python314\python.exe"
 ```
 
-产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_5.3.10_x64-setup.exe`。
+产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_5.3.11_x64-setup.exe`。
 **改过 `core/` 或 `src/` 下任何 .py，打壳之前必须先重打 sidecar**，否则装出来是旧内核。
 
 ## 新设备开发环境（2026-11-11 补齐）
@@ -64,7 +65,7 @@ powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..
 | `tools/` | 题库打包与转储、判分对比、接口验证、环境自检脚本 |
 | `data/` | 图标 / 题库转储 / 默认题库 zip |
 | `题库/` | 题库源（`question.mdb` + 素材）；**打包脚本按相对路径引用，不能移动** |
-| `发布/` | 各版本交付物（安装包 + `SHA256SUMS.txt`），4.0.1 ~ 5.3.10 统一在此 |
+| `发布/` | 各版本交付物（安装包 + `SHA256SUMS.txt`），4.0.1 ~ 5.3.11 统一在此 |
 | `课堂记录/` | 开发态课堂归档；代码按 `parents[2] / "课堂记录"` 定位，**不能移动** |
 | `docs/` | 开发手册 + 设计稿截图 + 启动动画预览 |
 | `.venv/` | 项目专用虚拟环境（不入库） |

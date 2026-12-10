@@ -306,7 +306,7 @@ export default function OverviewPage({
             <span className="ml-2 text-[12px] text-ink-faint">
               得分率 · 满分人数
             </span>
-            <button
+            <button type="button"
               onClick={() => onGoTeach()}
               className="ml-auto inline-flex h-7 shrink-0 items-center rounded-[8px] px-2 text-[12px] text-brand-dark hover:bg-brand-soft"
             >
@@ -321,7 +321,7 @@ export default function OverviewPage({
                   ? "本堂还没下发题目。"
                   : "上课后、或从讲题页下发题目，这里会逐题显示掌握情况。"}
               </div>
-              <button
+              <button type="button"
                 onClick={() => onGoTeach()}
                 className="rounded-[8px] bg-brand px-3 py-1.5 text-[12px] font-medium text-white hover:opacity-90"
               >
@@ -371,7 +371,7 @@ export default function OverviewPage({
                     >
                       {q.full}/{q.n}
                     </span>
-                    <button
+                    <button type="button"
                       onClick={() => onGoTeach(q.qid)}
                       className={cn(
                         "inline-flex h-6 shrink-0 items-center rounded-[8px] px-2 text-[12px]",
@@ -415,7 +415,7 @@ export default function OverviewPage({
                           .filter((q) => q.n > 0 && q.rate < 0.8)
                           .slice(0, 4)
                           .map((q) => (
-                            <button
+                            <button type="button"
                               key={q.qid}
                               onClick={() => onGoTeach(q.qid)}
                               className="rounded-[4px] bg-warn-soft px-1.5 py-0.5 text-warn hover:opacity-80"
@@ -555,7 +555,7 @@ export default function OverviewPage({
             ) : (
               <div className="divide-y divide-line/60">
                 {recent.map((r) => (
-                  <button
+                  <button type="button"
                     key={`${r.klass}-${r.student}`}
                     onClick={() => onOpenStudent(r)}
                     className="flex w-full items-center gap-2 py-1.5 text-left hover:bg-card-alt"
@@ -733,7 +733,7 @@ function TodoRow({
         </span>
       </span>
       {action ? (
-        <button
+        <button type="button"
           onClick={onClick}
           className="shrink-0 rounded-[8px] border border-line bg-card px-2 py-0.5 text-[11px] text-ink-sub hover:bg-card-alt"
         >

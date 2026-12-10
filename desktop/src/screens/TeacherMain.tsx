@@ -102,7 +102,7 @@ function NavButton({
 }) {
   const beta = BETA_PAGES.has(pageKey);
   return (
-    <button
+    <button type="button"
       data-nav-key={pageKey}
       onClick={() => onSelect(pageKey)}
       title={collapsed ? `${label}${beta ? " · Beta" : ""}` : beta ? `${label} · Beta 功能` : undefined}
@@ -374,6 +374,9 @@ export default function TeacherMain() {
   const [calls, setCalls] = useState<TeacherCall[]>([]);
   const [net, setNet] = useState<TeacherNet | null>(null);
   const [banHelp, setBanHelp] = useState(false);
+  /* ★ 审计 P1：两个异步顶栏动作加提交互斥，连点不会重复开窗 / 重复写库 */
+  const [banBusy, setBanBusy] = useState(false);
+  const [teachOpenBusy, setTeachOpenBusy] = useState(false);
   /** 当前下发的题（老师从讲题窗口下发，主界面要能看见、也要能结束） */
   const [assign, setAssign] = useState<TeacherAssign | null>(null);
   const [assignBusy, setAssignBusy] = useState(false);
@@ -802,7 +805,9 @@ export default function TeacherMain() {
   };
 
   const toggleBan = async () => {
+    if (banBusy) return;
     const next = !banHelp;
+    setBanBusy(true);
     try {
       const r = await teacherApi.setBanHelp(next);
       setBanHelp(!!r.on);
@@ -810,6 +815,8 @@ export default function TeacherMain() {
       void load(true);
     } catch (e) {
       flash(e instanceof ApiError ? e.message : "设置失败");
+    } finally {
+      setBanBusy(false);
     }
   };
 
@@ -817,15 +824,19 @@ export default function TeacherMain() {
    *  双屏投影场景：老师把演示窗口拖到投影扩展屏，主窗口留在自己显示器继续看数据。
    *  弹出的窗口与讲题页**同一个数据源**（都读教师内核 assign 表），状态永远一致。 */
   const openTeach = async () => {
+    if (teachOpenBusy) return;
     if (!isShell()) {
       flash("独立窗口只能在桌面版里使用");
       return;
     }
+    setTeachOpenBusy(true);
     try {
       await invoke("teach_open");
       flash("讲题已弹出为独立窗口：可拖到投影屏，这边随时切回来");
     } catch (e) {
       flash(e instanceof Error ? e.message : "独立窗口启动失败");
+    } finally {
+      setTeachOpenBusy(false);
     }
   };
 
@@ -866,7 +877,7 @@ export default function TeacherMain() {
               </div>
             </div>
           ) : null}
-          <button
+          <button type="button"
             onClick={() => setNavCollapsed((v) => !v)}
             title={navCollapsed ? "展开侧栏" : "收起侧栏（只剩图标）"}
             aria-expanded={!navCollapsed}
@@ -1118,10 +1129,10 @@ export default function TeacherMain() {
                     onClick={() => void extendTimer()}
                     className={cn(
                       "ml-0.5 rounded-full border border-brand/30 bg-card px-1.5 py-[1px] text-[12px] font-medium text-brand-dark transition-colors dur-fast",
-                      assignBusy ? "opacity-60" : "hover:bg-brand-soft",
+                      assignBusy ? "cursor-not-allowed opacity-60" : "hover:bg-brand-soft",
                     )}
                   >
-                    +1 分钟
+                    {assignBusy ? "加时中…" : "+1 分钟"}
                   </button>
                 ) : null}
                 {/* 可逆的轻量操作用就近 Popconfirm，按钮写具体动作 */}
@@ -1164,6 +1175,8 @@ export default function TeacherMain() {
               <Button
                 size="sm"
                 variant="outline"
+                loading={teachOpenBusy}
+                disabled={teachOpenBusy}
                 onClick={() => void openTeach()}
                 title={
                   "把讲题弹成独立窗口（可拖到投影扩展屏，主窗口留在本屏继续看数据）。\n" +
@@ -1188,14 +1201,18 @@ export default function TeacherMain() {
             <Button
               size="sm"
               variant={banHelp ? "danger" : "outline"}
+              loading={banBusy}
+              disabled={banBusy}
               onClick={() => void toggleBan()}
               title={
-                banHelp
-                  ? "已开启：学生端的「求指教」按钮是禁用的。点这里解除。"
-                  : "开启后学生端的「求指教」按钮会被禁用（状态入库，重启保持）"
+                banBusy
+                  ? "正在保存设置…"
+                  : banHelp
+                    ? "已开启：学生端的「求指教」按钮是禁用的。点这里解除。"
+                    : "开启后学生端的「求指教」按钮会被禁用（状态入库，重启保持）"
               }
             >
-              {banHelp ? "已禁止请教" : "禁止请教"}
+              {banBusy ? "保存中…" : banHelp ? "已禁止请教" : "禁止请教"}
             </Button>
           </div>
         </header>

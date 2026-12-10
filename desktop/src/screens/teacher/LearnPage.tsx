@@ -523,7 +523,7 @@ export default function LearnPage({
     return (
       <div className="rounded-[10px] border border-danger/25 bg-danger-soft px-4 py-5 text-[13px] text-danger">
         <div>{err ?? "读不到学情数据"}</div>
-        <Button size="sm" variant="outline" className="mt-3" onClick={() => void loadAll()}>
+        <Button size="sm" variant="outline" className="mt-3" loading={loading} disabled={loading} onClick={() => void loadAll()}>
           重试
         </Button>
       </div>
@@ -543,11 +543,12 @@ export default function LearnPage({
           <Badge tone="ok">{lessonCount} 堂课 · {totalStudents} 人</Badge>
           <button
             type="button"
+            disabled={loading}
             onClick={() => void loadAll()}
-            title="点击刷新学情"
-            className="rounded-full border border-line bg-card px-2.5 py-1 text-[10.5px] text-ink-sub transition-colors hover:bg-card-alt hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+            title={loading ? "正在刷新…" : "点击刷新学情"}
+            className="rounded-full border border-line bg-card px-2.5 py-1 text-[10.5px] text-ink-sub transition-colors hover:bg-card-alt hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 disabled:cursor-not-allowed disabled:opacity-55"
           >
-            更新于 {fmtClock(lastUpdated)}
+            {loading ? "刷新中…" : `更新于 ${fmtClock(lastUpdated)}`}
           </button>
           {pendingCount > 0 ? (
             <button
@@ -569,8 +570,8 @@ export default function LearnPage({
       {err ? (
         <div className="mb-3 flex items-center gap-3 rounded-[8px] border border-danger/25 bg-danger-soft px-3 py-2 text-[12px] text-danger">
           <span className="min-w-0 flex-1">{err}</span>
-          <button type="button" className="shrink-0 underline" onClick={() => void loadAll()}>
-            重试
+          <button type="button" className="shrink-0 underline disabled:cursor-not-allowed disabled:opacity-55" disabled={loading} onClick={() => void loadAll()}>
+            {loading ? "刷新中…" : "重试"}
           </button>
         </div>
       ) : null}
@@ -580,7 +581,7 @@ export default function LearnPage({
           <Empty
             title="这个班还没有成绩"
             hint="学生做完题点「评分上报」后，这里会给出能力域、薄弱热点和帮扶名单"
-            action={<Button size="sm" variant="outline" onClick={() => void loadAll()}>刷新</Button>}
+            action={<Button size="sm" variant="outline" loading={loading} disabled={loading} onClick={() => void loadAll()}>刷新</Button>}
           />
         </div>
       ) : (

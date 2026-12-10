@@ -52,14 +52,14 @@ export default function PetTrainPage({
     <div>
       <div className="flex flex-wrap gap-1.5">
         {owned.map((p) => (
-          <button key={p.petId} onClick={() => onSelect(p.petId)}
+          <button type="button" key={p.petId} onClick={() => onSelect(p.petId)}
             className={`rounded-full border px-2.5 py-1 text-[11.5px] ${cur?.petId === p.petId
               ? "border-brand bg-brand-soft text-brand" : "border-line text-ink-sub"}`}>
             {p.name} Lv.{p.level}
           </button>
         ))}
         {!owned.length ? (
-          <button onClick={onGoDraw} className="rounded-full border border-warn px-2.5 py-1 text-[11.5px] text-warn">
+          <button type="button" onClick={onGoDraw} className="rounded-full border border-warn px-2.5 py-1 text-[11.5px] text-warn">
             还没有宠物，去抽卡
           </button>
         ) : null}
@@ -149,7 +149,7 @@ export default function PetTrainPage({
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {others.map((p) => (
-              <button key={p.petId} onClick={() => setTarget(p.petId)}
+              <button type="button" key={p.petId} onClick={() => setTarget(p.petId)}
                 className={`rounded-full border px-2.5 py-1 text-[11.5px] ${to?.petId === p.petId
                   ? "border-warn bg-card text-warn" : "border-line text-ink-sub"}`}>
                 {p.name}

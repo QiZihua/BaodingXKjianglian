@@ -139,7 +139,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 "shrink-0 rounded-[8px] border font-medium text-white transition-colors dur-fast",
                 item.action.big
                   ? "border-white/70 bg-white/20 px-3.5 py-1.5 text-[13px] hover:bg-white/30"
-                  : "border-white/35 px-2 py-0.5 text-[12px] hover:bg-white/15",
+                  : "-my-2 min-h-7 border-white/35 px-2.5 py-0.5 text-[12px] hover:bg-white/15",
               )}
               onClick={() => {
                 item.action?.onClick();
@@ -152,7 +152,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <button
             type="button"
             aria-label="关闭提示"
-            className="shrink-0 px-1 text-white/60 hover:text-white"
+            /* ★ 审计 P3：机房鼠标精度差，关闭热区从文字高度扩到 ≥28px */
+            className="-my-2 flex h-7 min-w-7 shrink-0 items-center justify-center rounded-[8px] px-1 text-white/60 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             onClick={dismiss}
           >
             ✕
@@ -342,7 +343,27 @@ export function Popconfirm({
   const [open, setOpen] = useState(false);
   return (
     <span className="relative inline-flex">
-      <span onClick={() => setOpen((v) => !v)}>{children}</span>
+      {/* ★ 审计 P1：触发器改为键盘可达。children 自身常是 <button>，
+          这里不再包一层 button（避免按钮嵌套非法 DOM），用 role/tabIndex/keydown 补齐。 */}
+      <span
+        role="button"
+        tabIndex={0}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setOpen((v) => !v);
+          } else if (e.key === "Escape" && open) {
+            e.stopPropagation();
+            setOpen(false);
+          }
+        }}
+        className="inline-flex cursor-pointer rounded-[4px] outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+      >
+        {children}
+      </span>
       {open ? (
         <>
           <span

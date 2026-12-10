@@ -711,3 +711,53 @@ export type ContentHistory = {
   versions: string[];
   keep: number;
 };
+
+/* ----------------------------- 2026-12-10 运行诊断 ----------------------------- */
+
+/** 单条写连接的健康快照 */
+export type DiagDbDetail = {
+  path: string;
+  /** 是否有未提交的写事务（true = 写锁被占着，别人写不进去） */
+  write_txn_open: boolean;
+  /** 看门狗强制回滚过几次（>0 说明真发生过写事务泄漏） */
+  txn_recoveries: number;
+  readers: number;
+};
+
+/** 集中判分队列 */
+export type DiagGrade = {
+  queued: number;
+  running: number;
+  done: number;
+  failed: number;
+  rejected: number;
+  workers: number;
+  queue_max: number;
+};
+
+/** 运行诊断（/api/teacher/diag）：库写锁 / 判分队列 / 内容服务存活 / 网络 */
+export type DiagInfo = {
+  db: { instances?: number; details?: DiagDbDetail[]; error?: string };
+  grade: DiagGrade & { error?: string };
+  content: {
+    version?: string;
+    port?: number;
+    listening?: boolean;
+    error?: string;
+    question_count?: number;
+    selfcheck?: {
+      ok: boolean;
+      fails: number;
+      restarts: number;
+      error: string;
+      last_ok: number;
+    };
+  };
+  net: {
+    running: boolean;
+    port: number;
+    error: string;
+    session_reports?: number;
+    stats?: Record<string, number>;
+  };
+};

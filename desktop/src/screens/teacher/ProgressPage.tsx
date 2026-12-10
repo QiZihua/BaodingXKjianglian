@@ -348,7 +348,7 @@ export default function ProgressPage({
         <Badge tone="brand" title="下发题目、学生实际练过都会自动补进已覆盖；口头讲可手动补记">
           自动补记已开启
         </Badge>
-        <Button size="sm" variant="ghost" onClick={() => void load()}>
+        <Button size="sm" variant="ghost" loading={loading} disabled={loading} onClick={() => void load()}>
           刷新
         </Button>
         {inClass && sessionKlass ? (

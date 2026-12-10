@@ -589,7 +589,7 @@ export default function RewardPage({ students, loading, klass, onOpenPetGrant }:
         <div className="flex items-center gap-3 border-b border-line bg-card-alt px-4 py-3">
           <h2 className="text-[13px] font-semibold text-ink">发送记录</h2>
           <span className="text-[12px] text-ink-sub">按批次聚合，拆开状态来自学生回执</span>
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void loadHistory()}>
+          <Button size="sm" variant="ghost" className="ml-auto" loading={historyLoading} disabled={historyLoading} onClick={() => void loadHistory()}>
             刷新
           </Button>
         </div>

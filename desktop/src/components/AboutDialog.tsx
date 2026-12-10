@@ -84,7 +84,7 @@ export default function AboutDialog({
 
         <div className="flex items-center gap-1 border-b border-line">
           {TABS.map((t) => (
-            <button
+            <button type="button"
               key={t.key}
               onClick={() => setTab(t.key)}
               className={cn(

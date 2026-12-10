@@ -166,7 +166,7 @@ export function Gallery() {
 
           <nav className="ml-6 flex items-center gap-1">
             {BOARDS.map((b) => (
-              <button
+              <button type="button"
                 key={b.key}
                 onClick={() => pick(b.key)}
                 className={cn(

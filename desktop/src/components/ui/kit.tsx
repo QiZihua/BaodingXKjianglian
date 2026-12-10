@@ -643,6 +643,8 @@ export function Tabs({
       {tabs.map((t) => (
         <button
           key={t.key}
+          type="button"
+          aria-pressed={t.key === active}
           onClick={() => onChange(t.key)}
           className={cn(
             "-mb-px border-b-2 px-3 py-2 text-[13px] transition-colors",

@@ -64,14 +64,22 @@ class _State:
     build: dict = field(default_factory=lambda: {
         "active": False, "stage": "", "version": "", "error": "",
     })
+    # 2026-12-10：内容服务自检（accept 循环死了也能自己爬起来，见 _self_check）
+    selfcheck: dict = field(default_factory=lambda: {
+        "ok": True, "last_ok": 0, "fails": 0, "restarts": 0, "error": "",
+    })
     _lock: threading.RLock = field(default_factory=threading.RLock)
 
 
 STATE = _State()
+_SELFCHECK = [False]      # 自检线程是否已启动（进程内只起一条）
 
 
 def _db():
-    return tdb.TeacherDB(str(tpaths.db_path()))
+    # ★ 2026-12-10：必须用进程内单例。原来每次调用都新建 TeacherDB
+    #   （= 新写连接 + 重跑建表迁移），一次课下来漏出几十条连接互抢写锁，
+    #   正是「全班不能评分」的根因之一。见 src/teacher/db.py 的 shared()。
+    return tdb.shared()
 
 
 def _flag(name: str, value: str = "") -> str:
@@ -146,6 +154,11 @@ def status() -> dict:
             "versions": versions(),
             "error": STATE.error,
             "build": dict(STATE.build),
+            # ★ 2026-12-10：内容服务的活体状态。
+            #   listening=False + error 有值 = 端口被占/没起来；
+            #   selfcheck.fails>0 = 自检连续失败（学生端这时候是连不上的）。
+            "listening": bool(STATE.thread and STATE.thread.is_alive()),
+            "selfcheck": dict(STATE.selfcheck),
         }
 
 
@@ -662,6 +675,11 @@ def _make_app() -> FastAPI:
         payload = json.dumps(body, ensure_ascii=False)
         if len(payload.encode("utf-8")) > MAX_SNAPSHOT_BYTES:
             raise HTTPException(413, "快照过大")
+        # ★ 2026-12-10：判分队列有上限，满了直接回 429（学生端会提示重试），
+        #   而不是无限开线程把内核和 teacher.db 一起拖死。
+        from .services import teacher_grade as _tg
+        if _tg.queue_depth() >= _tg.QUEUE_MAX:
+            raise HTTPException(429, "教师端判分排队太多，请稍后重试")
         inbox = STATE.root / "inbox"
         inbox.mkdir(parents=True, exist_ok=True)
         p = inbox / (aid + ".json")
@@ -710,26 +728,141 @@ def _make_app() -> FastAPI:
     return app
 
 
+def _port_owner_hint(p: int) -> str:
+    """端口被占时给一句人话（现场老师/运维看得懂）。"""
+    return ("内容服务端口 %d 已被占用：多半是上一次的内核没退干净"
+            "（任务管理器里结束 xk-core.exe 后再启动）" % p)
+
+
+def _probe_listening(p: int, timeout: float = 0.4) -> bool:
+    """本机连一下端口：连得上 = 已经有人在 listen。"""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(timeout)
+    try:
+        s.connect(("127.0.0.1", p))
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+    finally:
+        try:
+            s.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _self_check_loop(skip: int = 15, fails_to_restart: int = 2) -> None:
+    """内容服务存活自检：**每 15 秒真的打一次 HTTP**，不通就重启。
+
+    ★ 为什么不能用「端口还在不在」判断：2026-12-10 事故里 19101 的
+      accept 循环被旧内核带死了（WinError 64），端口照样在 netstat 里、
+      进程也活着，但任何新连接都不会被受理 —— 学生端表现就是「不能评分」，
+      而教师端所有状态都显示正常。只有真发一个请求、拿不到响应才算死。
+    """
+    import http.client
+
+    while True:
+        time.sleep(skip)
+        ok = False
+        err = ""
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", port(), timeout=3.0)
+            conn.request("GET", "/content/status")
+            resp = conn.getresponse()
+            resp.read(256)
+            ok = resp.status == 200
+            if not ok:
+                err = "HTTP %d" % resp.status
+            conn.close()
+        except Exception as e:  # noqa: BLE001
+            err = "%s: %s" % (type(e).__name__, e)
+        with STATE._lock:
+            sc = STATE.selfcheck
+            if ok:
+                sc["ok"] = True
+                sc["last_ok"] = int(time.time())
+                sc["fails"] = 0
+                sc["error"] = ""
+                continue
+            sc["ok"] = False
+            sc["fails"] = int(sc.get("fails") or 0) + 1
+            sc["error"] = err
+            fails = sc["fails"]
+        if fails < fails_to_restart:
+            continue
+        # 连续失败 → 停掉旧 server，重启一个新的监听
+        _log_selfcheck("content_selfcheck_dead",
+                       "第 %d 次自检失败（%s），重启内容服务" % (fails, err))
+        stop()
+        for _ in range(20):                      # 等旧线程退出，最多 10 秒
+            if not (STATE.thread and STATE.thread.is_alive()):
+                break
+            time.sleep(0.5)
+        with STATE._lock:
+            STATE.selfcheck["restarts"] = int(STATE.selfcheck.get("restarts") or 0) + 1
+            STATE.selfcheck["fails"] = 0
+        start()
+
+
+def _log_selfcheck(tag: str, msg: str) -> None:
+    try:
+        from src import diaglog
+        diaglog.log(tag, msg)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def start() -> dict:
     """在教师端进程内启动独立内容服务（失败不拖垮教师端）。"""
     if STATE.thread and STATE.thread.is_alive():
         return status()
+    # ★ 自检线程**先起**（哪怕这次绑定失败）：端口被残留内核占着时，
+    #   绑定会失败，但等对方退掉之后必须能自己恢复 —— 靠的就是这条线程。
+    if not _SELFCHECK[0]:
+        _SELFCHECK[0] = True
+        threading.Thread(target=_self_check_loop, name="xk-content-selfcheck",
+                         daemon=True).start()
     reload()
     # 5.2.0：若当前无内容版本，后台自动从题库构建
     if not STATE.version:
         ensure_built()
     STATE.port = port()
     app = _make_app()
+    # ★ 2026-12-10 加固：先确认端口没被别人占着再绑。
+    #   原来直接 SO_REUSEADDR + bind，Windows 允许**重叠绑定**：上个没退干净的
+    #   内核和新内核会同时"绑上"19101，旧的一退，新的 accept 立刻 WinError 64，
+    #   内容服务就此变成"端口还在、但谁来都不受理"的假活状态。
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    try:
-        sock.bind((BIND_HOST, STATE.port))
-        sock.listen(128)
-        sock.setblocking(False)
-    except Exception as e:  # noqa: BLE001
-        STATE.error = "%s: %s" % (type(e).__name__, e)
-        sock.close()
+    # SO_EXCLUSIVEADDRUSE：Windows 上禁止别人再绑同一个端口（不与 SO_REUSEADDR 同用）
+    excl = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+    if excl is not None:
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, excl, 1)
+        except Exception:  # noqa: BLE001
+            pass
+    bound = False
+    last_err = ""
+    for attempt in range(20):                    # 最多等 10 秒（旧进程正在退）
+        if _probe_listening(STATE.port) and attempt == 0:
+            last_err = _port_owner_hint(STATE.port)
+        try:
+            sock.bind((BIND_HOST, STATE.port))
+            sock.listen(128)
+            sock.setblocking(False)
+            bound = True
+            break
+        except Exception as e:  # noqa: BLE001
+            last_err = "%s: %s" % (type(e).__name__, e)
+            time.sleep(0.5)
+    if not bound:
+        STATE.error = last_err or _port_owner_hint(STATE.port)
+        _log_selfcheck("content_port_in_use", STATE.error)
+        try:
+            sock.close()
+        except Exception:  # noqa: BLE001
+            pass
         return status()
+    with STATE._lock:
+        STATE.error = ""
 
     import uvicorn
 

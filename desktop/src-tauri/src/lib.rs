@@ -66,6 +66,12 @@ struct ShellState {
     tray_ok: Mutex<bool>,
     /// 是否正在弹「关闭时怎么办」的确认框（连点 X 别叠出一堆对话框）
     asking_close: Mutex<bool>,
+    /// ★ 2026-12-10：壳是否正在退出（退出时看门狗不能再把内核拉起来）
+    quitting: Mutex<bool>,
+    /// 内核代数：每次重启 +1，前端据此知道"内核换了一个"，别抱着旧端口不放
+    epoch: Mutex<u32>,
+    /// 老师从托盘点了「重启内核」：看门狗据此立刻拉起，不走 5 秒起步的退避
+    restart_req: Mutex<bool>,
 }
 
 impl ShellState {
@@ -76,6 +82,9 @@ impl ShellState {
             float: Mutex::new(None),
             tray_ok: Mutex::new(false),
             asking_close: Mutex::new(false),
+            quitting: Mutex::new(false),
+            epoch: Mutex::new(0),
+            restart_req: Mutex::new(false),
         }
     }
 
@@ -251,6 +260,30 @@ async fn float_toggle(app: tauri::AppHandle, payload: Option<serde_json::Value>)
             false
         }
     }
+}
+
+/// 重启内核（教师端设置页「运行诊断」里的按钮 / 托盘同款动作）。
+///
+/// 卡住时的最短恢复路径：杀掉当前内核 → 看门狗 1 秒后拉新的
+/// （新内核会重新拿单实例锁、重新绑 19100/19101）。
+#[tauri::command]
+fn restart_core(app: tauri::AppHandle) -> bool {
+    log("[shell] 界面请求「重启内核」");
+    if let Some(st) = app.try_state::<ShellState>() {
+        *st.restart_req.lock().unwrap() = true;
+        {
+            let mut b = st.boot.lock().unwrap();
+            b.base_url = None;
+            b.token = None;
+        }
+        if let Some(child) = st.child.lock().unwrap().take() {
+            let _ = child.kill();
+            return true;
+        }
+        // 没有子进程句柄（内核已经死了/看门狗还在退避）→ 直接催它起来
+        return false;
+    }
+    false
 }
 
 /// 显示题面浮窗（不切换）。打开本题成功后由主窗口调用 ——
@@ -537,7 +570,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             float_toggle, float_set, float_hide, float_show, float_visible,
             call_show, call_hide, open_url,
-            teach_open, pick_file
+            teach_open, pick_file, restart_core
         ])
         .setup(move |app| {
             log("[shell] setup 进入（build() 已返回，窗口已创建）");
@@ -566,10 +599,13 @@ pub fn run() {
 
             let handle = app.handle().clone();
             log("[shell] 准备 spawn boot_core");
+            // ★ 启动前先清孤儿内核：上一个进程没退干净时，它会一直占着
+            //   teacher.db 的写锁和 19101（见 kill_orphan_cores 的说明）。
+            kill_orphan_cores();
             tauri::async_runtime::spawn(async move {
                 // 先起 sidecar，注入循环同时覆盖「sidecar 就绪」前后的两个阶段
                 let h2 = handle.clone();
-                tauri::async_runtime::spawn(async move { boot_core(h2).await });
+                tauri::async_runtime::spawn(async move { core_supervisor(h2).await });
                 inject_loop(handle).await;
             });
             Ok(())
@@ -669,6 +705,7 @@ pub fn run() {
                             };
                             if label.contains("退出") {
                                 log("[shell] 老师选择「退出程序」→ 停止接收并退出");
+                                mark_quitting(&app2);
                                 app2.exit(0);
                             } else if label.contains("托盘") {
                                 let _ = win.hide();
@@ -743,6 +780,7 @@ pub fn run() {
                             };
                             if label.contains("退出") {
                                 log("[shell] 学生选择「退出程序」→ 退出（含 sidecar 与练习盘）");
+                                mark_quitting(&app2);
                                 app2.exit(0);
                             } else {
                                 log(&format!(
@@ -769,6 +807,13 @@ pub fn run() {
                  */
                 log("[shell] 壳已退出，sidecar 将收到 stdin EOF 后自行收尾");
             }
+            if matches!(event, RunEvent::ExitRequested { .. }) {
+                // ★ 2026-12-10：先给看门狗打上「别重启」的标记，
+                //   否则退出途中内核一死，它又拉起一个新的，壳就退不干净。
+                if let Some(st) = app.try_state::<ShellState>() {
+                    *st.quitting.lock().unwrap() = true;
+                }
+            }
         });
 }
 
@@ -788,6 +833,14 @@ fn setup_tray(app: &tauri::AppHandle) {
             return;
         }
     };
+    let restart_i = match MenuItem::with_id(app, "restart-core", "重启内核（修复连不上/不能评分）",
+                                          true, None::<&str>) {
+        Ok(v) => v,
+        Err(e) => {
+            log(&format!("[shell] 托盘菜单项创建失败：{e}"));
+            return;
+        }
+    };
     let quit_i = match MenuItem::with_id(app, "quit", "退出", true, None::<&str>) {
         Ok(v) => v,
         Err(e) => {
@@ -795,7 +848,7 @@ fn setup_tray(app: &tauri::AppHandle) {
             return;
         }
     };
-    let menu = match Menu::with_items(app, &[&show_i, &quit_i]) {
+    let menu = match Menu::with_items(app, &[&show_i, &restart_i, &quit_i]) {
         Ok(m) => m,
         Err(e) => {
             log(&format!("[shell] 托盘菜单创建失败：{e}"));
@@ -828,8 +881,25 @@ fn setup_tray(app: &tauri::AppHandle) {
                     let _ = win.set_focus();
                 }
             }
+            // ★ 2026-12-10：内核卡死（不能评分 / 结束下发失败）时，
+            //   老师不用再任务管理器杀进程 —— 这里一刀，看门狗 1 秒内拉新的。
+            "restart-core" => {
+                log("[shell] 托盘选择「重启内核」");
+                if let Some(st) = app.try_state::<ShellState>() {
+                    *st.restart_req.lock().unwrap() = true;
+                    {
+                        let mut b = st.boot.lock().unwrap();
+                        b.base_url = None;      // 前端会显示"正在重连"
+                        b.token = None;
+                    }
+                    if let Some(child) = st.child.lock().unwrap().take() {
+                        let _ = child.kill();
+                    }
+                }
+            }
             "quit" => {
                 log("[shell] 托盘退出");
+                mark_quitting(app);
                 app.exit(0);
             }
             _ => {}
@@ -864,8 +934,8 @@ fn setup_tray(app: &tauri::AppHandle) {
 }
 
 /// 6 秒内反复注入（每 150ms 一次）：cover 掉"页面未 load 完 eval 丢失"的竞态。
-async fn inject_loop(app: tauri::AppHandle) {
-    for _ in 0..40 {
+async fn inject_for(app: &tauri::AppHandle, rounds: u32) {
+    for _ in 0..rounds {
         if let Some(st) = app.try_state::<ShellState>() {
             let js = st.js();
             // ★ 注入给**所有**窗口，不只是主窗口：
@@ -879,13 +949,62 @@ async fn inject_loop(app: tauri::AppHandle) {
     }
 }
 
-async fn boot_core(app: tauri::AppHandle) {
+async fn inject_loop(app: tauri::AppHandle) {
+    inject_for(&app, 40).await;
+}
+
+/// 标记「壳正在退出」：看门狗看到它就停止拉起内核（否则退出途中又起一个）。
+fn mark_quitting(app: &tauri::AppHandle) {
+    if let Some(st) = app.try_state::<ShellState>() {
+        *st.quitting.lock().unwrap() = true;
+    }
+}
+
+/// 启动/重启前清掉上一次留下的孤儿内核（xk-core.exe）。
+///
+/// ★ 2026-12-10 恶性故障：壳先退出/被强杀时，sidecar 的 parent-watch 本该让
+///   它自杀，但它可能正卡在锁死的 teacher.db 上 —— 于是活成孤儿：一手握着
+///   teacher.db 的写锁，一手握着已经死掉的 19101 监听（accept 循环被旧内核
+///   带走后 WinError 64）。之后再启动教师端，新内核既抢不到写锁、也绑不上
+///   19101，现场就是"下发不了 / 评分不了 / 重建题库也没用"。
+///   调用时机：还没 spawn 自己子进程的时候（此时同名进程只可能是残留）。
+fn kill_orphan_cores() {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let out = std::process::Command::new("taskkill")
+            .args(["/F", "/T", "/IM", "xk-core.exe"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        match out {
+            Ok(o) if o.status.success() => {
+                let txt = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                log(&format!("[shell] 已清理残留内核进程：{txt}"));
+            }
+            Ok(o) => {
+                // 没有同名进程时 taskkill 也返回非 0（"没有找到"），属正常情况
+                let txt = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                if !txt.is_empty()
+                    && !txt.contains("没有找到")
+                    && !txt.contains("not found")
+                    && !txt.contains("NOT FOUND")
+                {
+                    log(&format!("[shell] 清理残留内核：{txt}"));
+                }
+            }
+            Err(e) => log(&format!("[shell] 清理残留内核失败：{e}")),
+        }
+    }
+}
+
+async fn boot_core(app: tauri::AppHandle) -> String {
     // 1) 拉起内核
     let mut cmd = match app.shell().sidecar("xk-core") {
         Ok(c) => c,
         Err(e) => {
             log(&format!("[shell] 找不到 sidecar xk-core：{e}"));
-            return;
+            return format!("找不到 sidecar xk-core：{e}");
         }
     };
     // --parent-watch：壳一死（哪怕是被任务管理器强杀），sidecar 那边的 stdin
@@ -926,7 +1045,7 @@ async fn boot_core(app: tauri::AppHandle) {
         Ok(v) => v,
         Err(e) => {
             log(&format!("[shell] 启动内核失败：{e}"));
-            return;
+            return format!("启动失败：{e}");
         }
     };
     if let Some(st) = app.try_state::<ShellState>() {
@@ -936,15 +1055,20 @@ async fn boot_core(app: tauri::AppHandle) {
     // 2) 等 XKREADY，拿到端口与 token 后写进状态（注入循环会自动带上）
     let started = Instant::now();
     let mut got_ready = false;
+    let mut reason = String::new();
     loop {
         if !got_ready && started.elapsed() > Duration::from_secs(25) {
             log("[shell] 25 秒内没等到 XKREADY，放弃注入（前端会显示演示数据）");
+            reason = "25 秒未就绪".into();
             break;
         }
         let next = tokio::time::timeout(Duration::from_millis(500), rx.recv()).await;
         let ev = match next {
             Err(_) => continue, // 这 500ms 没输出，继续等
-            Ok(None) => break,  // 管道关闭
+            Ok(None) => {
+                reason = "输出管道已关闭".into();
+                break;
+            }
             Ok(Some(ev)) => ev,
         };
         match ev {
@@ -971,6 +1095,12 @@ async fn boot_core(app: tauri::AppHandle) {
                             }
                             got_ready = true;
                             log(&format!("[shell] 内核就绪：127.0.0.1:{port}"));
+                            // ★ 内核（重新）就绪后补一轮注入：看门狗重启内核会换端口，
+                            //   已经打开的前端必须拿到新的 baseUrl，否则一直打旧端口。
+                            let a2 = app.clone();
+                            tauri::async_runtime::spawn(async move {
+                                inject_for(&a2, 12).await;
+                            });
                         }
                         Err(e) => log(&format!("[shell] XKREADY 解析失败：{e}")),
                     }
@@ -986,9 +1116,84 @@ async fn boot_core(app: tauri::AppHandle) {
             }
             CommandEvent::Terminated(payload) => {
                 log(&format!("[shell] 内核退出：code={:?}", payload.code));
+                reason = format!("退出码 {:?}", payload.code);
                 break;
             }
             _ => {}
         }
+    }
+    if reason.is_empty() {
+        "内核已退出".to_string()
+    } else {
+        reason
+    }
+}
+
+/// 内核看门狗：**意外退出自动拉起**，托盘「重启内核」也走这条路。
+///
+/// ★ 2026-12-10：原来的 boot_core 收到 Terminated 就 break，壳还开着、内核却
+///   永远不再回来 —— 老师看到的就是"界面在、学生全掉线、什么都不能做"。
+///   现在由这个循环统一负责拉起/重启，并把失败次数、等待时间都记进日志。
+async fn core_supervisor(app: tauri::AppHandle) {
+    let mut fails: u32 = 0;
+    let mut round: u32 = 0;
+    loop {
+        // 第二轮开始前先清残留：上一轮的内核可能没死透（锁在库上时 kill 也要等）
+        if round > 0 {
+            kill_orphan_cores();
+        }
+        if let Some(st) = app.try_state::<ShellState>() {
+            let mut b = st.boot.lock().unwrap();
+            b.base_url = None;
+            b.token = None;
+            drop(b);
+            *st.epoch.lock().unwrap() += 1;
+        }
+        let started = Instant::now();
+        let reason = boot_core(app.clone()).await;
+        round += 1;
+
+        let quitting = app
+            .try_state::<ShellState>()
+            .map(|st| *st.quitting.lock().unwrap())
+            .unwrap_or(true);
+        if quitting {
+            log("[shell] 壳正在退出，不再拉起内核");
+            break;
+        }
+        // 句柄必须丢掉：留着会让下一次 kill 打到错误的对象上
+        if let Some(st) = app.try_state::<ShellState>() {
+            if let Some(child) = st.child.lock().unwrap().take() {
+                let _ = child.kill();
+            }
+        }
+        // 活过一分钟说明是"跑着跑着崩"，不算启动失败，重置计数
+        if started.elapsed() > Duration::from_secs(60) {
+            fails = 0;
+        }
+        fails += 1;
+        // 老师主动点的「重启内核」：不等退避，1 秒后就拉起来
+        let manual = app
+            .try_state::<ShellState>()
+            .map(|st| {
+                let mut r = st.restart_req.lock().unwrap();
+                let was = *r;
+                *r = false;
+                was
+            })
+            .unwrap_or(false);
+        if manual {
+            fails = 0;
+        }
+        if fails > 5 {
+            log("[shell] 内核连续 5 次异常退出，已停止自动重启（详见 kernel.log）");
+            break;
+        }
+        let wait = if manual { 1 } else { std::cmp::min(5 * fails, 20) as u64 };
+        log(&format!(
+            "[shell] 内核退出（{reason}），{wait} 秒后第 {fails} 次自动重启{}",
+            if manual { "（老师手动重启）" } else { "" }
+        ));
+        tokio::time::sleep(Duration::from_secs(wait)).await;
     }
 }

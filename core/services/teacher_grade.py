@@ -9,6 +9,7 @@
 import base64
 import io
 import json
+import os
 import re
 import shutil
 import threading
@@ -21,11 +22,46 @@ from src import contentpack
 GRADER_VERSION = "teacher-central/5.2.0"
 _lock = threading.Lock()
 
+# ★ 2026-12-10 事故修复：判分**必须有上限**。
+#   原来每份快照就开一条裸线程，全班同时交卷 = 几十条线程一起抢 teacher.db
+#   的写锁 + 一起开 Office 自动化，轻则判分全失败，重则把内核拖到不再应答。
+#   改用固定线程池：排队的人只是等，不会把库和 CPU 打穿。
+GRADE_WORKERS = max(1, int(os.environ.get("XK_GRADE_WORKERS", "3") or 3))
+QUEUE_MAX = max(8, int(os.environ.get("XK_GRADE_QUEUE_MAX", "400") or 400))
+
+_POOL = None
+_POOL_LOCK = threading.Lock()
+_STATS = {"queued": 0, "running": 0, "done": 0, "failed": 0, "rejected": 0}
+_STATS_LOCK = threading.Lock()
+
+
+def _pool():
+    global _POOL
+    with _POOL_LOCK:
+        if _POOL is None:
+            from concurrent.futures import ThreadPoolExecutor
+            _POOL = ThreadPoolExecutor(max_workers=GRADE_WORKERS,
+                                       thread_name_prefix="xk-grade")
+        return _POOL
+
+
+def queue_depth() -> int:
+    with _STATS_LOCK:
+        return int(_STATS["queued"])
+
+
+def stats() -> dict:
+    with _STATS_LOCK:
+        d = dict(_STATS)
+    d["workers"] = GRADE_WORKERS
+    d["queue_max"] = QUEUE_MAX
+    return d
+
 
 def _db():
+    # ★ 进程内单例：原来每次判分都新建一条写连接（见 src/teacher/db.py shared()）
     from src.teacher import db as tdb
-    from src.teacher import paths as tpaths
-    return tdb.TeacherDB(str(tpaths.db_path()))
+    return tdb.shared()
 
 
 def _parts(rel: str):
@@ -216,32 +252,69 @@ def enqueue(snap: dict) -> bool:
                          snap.get("bank_version") or ""):
         return False
 
-    def run():
+    with _STATS_LOCK:
+        _STATS["queued"] += 1
+    try:
+        _pool().submit(_run_one, d, aid, snap)
+    except Exception as e:  # noqa: BLE001  线程池已关/提交失败
+        with _STATS_LOCK:
+            _STATS["queued"] = max(0, _STATS["queued"] - 1)
+            _STATS["rejected"] += 1
+        _diag("grade_submit_failed", "attempt=%s err=%r" % (aid, e))
         try:
-            result = grade_now(snap)
-            report = result["report"]
-            d.report_detail_save(aid, report, result["failed_ops"],
-                                 result["failed_items"], GRADER_VERSION)
-            d.attempt_done(aid, report.get("got") or 0, report.get("total") or 0,
-                           report.get("error") or "")
-            # 摘要进 reports，保证现有统计页口径不变；rid = attempt_id 幂等
-            d.add({
-                "rid": aid,
-                "klass": snap.get("klass") or "",
-                "student": snap.get("student") or "",
-                "host": snap.get("host") or "",
-                "qid": snap.get("qid"),
-                "subject": report.get("subject") or "",
-                "score": report.get("got") or 0,
-                "total": report.get("total") or 0,
-                "seconds": report.get("seconds"),
-                "failed_ops": result["failed_ops"],
-                "failed_items": result["failed_items"],
-                "qtitle": result["qtitle"],
-                "ts": int(snap.get("client_ts") or time.time()),
-            })
-        except Exception as e:  # noqa: BLE001
-            d.attempt_failed(aid, "%s: %s" % (type(e).__name__, e))
+            d.attempt_failed(aid, "判分提交失败：%s" % e)
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+    return True
 
-    threading.Thread(target=run, name="xk-teacher-grade", daemon=True).start()
+
+def _run_one(d, aid: str, snap: dict) -> None:
+    """线程池里的单份判分：全程只碰**同一条共享连接**，且每条写入都自动回滚。"""
+    with _STATS_LOCK:
+        _STATS["queued"] = max(0, _STATS["queued"] - 1)
+        _STATS["running"] += 1
+    ok = False
+    try:
+        result = grade_now(snap)
+        report = result["report"]
+        d.report_detail_save(aid, report, result["failed_ops"],
+                             result["failed_items"], GRADER_VERSION)
+        d.attempt_done(aid, report.get("got") or 0, report.get("total") or 0,
+                       report.get("error") or "")
+        # 摘要进 reports，保证现有统计页口径不变；rid = attempt_id 幂等
+        d.add({
+            "rid": aid,
+            "klass": snap.get("klass") or "",
+            "student": snap.get("student") or "",
+            "host": snap.get("host") or "",
+            "qid": snap.get("qid"),
+            "subject": report.get("subject") or "",
+            "score": report.get("got") or 0,
+            "total": report.get("total") or 0,
+            "seconds": report.get("seconds"),
+            "failed_ops": result["failed_ops"],
+            "failed_items": result["failed_items"],
+            "qtitle": result["qtitle"],
+            "ts": int(snap.get("client_ts") or time.time()),
+        })
+        ok = True
+    except Exception as e:  # noqa: BLE001
+        try:
+            d.attempt_failed(aid, "%s: %s" % (type(e).__name__, e))
+        except Exception:  # noqa: BLE001
+            pass
+        _diag("grade_failed", "attempt=%s err=%r" % (aid, e))
+    finally:
+        with _STATS_LOCK:
+            _STATS["running"] = max(0, _STATS["running"] - 1)
+            _STATS["done" if ok else "failed"] += 1
+
+
+def _diag(tag: str, msg: str) -> None:
+    try:
+        from src import diaglog
+        diaglog.log(tag, msg)
+    except Exception:  # noqa: BLE001
+        pass
     return True

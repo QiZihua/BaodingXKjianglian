@@ -178,7 +178,7 @@ export default function StudentDrawer({
               {student.klass} 班 · {student.host || "未知机位"} · {student.ip}
             </div>
           </div>
-          <button
+          <button type="button"
             onClick={close}
             title="关闭（Esc）"
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-ink-faint hover:bg-card-alt hover:text-ink"
