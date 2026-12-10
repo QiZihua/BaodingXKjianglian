@@ -36,10 +36,10 @@ export default function TeacherOverview() {
   return (
     <div className="flex h-full w-full bg-bg text-ink">
       {/* 侧栏 */}
-      <aside className="flex w-[200px] shrink-0 flex-col bg-nav text-[#BCC8DD]">
+      <aside className="flex w-[200px] shrink-0 flex-col bg-nav text-nav-ink">
         <div className="px-4 pt-4 pb-3">
           <div className="text-[15px] font-semibold text-white">信考讲练</div>
-          <div className="mt-0.5 text-[12px] text-[#7C89A3]">{appLabel("教师端")}</div>
+          <div className="mt-0.5 text-[12px] text-nav-ink/70">{appLabel("教师端")}</div>
         </div>
 
         <nav className="mt-1 space-y-0.5 px-2">
@@ -70,9 +70,9 @@ export default function TeacherOverview() {
           </div>
         </div>
 
-        <div className="mt-auto px-4 py-3 text-[12px] text-[#7C89A3]">
+        <div className="mt-auto px-4 py-3 text-[12px] text-nav-ink/70">
           <div className="flex items-center gap-1.5">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />
+            <span className="h-1.5 w-1.5 rounded-full bg-ok" />
             监听中 · 19100
           </div>
           <div className="mt-1">本机 192.168.1.10</div>
@@ -199,7 +199,7 @@ export default function TeacherOverview() {
             </div>
             <div className="flex h-[88px] items-end gap-6 px-2">
               {[
-                ["0-2", 1, "#EF4444"],
+                ["0-2", 1, "var(--color-viz-1)"],
                 ["3-4", 3, "#F59E0B"],
                 ["5-6", 9, "#3B82F6"],
                 ["7-8", 15, "#3B82F6"],

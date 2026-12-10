@@ -745,10 +745,12 @@ class TeacherDB:
 
 # 域模块在类定义之后导入，避免与 db.py 形成循环依赖。
 from .db_parts import (archive, assign, attempts, calls, data_maintenance, diagnosis,
-                       groups, pets, progress, roster, seats, session, stats, students)
+                       features, groups, pets, progress, roster, seats, session,
+                       stats, students)
 
 _DOMAIN_MODULES = (calls, students, roster, seats, stats, diagnosis, assign, groups,
-                   session, archive, progress, attempts, pets, data_maintenance)
+                   session, archive, progress, attempts, pets, data_maintenance,
+                   features)
 TeacherDB._METHOD_MAP = {
     name: getattr(mod, name)
     for mod in _DOMAIN_MODULES
@@ -770,6 +772,9 @@ _WRITE_FALLBACK = frozenset({
     "rename_student", "pet_award_points", "pet_draw", "pet_equip",
     "pet_exchange", "pet_grant", "pet_inherit", "pet_open_egg",
     "pet_set_config", "pet_train", "pet_upgrade", "teach_progress_set",
+    # 5.6.0 写方法（冻结版无源码，必须显式登记，否则写守卫不会生效）
+    "task_create", "task_claim", "task_report", "task_end_class",
+    "shop_set", "shop_buy", "bond_set",
 })
 
 

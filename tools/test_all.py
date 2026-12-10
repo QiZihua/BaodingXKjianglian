@@ -24,6 +24,11 @@ SUITES = [
     ("积分完整性 5.3.10", "tools/test_points_integrity.py"),
     ("题目树成绩生命周期", "tools/test_tree_score_lifecycle.py"),
     ("身份与宠物持久化", "tools/test_identity_persistence.py"),
+    # 5.6.0：课堂任务 / 碎片商店 / 宠物羁绊（数据层、接口层、TCP op 分发）+ 内核重启修复
+    ("5.6.0 三功能数据层", "tools/test_560_features.py"),
+    ("5.6.0 三功能接口", "tools/test_560_api.py"),
+    ("5.6.0 学生端 op 分发", "tools/test_560_op.py"),
+    ("5.6.0 内核重启修复", "tools/test_560_restart_fix.py"),
 ]
 UI_SUITES = [
     ("上课弹窗 UI", "tmp-ui/test_forms.py"),

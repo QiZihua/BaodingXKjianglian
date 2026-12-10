@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5.6.0 三功能前端设计稿 · 课堂任务 / 碎片商店 / 宠物羁绊</title>
+<style>
+  :root{
+    --bg:#f4f6fb; --card:#fff; --card-alt:#f7f9fd; --line:#e6eaf2; --line-2:#d5dbe8;
+    --ink:#1b2233; --ink-sub:#5b6474; --ink-faint:#8a93a5;
+    --brand:#3b82f6; --brand-dark:#2563eb; --brand-soft:#e8f0fe;
+    --ok:#0f8f6b; --ok-soft:#e6f7f1; --warn:#d97706; --warn-soft:#fef4e3; --danger:#dc2626; --danger-soft:#fdecec;
+    --r-normal:#4a5568; --r-normal-soft:#eef1f6;
+    --r-rare:#7c3aed; --r-rare-soft:#f2ecfe;
+    --r-shine:#a16207; --r-shine-soft:#fdf3d7;
+    --nav:#1b2130; --nav-ink:#c3cad6;
+    --radius:12px; --radius-s:8px;
+    --shadow:0 1px 2px rgba(16,24,40,.04),0 4px 16px rgba(16,24,40,.05);
+  }
+  html[data-theme="dark"]{
+    --bg:#0f141e; --card:#171e2b; --card-alt:#1e2736; --line:#2a3547; --line-2:#3b4a61;
+    --ink:#e8eefb; --ink-sub:#a9b5c9; --ink-faint:#78859b;
+    --brand:#60a5fa; --brand-dark:#93c5fd; --brand-soft:#1c2f4d;
+    --ok:#34d399; --ok-soft:#143a31; --warn:#fbbf24; --warn-soft:#3b2f16; --danger:#f87171; --danger-soft:#432126;
+    --r-normal:#cbd5e1; --r-normal-soft:#232d3d; --r-rare:#a78bfa; --r-rare-soft:#2b2140; --r-shine:#fbbf24; --r-shine-soft:#3a2f12;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.25);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif;font-size:14px;line-height:1.6}
+  a{color:var(--brand);text-decoration:none}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 24px 80px}
+  header.top{background:linear-gradient(135deg,#1b2130,#2a3350);color:#fff;border-radius:16px;padding:26px 30px;margin-bottom:22px}
+  header.top h1{margin:0 0 6px;font-size:24px;letter-spacing:.3px}
+  header.top .sub{color:#b9c4d8;font-size:13px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+  .chip{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:4px 12px;font-size:12px}
+  .chip.hl{background:#3b82f6;border-color:#3b82f6}
+  .theme-toggle{float:right;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:12px}
+  nav.toc{position:sticky;top:0;z-index:20;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:24px;display:flex;gap:6px;flex-wrap:wrap;box-shadow:var(--shadow)}
+  nav.toc a{padding:5px 12px;border-radius:8px;font-size:13px;color:var(--ink-sub)}
+  nav.toc a:hover{background:var(--brand-soft);color:var(--brand-dark)}
+  section{margin-bottom:44px;scroll-margin-top:70px}
+  h2.sec{font-size:20px;margin:0 0 4px;padding-left:12px;border-left:4px solid var(--brand)}
+  .sec-desc{color:var(--ink-sub);margin:8px 0 18px;font-size:13.5px}
+  .note{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--brand);border-radius:8px;padding:12px 16px;margin:14px 0;font-size:13px;color:var(--ink-sub)}
+  .note.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+  .note.ok{border-left-color:var(--ok);background:var(--ok-soft)}
+  .note b{color:var(--ink)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:900px){.grid2{grid-template-columns:1fr}}
+  .mock{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow)}
+  .mock-head{background:var(--card-alt);border-bottom:1px solid var(--line);padding:10px 14px;font-size:12px;color:var(--ink-sub);display:flex;align-items:center;gap:8px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--line-2)}
+  .mock-body{padding:16px}
+  .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+  .bar .title{font-weight:700;font-size:14px}
+  .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-2);background:var(--card);color:var(--ink);border-radius:var(--radius-s);padding:6px 12px;font-size:12px;cursor:pointer}
+  .btn.primary{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .btn.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
+  .btn.ghost{background:transparent}
+  .btn.dim{opacity:.5;cursor:not-allowed}
+  .btn.sm{padding:4px 9px;font-size:11px}
+  .tag{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11px;background:var(--brand-soft);color:var(--brand-dark)}
+  .tag.ok{background:var(--ok-soft);color:var(--ok)}
+  .tag.warn{background:var(--warn-soft);color:var(--warn)}
+  .tag.rare{background:var(--r-rare-soft);color:var(--r-rare)}
+  .tag.shine{background:var(--r-shine-soft);color:var(--r-shine)}
+  .tag.normal{background:var(--r-normal-soft);color:var(--r-normal)}
+  .card-row{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:var(--card)}
+  .card-row:last-child{margin-bottom:0}
+  .row{display:flex;align-items:center;gap:12px}
+  .row .grow{flex:1;min-width:0}
+  .muted{color:var(--ink-sub);font-size:12px}
+  .faint{color:var(--ink-faint);font-size:11px}
+  .progress{height:8px;background:var(--card-alt);border-radius:99px;overflow:hidden;margin-top:8px}
+  .progress>i{display:block;height:100%;background:var(--brand);border-radius:99px}
+  .progress.ok>i{background:var(--ok)}
+  .reward{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--ink-sub);background:var(--card-alt);border-radius:6px;padding:2px 8px}
+  .icon{width:16px;height:16px;display:inline-block;vertical-align:-3px}
+  .ico-star{fill:#f5b301}.ico-shard{fill:var(--r-rare)}.ico-egg{fill:var(--brand)}
+  .grid-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+  .good{border:1px solid var(--line);border-radius:10px;padding:14px 12px;text-align:center;background:var(--card);position:relative}
+  .good.hot{border-color:var(--r-rare);box-shadow:0 0 0 1px var(--r-rare-soft)}
+  .good .g-ico{width:52px;height:52px;border-radius:14px;margin:0 auto 10px;display:grid;place-items:center;background:var(--card-alt)}
+  .good .g-name{font-weight:600;font-size:13px}
+  .good .g-price{color:var(--r-rare);font-weight:700;font-size:13px;margin:6px 0}
+  .badge-corner{position:absolute;top:-6px;right:-6px;font-size:10px;background:var(--danger);color:#fff;border-radius:99px;padding:1px 7px}
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .tab{padding:7px 14px;font-size:12.5px;color:var(--ink-sub);border-bottom:2px solid transparent;cursor:pointer}
+  .tab.on{color:var(--brand-dark);border-color:var(--brand);font-weight:600}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+  th{color:var(--ink-sub);font-weight:600;background:var(--card-alt)}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  .bond{display:flex;align-items:center;gap:14px;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+  .bond.locked{opacity:.62}
+  .bond .pets{display:flex;gap:6px}
+  .pdot{width:34px;height:34px;border-radius:9px;background:var(--card-alt);border:1px solid var(--line);display:grid;place-items:center;font-size:11px;font-weight:700}
+  .pdot.has{border-color:var(--r-shine);background:var(--r-shine-soft);color:var(--r-shine)}
+  .pdot.rare.has{border-color:var(--r-rare);background:var(--r-rare-soft);color:var(--r-rare)}
+  .effect{font-size:12px;color:var(--ok)}
+  .drawer-note{font-size:11px;color:var(--ink-faint);margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}
+  .kpi{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .kpi>div{flex:1;min-width:120px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--card-alt)}
+  .kpi b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+  .kpi span{font-size:11px;color:var(--ink-sub)}
+  .flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--ink-sub);margin-top:10px}
+  .flow .step{background:var(--card-alt);border:1px solid var(--line);border-radius:8px;padding:5px 10px}
+  .flow .arrow{color:var(--ink-faint)}
+  details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:8px 0}
+  summary{cursor:pointer;font-weight:600;font-size:13px}
+  details p,details ul{color:var(--ink-sub);font-size:12.5px}
+  code{background:var(--card-alt);border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:11.5px;font-family:Consolas,monospace;color:var(--brand-dark)}
+  .decision{border:1px solid var(--warn);background:var(--warn-soft);border-radius:10px;padding:12px 16px;margin:10px 0;font-size:13px}
+  .decision b{color:var(--warn)}
+  footer{text-align:center;color:var(--ink-faint);font-size:12px;margin-top:50px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <button class="theme-toggle" onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'':'dark'">切换深/浅色</button>
+  <h1>信考讲练 · 5.6.0 三功能前端设计稿</h1>
+  <div class="sub">课堂任务 · 碎片商店 · 宠物羁绊 —— 基于 5.5.3 现状设计，供审核；<b>审核通过前不改实现代码</b></div>
+  <div class="chips">
+    <span class="chip hl">版本基线 5.5.3</span>
+    <span class="chip">零新增侧栏项</span>
+    <span class="chip">复用发礼包/宠物抽屉</span>
+    <span class="chip">沿用 5.5.3 色板与组件</span>
+    <span class="chip">浅/深色双主题</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <a href="#overview">① 总览与入口</a>
+  <a href="#tasks">② 课堂任务</a>
+  <a href="#shop">③ 碎片商店</a>
+  <a href="#bonds">④ 宠物羁绊</a>
+  <a href="#consistency">⑤ 与 5.5.3 一致性</a>
+  <a href="#review">⑥ 待审核决策点</a>
+</nav>
+
+<!-- ============ 总览 ============ -->
+<section id="overview">
+  <h2 class="sec">① 总览与入口</h2>
+  <p class="sec-desc">三个功能都挂进现有容器，<b>侧栏仍是 6 项</b>（概览/学生/讲题/错题/学情/设置），不新增一级页面。入口遵循 5.5.0 的"抽屉化"收敛思路。</p>
+
+  <div class="grid2">
+    <div class="mock">
+      <div class="mock-head"><span class="dot"></span>教师端 · 入口映射</div>
+      <div class="mock-body">
+        <table>
+          <tr><th>功能</th><th>入口位置</th><th>承载容器</th></tr>
+          <tr><td>课堂任务</td><td>学生页工具条「发任务」</td><td>720px 抽屉（复用 RewardDrawer 骨架）</td></tr>
+          <tr><td>碎片商店</td><td>学情页·宠物「商品管理」按钮</td><td>PetRulesDrawer 内新标签</td></tr>
+          <tr><td>宠物羁绊</td><td>学情页·宠物「羁绊配置」按钮</td><td>PetRulesDrawer 内新标签</td></tr>
+        </table>
+        <div class="drawer-note">教师端只做"配置与下发"，不展示学生侧动效；与 5.5.3 发礼包统一后的唯一入口原则一致。</div>
+      </div>
+    </div>
+    <div class="mock">
+      <div class="mock-head"><span class="dot"></span>学生端 · 入口映射</div>
+      <div class="mock-body">
+        <table>
+          <tr><th>功能</th><th>入口位置</th><th>承载容器</th></tr>
+          <tr><td>课堂任务</td><td>宠物弹窗「任务」标签</td><td>PetDialog 内 Tab</td></tr>
+          <tr><td>碎片商店</td><td>宠物弹窗「商店」标签</td><td>PetDialog 内 Tab</td></tr>
+          <tr><td>宠物羁绊</td><td>宠物弹窗「羁绊」标签</td><td>PetDialog 内 Tab</td></tr>
+        </table>
+        <div class="drawer-note">学生端 PetDialog 现为单页（抽卡/养成/图鉴），改为 4 标签：抽奖 · 养成 · 任务 · 商店 · 羁绊（其中任务/商店/羁绊为新增）。领取奖励走既有 Toast 通道。</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="note ok"><b>共用经济底座：</b>星(points) / 碎片(shards) / 蛋(eggs) 三个钱包字段已存在，三功能全部复用，<b>不加新货币</b>。奖励统一走 <code>pet_grant</code>，与 5.5.3 发礼包同源。</div>
+</section>
+
+<!-- ============ 课堂任务 ============ -->
+<section id="tasks">
+  <h2 class="sec">② 课堂任务</h2>
+  <p class="sec-desc">老师布置课堂内可完成的挑战，学生达成后领取奖励。定位：把"做题→奖励"从随机抽奖之外，增加一条<b>可预期的目标感</b>。</p>
+
+  <div class="kpi">
+    <div><b>4</b><span>任务模板类型</span></div>
+    <div><b>3</b><span>奖励类型（星/碎片/蛋）</span></div>
+    <div><b>本堂课</b><span>默认生命周期</span></div>
+    <div><b>1</b><span>唯一领取入口</span></div>
+  </div>
+
+  <div class="grid2">
+    <div class="mock">
+      <div class="mock-head"><span class="dot"></span>教师端 · 发任务抽屉（720px）</div>
+      <div class="mock-body">
+        <div class="bar"><span class="title">布置课堂任务</span><span class="tag">面向：全班</span></div>
+        <div class="card-row">
+          <div class="row"><div class="grow"><b>任务模板</b><div class="faint">选一个可自动判定的目标</div></div></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+            <span class="btn sm primary">答对 N 题</span><span class="btn sm">连续答对</span><span class="btn sm">正确率达标</span><span class="btn sm">完成指定题</span>
+          </div>
+        </div>
+        <div class="card-row">
+          <div class="row"><div class="grow"><b>任务名称</b></div></div>
+          <div style="border:1px solid var(--line-2);border-radius:8px;padding:6px 10px;margin-top:6px;color:var(--ink-faint)">本节课答对 5 题</div>
+        </div>
+        <div class="card-row">
+          <div class="row"><div class="grow"><b>目标与期限</b><div class="faint">目标值 5 题 · 截止 本堂课结束</div></div></div>
+          <div class="bar" style="margin:8px 0 0"><span class="btn sm">目标 5</span><span class="btn sm">本堂课</span><span class="btn sm">部分学生…</span></div>
+        </div>
+        <div class="card-row">
+          <div class="row"><div class="grow"><b>完成奖励</b></div></div>
+          <div class="bar" style="margin:8px 0 0">
+            <span class="reward"><svg class="icon ico-star" viewBox="0 0 24 24"><path d="M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5L7 14.5 2 9.5l7-1z"/></svg>星 ×5</span>
+            <span class="reward"><svg class="icon ico-shard" viewBox="0 0 24 24"><path d="M12 2l8 10-8 10-8-10z"/></svg>碎片 ×10</span>
+            <span class="reward">+「发礼包」同款选择器</span>
+          </div>
+        </div>
+        <div class="bar" style="margin-top:14px;justify-content:flex-end"><span class="btn ghost">取消</span><span class="btn primary">布置任务</span></div>
+      </div>
+    </div>
+
+    <div class="mock">
+      <div class="mock-head"><span class="dot"></span>学生端 · 宠物弹窗「任务」标签</div>
+      <div class="mock-body">
+        <div class="tabs"><span class="tab">抽奖</span><span class="tab">养成</span><span class="tab on">任务</span><span class="tab">商店</span><span class="tab">羁绊</span></div>
+        <div class="card-row">
+          <div class="row"><div class="grow"><b>本节课答对 5 题</b><div class="muted">已答对 3 / 5 题 · 本堂课结束前</div></div><span class="tag">进行中</span></div>
+          <div class="progress"><i style="width:60%"></i></div>
+          <div class="bar" style="margin:8px 0 0"><span class="reward"><svg class="icon ico-star" viewBox="0 0 24 24"><path d="M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5L7 14.5 2 9.5l7-1z"/></svg>星 ×5</span><span class="btn sm dim">未达成</span></div>
+        </div>
+        <div class="card-row" style="border-color:var(--ok);background:var(--ok-soft)">
+          <div class="row"><div class="grow"><b>连续答对 3 题</b><div class="muted">已达成 · 奖励待领取</div></div><span class="tag ok">可领取</span></div>
+          <div class="progress ok"><i style="width:100%"></i></div>
+          <div class="bar" style="margin:8px 0 0"><span class="reward"><svg class="icon ico-shard" viewBox="0 0 24 24"><path d="M12 2l8 10-8 10-8-10z"/></svg>碎片 ×10</span><span class="btn sm ok">领取奖励</span></div>
+        </div>
+        <div class="card-row" style="opacity:.6">
+          <div class="row"><div class="grow"><b>完成指定题 301001</b><div class="muted">未开始 · 下课前</div></div><span class="tag">进行中</span></div>
+          <div class="progress"><i style="width:0%"></i></div>
+        </div>
+        <div class="drawer-note">任务卡片只显示"当前本堂课"的 3~5 条；领取后转「已完成」并淡出，下堂课清空。</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="note"><b>交互要点：</b>① 达成由内核在 <code>add()</code> 上报时判定，前端只呈现；② 领取是幂等操作（重复点只发一次，沿用 <code>pet_grant</code> 的 pref 去重）；③ 任务随下课清空，与 layout "本堂层"口径一致。</div>
+  <details><summary>任务模板与判定口径（供审核）</summary>
+    <table>
+      <tr><th>模板</th><th>目标字段</th><th>自动判定依据</th><th>边界</th></tr>
+      <tr><td>答对 N 题</td><td>n</td><td>本堂课 finish 且 full 的题数（去重 qid）</td><td>同题重复交卷只计一次</td></tr>
+      <tr><td>连续答对</td><td>n</td><td>按 report 时间顺序，score==total 连续计数，错一次归零</td><td>仅本堂课内</td></tr>
+      <tr><td>正确率达标</td><td>百分比</td><td>本堂课已判分题的正确率 ≥ 阈值，且作答数 ≥ 最小样本(3)</td><td>样本不足不发</td></tr>
+      <tr><td>完成指定题</td><td>qid</td><td>该题本堂课内出现过 full 记录</td><td>题号需在题库</td></tr>
+    </table>
+  </details>
+  <div class="flow"><span class="step">学生交卷</span><span class="arrow">→</span><span class="step">内核判定任务</span><span class="arrow">→</span><span class="step">标记可领取</span><span class="arrow">→</span><span class="step">学生点领取</span><span class="arrow">→</span><span class="step">pet_grant 入账 + Toast</span></div>
+</section>
+
+<!-- ============ 碎片商店 ============ -->
+<section id="shop">
+  <h2 class="sec">③ 碎片商店</h2>
+  <p class="sec-desc">把 5.5.3 里"碎片只能换盲盒"的单一出口，扩展为有限商品选择。定位：给碎片一个<b>看得见的用途</b>，同时不冲击抽奖经济。</p>
+
+  <div class="note warn"><b>与现有直兑的关系（关键决策）：</b>5.5.3 已有「16 碎片直兑一次盲盒」。本设计把该能力作为商店的<b>常驻商品</b>保留，价格仍为 16 —— 商店只新增商品，<b>不提高既有兑换成本</b>，避免破坏 5.5.3 已验证的"10 题全对 → 5 碎片"测算。</div>
+
+  <div class="grid2">
+    <div class="mock">
+      <div class="mock-head"><span class="dot"></span>学生端 · 宠物弹窗「商店」标签</div>
+      <div class="mock-body">
+        <div class="tabs"><span class="tab">抽奖</span><span class="tab">养成</span><span class="tab">任务</span><span class="tab on">商店</span><span class="tab">羁绊</span></div>
+        <div class="bar"><span class="title">碎片商店</span><span class="tag rare">碎片余额 42</span><span class="muted">去抽奖赚碎片 →</span></div>
+        <div class="grid-cards">
+          <div class="good hot"><span class="badge-corner">每日 3 次</span><div class="g-ico"><svg class="icon ico-egg" width="34" height="34" viewBox="0 0 24 24"><ellipse cx="12" cy="13" rx="7" ry="9"/></svg></div><div class="g-name">盲盒兑换券</div><div class="muted">等价于一次抽卡</div><div class="g-price">16 碎片</div><span class="btn sm primary">兑换</span></div>
+          <div class="good"><div class="g-ico"><svg class="icon ico-star" width="34" height="34" viewBox="0 0 24 24"><path d="M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5L7 14.5 2 9.5l7-1z"/></svg></div><div class="g-name">星星礼包</div><div class="muted">星 ×8</div><div class="g-price">12 碎片</div><span class="btn sm primary">兑换</span></div>
+          <div class="good"><div class="g-ico" style="color:var(--r-rare)">★</div><div class="g-name">稀有宠物蛋</div><div class="muted">必出稀有及以上</div><div class="g-price">48 碎片</div><span class="btn sm primary">兑换</span></div>
+          <div class="good"><div class="g-ico" style="color:var(--r-shine)">✦</div><div class="g-name">指定碎片</div><div class="muted">任选一只宠物的碎片</div><div class="g-price">30 碎片</div><div class="faint">每周 1 次</div><span class="btn sm primary">兑换</span></div>
+          <div class="good" style="opacity:.6"><div class="g-ico">?</div><div class="g-name">限定装扮</div><div class="muted">下一批开放</div><div class="g-price">—</div><span class="btn sm dim">敬请期待</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="mock">
+      <div class="mock-head"><span class="dot"></span>教师端 · 商品管理（PetRulesDrawer 新标签）</div>
+      <div class="mock-body">
+        <div class="tabs"><span class="tab on">基础规则</span><span class="tab">权限时段</span><span class="tab">商品管理</span><span class="tab">羁绊配置</span></div>
+        <div class="bar"><span class="title">商品上架</span><span class="btn sm primary">+ 新增商品</span></div>
+        <table>
+          <tr><th>商品</th><th class="num">价格</th><th class="num">限购</th><th>状态</th><th>操作</th></tr>
+          <tr><td>盲盒兑换券</td><td class="num">16</td><td class="num">3/日</td><td><span class="tag ok">上架</span></td><td><span class="btn sm">编辑</span></td></tr>
+          <tr><td>星尘礼包</td><td class="num">8</td><td>不限</td><td><span class="tag ok">上架</span></td><td><span class="btn sm">编辑</span></td></tr>
+          <tr><td>宠物蛋</td><td class="num">60</td><td>2 周</td><td><span class="tag warn">下架</span></td><td><span class="btn sm">编辑</span></td></tr>
+        </table>
+        <div class="note warn" style="margin-top:12px"><b>教师可控：</b>价格 / 库存 / 每日限购 / 上下架 / 是否对某班级开放。所有改动即时生效，不重冻内核。</div>
+      </div>
+    </div>
+  </div>
+
+  <details><summary>商品清单与库存口径（供审核）</summary>
+    <table>
+      <tr><th>商品</th><th>价格</th><th>供给</th><th>限购</th><th>说明</th></tr>
+      <tr><td>盲盒兑换券</td><td>16 碎片</td><td>无限</td><td>每日 3 次</td><td>5.5.3 既有直兑，价格不变</td></tr>
+      <tr><td>星星礼包（5 星）</td><td>10 碎片</td><td>无限</td><td>每日 2 次</td><td>碎片换星，打通两个钱包</td></tr>
+      <tr><td>宠物蛋</td><td>60 碎片</td><td>教师设库存</td><td>每周 1 次</td><td>获得后进入孵化（复用 open-egg）</td></tr>
+      <tr><td>指定稀有宠物</td><td>120 碎片</td><td>教师设库存</td><td>每人限 1</td><td>从 60 只目录选，避免重复</td></tr>
+    </table>
+  </details>
+  <div class="flow"><span class="step">点商品</span><span class="arrow">→</span><span class="step">二次确认（价格/余额）</span><span class="arrow">→</span><span class="step">扣碎片</span><span class="arrow">→</span><span class="step">发商品</span><span class="arrow">→</span><span class="step">写流水 + Toast</span></div>
+</section>
+
+<!-- ============ 宠物羁绊 ============ -->
+<section id="bonds">
+  <h2 class="sec">④ 宠物羁绊</h2>
+  <p class="sec-desc">收集指定宠物组合，激活<b>被动加成</b>。定位：让"重复宠物、图鉴收集"产生长期价值，给抽奖之外的养成一个目标。</p>
+
+  <div class="note"><b>加成边界（重要）：</b>羁绊只影响<b>学生侧数值</b>（抽奖碎片产出、出蛋率、保底抽数、培养成功率等），<b>不改动教师端已下发的成绩与排名</b>，避免"养成影响评分"的公平性争议。</div>
+
+  <div class="grid2">
+    <div class="mock">
+      <div class="mock-head"><span class="dot"></span>学生端 · 宠物弹窗「羁绊」标签</div>
+      <div class="mock-body">
+        <div class="tabs"><span class="tab">抽奖</span><span class="tab">养成</span><span class="tab">任务</span><span class="tab">商店</span><span class="tab on">羁绊</span></div>
+        <div class="bar"><span class="title">羁绊图鉴</span><span class="tag shine">已激活 2 / 6</span></div>
+        <div class="bond">
+          <div class="pets"><span class="pdot has">01</span><span class="pdot has">02</span></div>
+          <div class="grow"><b>森林之友</b><div class="muted">收集 01 浣熊、02 松鼠</div><div class="effect">已激活 · 抽奖碎片 +1</div></div><span class="tag shine">已激活</span>
+        </div>
+        <div class="bond">
+          <div class="pets"><span class="pdot has">10</span><span class="pdot">11</span><span class="pdot">12</span></div>
+          <div class="grow"><b>海洋之心</b><div class="muted">收集 10 海豚、11 章鱼、12 水母（2/3）</div><div class="effect">激活后 · 出蛋率 +5%</div></div><span class="tag warn">进行中</span>
+        </div>
+        <div class="bond locked">
+          <div class="pets"><span class="pdot">✦</span><span class="pdot">✦</span><span class="pdot">✦</span></div>
+          <div class="grow"><b>星光守护</b><div class="muted">拥有任意 3 只闪光宠物（1/3）</div><div class="effect">激活后 · 保底抽数 −1</div></div><span class="tag normal">未解锁</span>
+        </div>
+        <div class="drawer-note">羁绊只在"全部达成"时生效；进行中卡片显示缺口数量。稀有度徽标沿用 5.5.3（普通灰 / 稀有紫 / 闪光金）。</div>
+      </div>
+    </div>
+
+    <div class="mock">
+      <div class="mock-head"><span class="dot"></span>教师端 · 羁绊配置（PetRulesDrawer 新标签）</div>
+      <div class="mock-body">
+        <div class="bar"><span class="title">羁绊规则</span><span class="btn sm primary">+ 新建羁绊</span></div>
+        <table>
+          <tr><th>名称</th><th>所需宠物</th><th>效果</th><th>状态</th></tr>
+          <tr><td>森林之友</td><td>01,02</td><td>碎片+1</td><td><span class="tag ok">启用</span></td></tr>
+          <tr><td>海洋之心</td><td>10,11,12</td><td>蛋率+5%</td><td><span class="tag ok">启用</span></td></tr>
+          <tr><td>星光守护</td><td>任意闪光×3</td><td>保底−1</td><td><span class="tag">启用</span></td></tr>
+        </table>
+        <div class="card-row" style="margin-top:12px">
+          <b>效果类型（下拉）</b>
+          <div class="muted">碎片产出 +N / 出蛋率 +N% / 保底抽数 −N / 培养成功率 +N% / 升级消耗 −N</div>
+        </div>
+        <div class="drawer-note">教师可开关羁绊；效果参数受 pet_config 校验范围约束（与 5.5.3 的 BAD_CONFIG 同源）。</div>
+      </div>
+    </div>
+  </div>
+
+  <details><summary>羁绊效果如何叠加（供审核）</summary>
+    <ul>
+      <li>同类效果<b>相加</b>，不同类各算各的；总加成设置上限（碎片 ≤ +3、蛋率 ≤ +15%、保底 ≥ 2）防止刷崩经济。</li>
+      <li>羁绊效果在抽奖/培养结算时读取，<b>不改 pet_config 基值</b>（配置页显示的仍是基础值）。</li>
+      <li>学生端只看到"已激活羁绊 + 效果文案"，不暴露具体公式。</li>
+    </ul>
+  </details>
+</section>
+
+<!-- ============ 一致性 ============ -->
+<section id="consistency">
+  <h2 class="sec">⑤ 与 5.5.3 保持一致（对照表）</h2>
+  <p class="sec-desc">用户要求"重做后跟 5.5.3 保持一致"——逐条落地如下：</p>
+  <div class="mock"><div class="mock-body">
+    <table>
+      <tr><th>维度</th><th>5.5.3 现状</th><th>本设计如何保持一致</th></tr>
+      <tr><td>侧栏结构</td><td>6 项（概览/学生/讲题/错题/学情/设置）</td><td>零新增，三功能全部进现有容器</td></tr>
+      <tr><td>教师端下发</td><td>发礼包唯一入口 RewardDrawer</td><td>发任务复用同款抽屉骨架与学生选择器</td></tr>
+      <tr><td>钱包与奖励</td><td>points/shards/eggs + pet_grant</td><td>直接复用，不加第四种货币</td></tr>
+      <tr><td>校验与错误</td><td>BAD_CONFIG / BAD_AMOUNT 明确文案</td><td>商店/羁绊参数走同一套校验</td></tr>
+      <tr><td>UI 组件</td><td>kit.tsx 五态按钮、Switch、Tabs</td><td>全部复用，不新造交互组件</td></tr>
+      <tr><td>色板/主题</td><td>5.5.3 稀有度紫/金、浅深双主题</td><td>逐色引用同一组 CSS 变量</td></tr>
+      <tr><td>数据边界</td><td>零新增 API 优先（5.5.0 原则）</td><td>任务/商店/羁绊确需新增接口，但复用 /api/student/pet 的 op 分发，尽量少加端点</td></tr>
+      <tr><td>状态口径</td><td>偏好层永久 / 本堂层下课清空</td><td>任务随下课清空；商店库存、羁绊永久保留</td></tr>
+    </table>
+  </div></div>
+</section>
+
+<!-- ============ 审核 ============ -->
+<section id="review">
+  <h2 class="sec">⑥ 待审核决策点</h2>
+  <p class="sec-desc">下面是设计阶段需要你拍板的地方；确认后我再动手写代码。</p>
+
+  <div class="decision"><b>Q1 · 版本号</b>：三个功能建议升 <code>5.6.0</code>（大功能）而不是 5.5.4。是否同意？</div>
+  <div class="decision"><b>Q2 · 碎片商店常驻商品</b>：保留「16 碎片直兑盲盒」为常驻商品，其余为新增。<b>是否同意不涨价</b>（保护 5.5.3 已验证的经济测算）？</div>
+  <div class="decision"><b>Q3 · 羁绊加成边界</b>：只影响学生侧数值（抽奖/培养），不碰成绩与排名。<b>是否同意</b>？</div>
+  <div class="decision"><b>Q4 · 任务判定归属</b>：任务达成由内核在交卷时判定（前端只呈现），领取走幂等 <code>pet_grant</code>。<b>是否同意</b>？</div>
+  <div class="decision"><b>Q5 · 入口密度</b>：学生端 PetDialog 变 5 个标签（抽奖/养成/任务/商店/羁绊）。标签偏多，是否接受？备选：把「任务」独立成主界面对话框，「商店/羁绊」留在宠物弹窗。</div>
+
+  <div class="note ok"><b>审核方式：</b>你可以直接回复"同意 Q1~Q5"或对某条给修改意见。确认后我会按 5.5.3 同样的流程：实现 → 9 套回归 → 双端打包 → 文档同步 → git 提交。</div>
+</section>
+
+<footer>信考讲练 · 5.6.0 三功能前端设计稿 · 基于 5.5.3 · 审核前不改实现代码</footer>
+</div>
+</body>
+</html>

@@ -46,6 +46,11 @@ import type {
   RosterHistory,
   SeatPlan,
   DiagInfo,
+  TeacherTask,
+  TeacherTaskProgress,
+  TeacherTaskCreateBody,
+  TeacherShopItem,
+  TeacherBondRule,
 } from "./apiTeacher";
 
 /** 顶栏筛选：班级 / 日期 / 是否含演示记录 */
@@ -449,6 +454,39 @@ export const teacherApi = {
     }>("/api/teacher/roster/parse-xlsx", { name, b64 }),
 
   // ---- 5.4.0 本机题库 ----
+  /* -------------------------- 5.6.0 新功能 -------------------------- */
+  /** 本堂课的任务清单 */
+  tasks: (klass?: string) =>
+    request<{ items: TeacherTask[] }>("/api/teacher/tasks" + qs({ klass })),
+
+  /** 布置课堂任务（目标由内核判定，奖励直接进学生钱包） */
+  taskCreate: (body: TeacherTaskCreateBody) =>
+    post<{ taskId: string }>("/api/teacher/tasks", body),
+
+  /** 任务完成明细（每人一条） */
+  taskProgress: (klass?: string) =>
+    request<{ items: TeacherTaskProgress[] }>(
+      "/api/teacher/tasks/progress" + qs({ klass }),
+    ),
+
+  /** 提前结束本班任务 */
+  taskEnd: (klass: string) =>
+    post<{ ended: string[] }>("/api/teacher/tasks/end", { klass }),
+
+  /** 碎片商店（含下架项） */
+  shop: () => request<{ items: TeacherShopItem[] }>("/api/teacher/shop"),
+
+  /** 整表保存商品（价格护栏在内核） */
+  shopSet: (items: TeacherShopItem[]) =>
+    post<{ items: TeacherShopItem[] }>("/api/teacher/shop", { items }),
+
+  /** 羁绊规则 */
+  bonds: () => request<{ items: TeacherBondRule[] }>("/api/teacher/bonds"),
+
+  /** 整表保存羁绊规则 */
+  bondSet: (rules: TeacherBondRule[]) =>
+    post<{ items: TeacherBondRule[] }>("/api/teacher/bonds", { rules }),
+
   /** 运行诊断：成绩库写锁 / TCP 服务存活（内容服务与集中判分已下线） */
   diag: () => request<DiagInfo>("/api/teacher/diag"),
   /** 重新读取本机题库（替换题库文件后用，不用重启软件） */

@@ -1,5 +1,5 @@
 /* 宠物功能 API（5.3.1）：学生端钱包/操作 + 教师端配置与统计。 */
-import { post, request } from "./api";
+import { ApiError, post, request } from "./api";
 
 export type PetWallet = {
   points: number; shards: number; eggs: number; drawCount: number;
@@ -46,6 +46,269 @@ export type PetOverviewRow = {
   equippedPetId: string; pets: number; maxLevel: number;
 };
 
+/* ------------------------------------------------------------------
+   5.6.0 学生端：课堂任务 / 碎片商店 / 宠物羁绊
+   ★ 后端 op 通道只有 "claim_task" / "buy" 两个写操作；这里把内核返回
+     归一成前端固定字段，页面不猜字段名。缺字段一律回落到安全值，
+     避免新接口某次漏字段就把整块面板打回空态。
+   ------------------------------------------------------------------ */
+export type PetTaskStatus = "ready" | "active" | "done";
+export type PetTask = {
+  id: string;
+  title: string;
+  status: PetTaskStatus;
+  progress: number;
+  target: number;
+  rewardStars: number;
+  rewardShards: number;
+  rewardEggs: number;
+  /** 可领取时显示达成时间；否则显示截止说明 */
+  whenText: string;
+  hint: string;
+};
+export type PetShopIcon = "box" | "star" | "egg" | "paw" | "gem" | "lock";
+export type PetShopItem = {
+  id: string;
+  sku: string;
+  name: string;
+  desc: string;
+  price: number;
+  limitText: string;
+  /** 剩余可兑次数；undefined = 不限购 */
+  remaining?: number;
+  icon: PetShopIcon;
+  rarity: "normal" | "rare" | "shine";
+  enabled: boolean;
+};
+export type PetBondPet = {
+  petId: string;
+  label: string;
+  rarity: string;
+  owned: boolean;
+  /** 任意闪光：用星形占位，不绑定具体 petId */
+  anyShine?: boolean;
+};
+export type PetBond = {
+  id: string;
+  title: string;
+  status: "active" | "progress" | "locked";
+  effectText: string;
+  needText: string;
+  ownedCount: number;
+  requiredCount: number;
+  pets: PetBondPet[];
+};
+export type PetTasksData = { items: PetTask[] };
+export type PetShopData = { items: PetShopItem[] };
+export type PetBondsData = { items: PetBond[] };
+export type PetOpResult = PetResult & { message?: string };
+
+type RawRec = Record<string, unknown>;
+
+const rawObject = (v: unknown): RawRec =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as RawRec) : {};
+const rawArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const rawNum = (v: unknown, fallback = 0): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+};
+const rawText = (v: unknown, fallback = ""): string =>
+  typeof v === "string" ? v : v === undefined || v === null ? fallback : String(v);
+const pick = (o: RawRec, keys: string[]): unknown => {
+  for (const k of keys) if (o[k] !== undefined && o[k] !== null && o[k] !== "") return o[k];
+  return undefined;
+};
+/** GET 响应有时是裸数组，有时包在 items/tasks/list 里，都收进来 */
+const rawItems = (v: unknown): unknown[] => {
+  if (Array.isArray(v)) return v;
+  const o = rawObject(v);
+  for (const k of ["items", "tasks", "list", "shop", "bonds"]) {
+    const arr = rawArray(o[k]);
+    if (arr.length) return arr;
+  }
+  return [];
+};
+/** 内核时间是秒/毫秒时间戳；只给界面看时分，不暴露原始数字 */
+const timeTextOf = (v: unknown): string => {
+  if (typeof v === "string") return v;
+  const n = rawNum(v, 0);
+  if (!n) return "";
+  const ms = n > 1e12 ? n : n > 1e9 ? n * 1000 : 0;
+  if (!ms) return "";
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+/** 教师端限购写作 "3/day" / "1/week" / "1/user"，这里翻成学生看得懂的角标 */
+const limitTextOf = (v: unknown): string => {
+  const s = rawText(v);
+  const m = /^(\d+)\/(day|week|user)$/.exec(s);
+  if (!m) return s;
+  return m[2] === "day" ? `每日 ${m[1]} 次` : m[2] === "week" ? `每周 ${m[1]} 次` : `每人 ${m[1]} 次`;
+};
+const effectTextOf = (v: unknown): string => {
+  const o = rawObject(v);
+  const parts: string[] = [];
+  const sign = (n: number) => `${n >= 0 ? "+" : ""}${n}`;
+  if (o.shards !== undefined) parts.push(`碎片 ${sign(rawNum(o.shards, 0))}`);
+  if (o.eggRate !== undefined || o.egg_rate !== undefined) {
+    const n = rawNum(o.eggRate ?? o.egg_rate, 0) * 100;
+    parts.push(`出蛋率 ${sign(Math.round(n))}%`);
+  }
+  if (o.pity !== undefined) parts.push(`保底抽数 ${sign(rawNum(o.pity, 0))}`);
+  if (o.points !== undefined) parts.push(`星 ${sign(rawNum(o.points, 0))}`);
+  return parts.join(" · ");
+};
+
+function normalizeTask(v: unknown, i: number): PetTask {
+  const o = rawObject(v);
+  const reward = rawObject(pick(o, ["reward", "rewards"]));
+  const target = Math.max(1, Math.round(rawNum(pick(o, ["target", "goal", "need", "total", "required"]), 1)));
+  const ratio = pick(o, ["ratio", "progressRatio", "percent"]);
+  const progress = ratio !== undefined
+    ? Math.min(target, Math.max(0, Math.round(rawNum(ratio) * target)))
+    : Math.max(0, Math.round(rawNum(pick(o, ["progress", "done", "current", "value", "count"]), 0)));
+  const claimedRaw = pick(o, ["claimed", "received"]);
+  const readyRaw = pick(o, ["claimable", "ready", "achieved"]);
+  const flagClaimed = claimedRaw === true || Number(claimedRaw) === 1;
+  const flagReady = readyRaw === true || Number(readyRaw) === 1;
+  const st = rawText(pick(o, ["status", "state"])).toLowerCase();
+  const status: PetTaskStatus = flagClaimed || ["claimed", "done", "completed", "received"].includes(st)
+    ? "done"
+    : flagReady || ["ready", "claimable", "achieved", "can_claim"].includes(st) || progress >= target
+      ? "ready"
+      : "active";
+  return {
+    id: rawText(pick(o, ["id", "taskId", "key"]), String(i)),
+    title: rawText(pick(o, ["title", "name", "label"]), "课堂任务"),
+    status,
+    progress,
+    target,
+    rewardStars: Math.max(0, Math.round(rawNum(pick(o, ["rewardStars", "rewardPoints", "stars", "points"]) ?? pick(reward, ["stars", "points", "score"]), 0))),
+    rewardShards: Math.max(0, Math.round(rawNum(pick(o, ["rewardShards", "shards"]) ?? pick(reward, ["shards", "gem"]), 0))),
+    rewardEggs: Math.max(0, Math.round(rawNum(pick(o, ["rewardEggs", "eggs"]) ?? pick(reward, ["eggs"]), 0))),
+    whenText: timeTextOf(pick(o, ["whenText", "achievedAtText", "achievedAt", "timeText"]))
+      || rawText(pick(o, ["deadlineText", "deadline"])),
+    hint: rawText(pick(o, ["hint", "note", "desc", "description"])),
+  };
+}
+
+function normalizeShopItem(v: unknown, i: number): PetShopItem {
+  const o = rawObject(v);
+  const payload = rawObject(pick(o, ["payload"]));
+  const rarityRaw = rawText(pick(o, ["rarity", "tier"]) ?? pick(payload, ["rarity", "tier"])).toLowerCase();
+  const kindRaw = rawText(pick(o, ["icon", "kind", "type"])).toLowerCase();
+  const iconRaw = rawText(pick(payload, ["icon"]), kindRaw).toLowerCase();
+  const iconMap: Record<string, PetShopIcon> = {
+    draw_ticket: "box", ticket: "box", box: "box", stars: "star", star: "star", egg: "egg", pet: "paw",
+  };
+  const icon: PetShopIcon = (["box", "star", "egg", "paw", "gem", "lock"] as const)
+    .includes(iconRaw as PetShopIcon) ? (iconRaw as PetShopIcon) : (iconMap[iconRaw] || "box");
+  const daily = rawNum(pick(o, ["limitPerDay", "dailyLimit", "perDay"]), 0);
+  const weekly = rawNum(pick(o, ["limitPerWeek", "weeklyLimit", "perWeek"]), 0);
+  const once = rawNum(pick(o, ["limitPerStudent", "perStudent"]), 0);
+  const limitText = limitTextOf(pick(o, ["limitText", "limitPer", "limit_per", "limit", "limitDesc"]))
+    || (daily ? `每日 ${daily} 次` : weekly ? `每周 ${weekly} 次` : once ? `每人 ${once} 次` : "");
+  const stock = pick(o, ["stock", "remain", "quantity"]);
+  const available = pick(o, ["enabled", "onSale", "available"]);
+  const status = rawText(pick(o, ["status", "state"])).toLowerCase();
+  return {
+    id: rawText(pick(o, ["id", "skuId"]), String(i)),
+    sku: rawText(pick(o, ["sku", "code", "itemId"]), rawText(o.id, String(i))),
+    name: rawText(pick(o, ["name", "title"]), "商品"),
+    desc: rawText(pick(o, ["desc", "description", "detail"]) ?? pick(payload, ["desc", "description"]), "兑换后可立即使用"),
+    price: Math.max(0, Math.round(rawNum(pick(o, ["price", "cost", "priceShards", "price_shards", "shardCost"]), 0))),
+    limitText,
+    remaining: (() => {
+      const left = pick(o, ["remaining", "remainToday", "left", "leftToday"]);
+      return left === undefined ? undefined : Math.max(0, Math.round(rawNum(left, 0)));
+    })(),
+    icon,
+    rarity: rarityRaw === "rare" || rarityRaw === "shine" ? rarityRaw : "normal",
+    enabled: available !== false && status !== "off" && status !== "offline" && status !== "closed"
+      && (stock === undefined || rawNum(stock, -1) === -1 || rawNum(stock, 0) > 0),
+  };
+}
+
+function normalizeBond(v: unknown, i: number): PetBond {
+  const o = rawObject(v);
+  const req = rawObject(pick(o, ["requirement"]));
+  const eff = rawObject(pick(o, ["effect"]));
+  const reqPets = rawArray(pick(req, ["pets", "petIds"])).map((x) => rawObject(x))
+    .map((x) => rawText(pick(x, ["petId", "id", "code"]), rawText(x.petId, "")))
+    .filter(Boolean);
+  const requiredIds = rawArray(pick(o, ["requiredPetIds", "requiredPets", "petIds", "needs"]))
+    .map((x) => rawObject(x))
+    .map((x) => rawText(pick(x, ["petId", "id", "code"]), rawText(x.petId, "")))
+    .filter(Boolean)
+    .concat(reqPets);
+  const ownedIds = rawArray(pick(o, ["ownedPetIds", "ownedPets", "hasPets"]))
+    .map((x) => rawObject(x))
+    .map((x) => rawText(pick(x, ["petId", "id", "code"]), rawText(x.petId, "")))
+    .filter(Boolean);
+  const reqRarity = rawText(pick(req, ["rarity", "tier"])).toLowerCase();
+  const anyShine = pick(o, ["anyShine", "shineOnly", "needShine"]) === true || reqRarity === "shine";
+  const petsRaw = rawArray(pick(o, ["pets", "dots", "members"]));
+  let pets: PetBondPet[] = petsRaw.map((x, j) => {
+    const p = rawObject(x);
+    const petId = rawText(pick(p, ["petId", "id", "code"]), requiredIds[j] || String(j));
+    return {
+      petId,
+      label: rawText(pick(p, ["label", "short", "name"]), petId.slice(-2).toUpperCase()),
+      rarity: rawText(pick(p, ["rarity", "tier"]), reqRarity),
+      owned: pick(p, ["owned", "has", "unlocked"]) === true || ownedIds.includes(petId),
+      anyShine: pick(p, ["anyShine"]) === true || anyShine,
+    };
+  });
+  if (!pets.length) {
+    const reqCount = Math.max(0, Math.round(rawNum(pick(req, ["count"]), 0)));
+    const requiredCount = Math.max(0, Math.round(rawNum(pick(o, ["requiredCount", "needCount", "target", "need", "total"]),
+      requiredIds.length || reqCount)));
+    const ownedCount = Math.max(0, Math.round(rawNum(pick(o, ["ownedCount", "haveCount", "progress", "done"]),
+      ownedIds.filter((id) => requiredIds.includes(id)).length)));
+    pets = Array.from({ length: requiredCount }, (_, j) => ({
+      petId: requiredIds[j] || `slot-${j}`,
+      label: requiredIds[j] ? requiredIds[j].slice(-2).toUpperCase() : "",
+      rarity: reqRarity,
+      owned: j < ownedCount,
+      anyShine,
+    }));
+  }
+  const ownedCount = Math.min(pets.length, pets.filter((p) => p.owned).length);
+  const requiredCount = pets.length;
+  const st = rawText(pick(o, ["status", "state"])).toLowerCase();
+  const status: PetBond["status"] = st === "active" || st === "done" || (ownedCount >= requiredCount && requiredCount > 0)
+    ? "active"
+    : st === "locked" || st === "disabled" || pick(o, ["locked", "disabled"]) === true
+      ? "locked"
+      : "progress";
+  return {
+    id: rawText(pick(o, ["id", "bondId", "key"]), String(i)),
+    title: rawText(pick(o, ["title", "name", "label"]), "宠物羁绊"),
+    status,
+    effectText: rawText(pick(o, ["effectText", "bonus", "desc"])) || effectTextOf(eff) || "激活后获得额外奖励",
+    needText: rawText(pick(o, ["needText", "requireText", "detail"])),
+    ownedCount,
+    requiredCount,
+    pets,
+  };
+}
+
+const normalizeTaskList = (v: unknown): PetTasksData => ({
+  items: rawItems(v).map(normalizeTask),
+});
+const normalizeShopList = (v: unknown): PetShopData => ({
+  items: rawItems(v).map(normalizeShopItem),
+});
+const normalizeBondList = (v: unknown): PetBondsData => ({
+  items: rawItems(v).map(normalizeBond),
+});
+
+/** 内核重启（OFFLINE）不弹打扰提示，沿用 5.5.2 口径 */
+export function isPetOfflineError(e: unknown): boolean {
+  return e instanceof ApiError && e.code === "OFFLINE";
+}
+
 export const petApi = {
   state: () => request<PetState>("/api/student/pet"),
   catalog: () => request<{ items: PetCatalogItem[] }>("/api/student/pet/catalog"),
@@ -60,6 +323,17 @@ export const petApi = {
   /** 5.3.2：把当前培养值按 80% 继承给另一只宠物 */
   inherit: (fromPetId: string, toPetId: string) =>
     post<PetResult>("/api/student/pet/inherit", { fromPetId, toPetId }),
+
+  /* 5.6.0：三新功能。GET 由内核按当前学生身份返回；写操作统一走 pet/op。 */
+  tasks: async () => normalizeTaskList(await request<unknown>("/api/student/tasks")),
+  shop: async () => normalizeShopList(await request<unknown>("/api/student/shop")),
+  bonds: async () => normalizeBondList(await request<unknown>("/api/student/bonds")),
+  /** 领取走幂等 pet_grant；重复点击只发一次 */
+  claimTask: (taskId: string) =>
+    post<PetOpResult>("/api/student/pet/op", { action: "claim_task", taskId }),
+  /** sku 为教师端商品配置里的唯一标识 */
+  buy: (sku: string) =>
+    post<PetOpResult>("/api/student/pet/op", { action: "buy", sku }),
 
   overview: (klass: string) =>
     request<{ items: PetOverviewRow[] }>(

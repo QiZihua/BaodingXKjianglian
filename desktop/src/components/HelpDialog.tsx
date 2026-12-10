@@ -20,9 +20,12 @@ import { cn } from "@/lib/cn";
 export type HelpQuestion = { id: number; title: string };
 export type HelpGroup = { key: string; name: string; questions: HelpQuestion[] };
 
+/* 5.6.0：与 StudentMain 共用 tokens.css 的 --color-subj-*（唯一真源） */
 const SUBJ_COLOR: Record<string, string> = {
-  word: "#2563EB", excel: "#059669", ppt: "#D97706", win: "#7C3AED",
-  net: "#0891B2", single: "#DB2777", judge: "#DC2626",
+  word: "var(--color-subj-word)", excel: "var(--color-subj-excel)",
+  ppt: "var(--color-subj-ppt)", win: "var(--color-subj-win)",
+  net: "var(--color-subj-net)", single: "var(--color-subj-single)",
+  judge: "var(--color-subj-judge)",
 };
 
 export default function HelpDialog({

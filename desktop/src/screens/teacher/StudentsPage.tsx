@@ -22,6 +22,7 @@ import { useToast } from "@/components/ui/feedback";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import RosterDrawer from "@/components/teacher/RosterDrawer";
+import TaskDrawer from "@/components/teacher/TaskDrawer";
 import Modal from "@/components/Modal";
 import { BellIcon } from "@/components/icons";
 import type { TeacherDeduction } from "@/lib/apiTeacher";
@@ -158,6 +159,8 @@ export default function StudentsPage({
   const [sort, setSort] = useState<SortKey>("seat");
   /* 名单抽屉（5.5.0：原「名单」一级页签降级为工具条上的一个按钮） */
   const [rosterOpen, setRosterOpen] = useState(false);
+  /** 5.6.0 发任务：与发礼包一样从工具条进右侧抽屉 */
+  const [taskOpen, setTaskOpen] = useState(false);
   const [onlyOnline, setOnlyOnline] = useState(false);
   /** 4.3.3 只看本堂未达标（零作答 + 做得少），课中才有效 */
   const [onlyBelow, setOnlyBelow] = useState(false);
@@ -1042,6 +1045,16 @@ export default function StudentsPage({
           </>
         )}
 
+        {/* 5.6.0 发任务：课堂任务随本堂课生效，下课自动清空 */}
+        <button
+          type="button"
+          onClick={() => setTaskOpen(true)}
+          title="选模板布置课堂任务，学生交卷后内核自动判定完成并发奖"
+          className="h-7 shrink-0 rounded-[8px] border border-line bg-card px-2.5 text-[12px] font-medium text-ink-sub transition-colors dur-fast hover:border-brand/40 hover:text-ink"
+        >
+          发任务
+        </button>
+
         {/* 发礼包：原「奖励」一级页签已并入这里 */}
         <button
           type="button"
@@ -1245,6 +1258,14 @@ export default function StudentsPage({
       ) : null}
       {rosterOpen ? (
         <RosterDrawer klass={klass} onClose={() => setRosterOpen(false)} />
+      ) : null}
+
+      {taskOpen ? (
+        <TaskDrawer
+          klass={klass}
+          students={students}
+          onClose={() => setTaskOpen(false)}
+        />
       ) : null}
 
     </>

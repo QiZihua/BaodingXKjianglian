@@ -960,40 +960,75 @@ fn mark_quitting(app: &tauri::AppHandle) {
     }
 }
 
-/// 启动/重启前清掉上一次留下的孤儿内核（xk-core.exe）。
+/// 启动/重启前清掉「本实例上一次留下的」孤儿内核。
 ///
 /// ★ 2026-12-10 恶性故障：壳先退出/被强杀时，sidecar 的 parent-watch 本该让
 ///   它自杀，但它可能正卡在锁死的 teacher.db 上 —— 于是活成孤儿：一手握着
 ///   teacher.db 的写锁，一手握着已经死掉的 19101 监听（accept 循环被旧内核
 ///   带走后 WinError 64）。之后再启动教师端，新内核既抢不到写锁、也绑不上
 ///   19101，现场就是"下发不了 / 评分不了 / 重建题库也没用"。
-///   调用时机：还没 spawn 自己子进程的时候（此时同名进程只可能是残留）。
+///
+/// ★★ 5.6.0 修复连锁重启：旧实现用 `taskkill /F /T /IM xk-core.exe`
+///   按**进程名通杀**——教师机上同时跑着教师端内核(mode=teacher)、本机
+///   学生端内核(mode=student)、讲题内核时，任意一端启动或看门狗重启都会
+///   把其他端的内核一起杀掉；被杀方看门狗自动重启又通杀 → 连锁重启，
+///   现场就是 5.5.2「偶尔弹下发状态读不到」+ kernel.log 里 code=-1。
+///   现在改为只杀**本实例数据目录 core.lock 里记的旧 PID**（内核启动时
+///   由 core/main.py:143 写入），按用户目录天然隔离：
+///     teacher → %LOCALAPPDATA%\XKTeacher\core.lock
+///     teach   → %LOCALAPPDATA%\XKTeacher\teach\core.lock
+///     student → %LOCALAPPDATA%\XKPractice\core.lock
+///     offline → %LOCALAPPDATA%\XKPracticeOffline\core.lock
+///   这样只清自己的残留，绝不碰同机其他端正在跑的内核。
+///   调用时机：还没 spawn 自己子进程的时候。
 fn kill_orphan_cores() {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
+        if local.is_empty() {
+            log("[shell] 无 LOCALAPPDATA，跳过残留内核清理");
+            return;
+        }
+        let dir_name = match entry_kind() {
+            "teacher" => "XKTeacher",
+            "teach" => "XKTeacher\\teach",
+            "offline" => "XKPracticeOffline",
+            _ => "XKPractice",
+        };
+        let lock = std::path::Path::new(&local).join(dir_name).join("core.lock");
+        let pid: u32 = match std::fs::read_to_string(&lock)
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+        {
+            Some(p) if p > 4 => p,  // 0/1/4 不是有效用户态 PID
+            _ => {
+                log(&format!("[shell] 无可清理的旧内核 PID（{}）", lock.display()));
+                return;
+            }
+        };
+        // 只杀记录的旧 PID。若它已经退出，taskkill 会返回"没有找到"——无害。
         let out = std::process::Command::new("taskkill")
-            .args(["/F", "/T", "/IM", "xk-core.exe"])
+            .args(["/F", "/PID", &pid.to_string()])
             .creation_flags(CREATE_NO_WINDOW)
             .output();
         match out {
             Ok(o) if o.status.success() => {
-                let txt = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                log(&format!("[shell] 已清理残留内核进程：{txt}"));
+                log(&format!("[shell] 已清理本实例残留内核 PID={pid}"));
             }
             Ok(o) => {
-                // 没有同名进程时 taskkill 也返回非 0（"没有找到"），属正常情况
                 let txt = String::from_utf8_lossy(&o.stderr).trim().to_string();
                 if !txt.is_empty()
                     && !txt.contains("没有找到")
                     && !txt.contains("not found")
                     && !txt.contains("NOT FOUND")
                 {
-                    log(&format!("[shell] 清理残留内核：{txt}"));
+                    log(&format!("[shell] 清理旧内核 PID={pid}：{txt}"));
                 }
             }
-            Err(e) => log(&format!("[shell] 清理残留内核失败：{e}")),
+            Err(e) => log(&format!("[shell] 清理旧内核 PID={pid} 失败：{e}")),
         }
     }
 }
@@ -1055,11 +1090,18 @@ async fn boot_core(app: tauri::AppHandle) -> String {
     // 2) 等 XKREADY，拿到端口与 token 后写进状态（注入循环会自动带上）
     let started = Instant::now();
     let mut got_ready = false;
+    let mut saw_output = false;   // 5.6.0：内核有启动日志 = 进程活着在慢慢起，别误杀
     let mut reason = String::new();
     loop {
-        if !got_ready && started.elapsed() > Duration::from_secs(25) {
-            log("[shell] 25 秒内没等到 XKREADY，放弃注入（前端会显示演示数据）");
-            reason = "25 秒未就绪".into();
+        /* ★ 5.6.0：旧实现 25 秒一到就 break → supervisor 无条件 child.kill()，
+           把一个只是"题库/练习盘加载慢"的内核掐死，制造本可避免的重启。
+           现在：25 秒没就绪但**有启动日志**（进程活着）→ 宽限到 60 秒；
+           完全没有任何输出或超过 60 秒才判失败。 */
+        if !got_ready && started.elapsed() > Duration::from_secs(if saw_output { 60 } else { 25 }) {
+            log(&format!(
+                "[shell] {} 秒内没等到 XKREADY（有启动日志={}），放弃注入",
+                if saw_output { 60 } else { 25 }, saw_output));
+            reason = "启动超时未就绪".into();
             break;
         }
         let next = tokio::time::timeout(Duration::from_millis(500), rx.recv()).await;
@@ -1105,12 +1147,14 @@ async fn boot_core(app: tauri::AppHandle) -> String {
                         Err(e) => log(&format!("[shell] XKREADY 解析失败：{e}")),
                     }
                 } else if !line.is_empty() {
+                    saw_output = true;
                     log(&format!("[core] {line}"));
                 }
             }
             CommandEvent::Stderr(bytes) => {
                 let line = String::from_utf8_lossy(&bytes).trim().to_string();
                 if !line.is_empty() {
+                    saw_output = true;
                     log(&format!("[core] {line}"));
                 }
             }

@@ -156,7 +156,7 @@ export function Gallery() {
   };
 
   return (
-    <div className="min-h-screen bg-[#E9EDF5] pb-16">
+    <div className="min-h-screen bg-bg pb-16">
       <header className="sticky top-0 z-10 border-b border-line bg-white/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-4 px-6">
           <div className="flex items-baseline gap-2">

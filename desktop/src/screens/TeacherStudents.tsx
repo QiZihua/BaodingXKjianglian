@@ -97,10 +97,10 @@ function StuCard({ s }: { s: Stu }) {
 export default function TeacherStudents() {
   return (
     <div className="flex h-full w-full bg-bg text-ink">
-      <aside className="flex w-[200px] shrink-0 flex-col bg-nav text-[#BCC8DD]">
+      <aside className="flex w-[200px] shrink-0 flex-col bg-nav text-nav-ink">
         <div className="px-4 pt-4 pb-3">
           <div className="text-[15px] font-semibold text-white">信考讲练</div>
-          <div className="mt-0.5 text-[12px] text-[#7C89A3]">{appLabel("教师端")}</div>
+          <div className="mt-0.5 text-[12px] text-nav-ink/70">{appLabel("教师端")}</div>
         </div>
         <nav className="mt-1 space-y-0.5 px-2">
           {[
@@ -136,9 +136,9 @@ export default function TeacherStudents() {
             讲题窗口
           </div>
         </div>
-        <div className="mt-auto px-4 py-3 text-[12px] text-[#7C89A3]">
+        <div className="mt-auto px-4 py-3 text-[12px] text-nav-ink/70">
           <div className="flex items-center gap-1.5">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />
+            <span className="h-1.5 w-1.5 rounded-full bg-ok" />
             监听中 · 19100
           </div>
           <div className="mt-1">本机 192.168.1.10</div>

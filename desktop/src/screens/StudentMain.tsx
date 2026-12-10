@@ -68,14 +68,16 @@ function fmtTs(ts: number): string {
     : `${d.getMonth() + 1}-${d.getDate()} ${hh}:${mm}`;
 }
 
+/* 5.6.0：学科色收敛到 tokens.css 的 --color-subj-*（唯一真源，明暗各一套），
+   不再与 HelpDialog 各写一份 hex。用 var() 引用，深浅主题自动跟随。 */
 const SUBJ_COLOR: Record<string, { main: string; soft: string }> = {
-  word: { main: "#2563EB", soft: "#E8F0FE" },
-  excel: { main: "#059669", soft: "#E6F7F1" },
-  ppt: { main: "#D97706", soft: "#FEF4E3" },
-  win: { main: "#7C3AED", soft: "#F2EDFE" },
-  net: { main: "#0891B2", soft: "#E4F8FB" },
-  single: { main: "#DB2777", soft: "#FDEBF4" },
-  judge: { main: "#DC2626", soft: "#FDECEC" },
+  word: { main: "var(--color-subj-word)", soft: "var(--color-subj-word-soft)" },
+  excel: { main: "var(--color-subj-excel)", soft: "var(--color-subj-excel-soft)" },
+  ppt: { main: "var(--color-subj-ppt)", soft: "var(--color-subj-ppt-soft)" },
+  win: { main: "var(--color-subj-win)", soft: "var(--color-subj-win-soft)" },
+  net: { main: "var(--color-subj-net)", soft: "var(--color-subj-net-soft)" },
+  single: { main: "var(--color-subj-single)", soft: "var(--color-subj-single-soft)" },
+  judge: { main: "var(--color-subj-judge)", soft: "var(--color-subj-judge-soft)" },
 };
 
 /**

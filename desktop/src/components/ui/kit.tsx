@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { Tooltip } from "@/components/ui/feedback";
 
@@ -95,9 +95,12 @@ export function Button({
 export function Card({
   children,
   className,
+  style,
 }: {
   children: ReactNode;
   className?: string;
+  /** 5.6.0：可领取任务卡等状态高亮用 CSS 变量着色，不写死色值 */
+  style?: CSSProperties;
 }) {
   return (
     <div
@@ -106,6 +109,7 @@ export function Card({
         "shadow-[0_1px_2px_rgba(27,34,51,.04),0_4px_12px_rgba(27,34,51,.05)]",
         className,
       )}
+      style={style}
     >
       {children}
     </div>

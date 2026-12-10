@@ -59,6 +59,24 @@
      够不上正文标准；单独给一档更亮的。 */
   --color-nav-ink: #c3cad6;
 
+  /* ★ 5.6.0 学科色（唯一真源）：7 类题型的标识色，原散落在 StudentMain /
+     HelpDialog 两处且取值不一（如 blue #2563EB vs #1a73e8）。统一到这里，
+     两处改引用 var(--color-subj-*)，深浅各一套。 */
+  --color-subj-word: #2563eb;
+  --color-subj-word-soft: #e8f0fe;
+  --color-subj-excel: #059669;
+  --color-subj-excel-soft: #e6f7f1;
+  --color-subj-ppt: #d97706;
+  --color-subj-ppt-soft: #fef4e3;
+  --color-subj-win: #7c3aed;
+  --color-subj-win-soft: #f2ecfe;
+  --color-subj-net: #0891b2;
+  --color-subj-net-soft: #e4f8fb;
+  --color-subj-single: #db2777;
+  --color-subj-single-soft: #fdebf4;
+  --color-subj-judge: #dc2626;
+  --color-subj-judge-soft: #fdecec;
+
   --font-sans: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC",
     "Hiragino Sans GB", system-ui, sans-serif;
 
@@ -125,6 +143,22 @@ html[data-theme="dark"] {
   --color-nav-active: #263451;
   --color-nav-ink: #c3cad6;
   --color-overlay: #05080d;
+
+  /* 5.6.0 学科色深色版：降饱和、提明度，暗底上不发荧光 */
+  --color-subj-word: #60a5fa;
+  --color-subj-word-soft: #1c2f4d;
+  --color-subj-excel: #34d399;
+  --color-subj-excel-soft: #143a31;
+  --color-subj-ppt: #fbbf24;
+  --color-subj-ppt-soft: #3b2f16;
+  --color-subj-win: #a78bfa;
+  --color-subj-win-soft: #2b2140;
+  --color-subj-net: #22d3ee;
+  --color-subj-net-soft: #16404a;
+  --color-subj-single: #f472b6;
+  --color-subj-single-soft: #43212f;
+  --color-subj-judge: #f87171;
+  --color-subj-judge-soft: #432126;
 
   --viz-red: #b91c1c;
   --viz-red-soft: #7f1d1d;

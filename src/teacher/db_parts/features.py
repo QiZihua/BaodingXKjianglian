@@ -1,0 +1,552 @@
+# -*- coding: utf-8 -*-
+"""5.6.0 新功能数据域：课堂任务 / 碎片商店 / 宠物羁绊。
+
+硬原则：
+  · 所有写操作都在 ``_db._lock`` 内完成并显式 commit，失败由 db.py 的写守卫回滚。
+  · 发奖/扣款统一走 pet_ledger 的 ``(kind, ref_id)`` 唯一索引，重复请求不重复入账。
+  · 教师配置只接受已知字段与合法取值，坏配置返回 ``{"ok":False,"error":"BAD_CONFIG"}``。
+"""
+import json
+import logging
+import re
+import sqlite3
+import time
+import uuid
+
+from src.pet_catalog import rarity_of
+
+from .pets import _ensure_wallet, _ledger, pet_wallet
+
+log = logging.getLogger("xk.features")
+
+__all__ = (
+    "task_create", "task_list", "task_progress", "task_claim", "task_report",
+    "task_end_class",
+    "shop_list", "shop_set", "shop_buy",
+    "bond_list", "bond_set", "bond_effective",
+)
+
+_TEMPLATES = ("correct_n", "streak", "accuracy", "question")
+_KINDS = ("draw_ticket", "stars", "egg", "pet")
+_LIMIT_RE = re.compile(r"^(\d+)/(day|week|user)$")
+_DAY = 86400
+_WEEK = 7 * 86400
+
+
+def _now():
+    return int(time.time())
+
+
+def _s(v):
+    return str(v if v is not None else "").strip()
+
+
+def _i(v, default=0):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return int(default)
+
+
+def _loads(raw, fallback):
+    try:
+        obj = json.loads(raw or "{}")
+        return obj if isinstance(obj, dict) else dict(fallback)
+    except (TypeError, ValueError):
+        return dict(fallback)
+
+
+def _audience_ok(audience, student):
+    """audience='all' 或 JSON 数组字符串；数组空 = 无人。"""
+    if audience == "all":
+        return True
+    try:
+        arr = json.loads(audience or "[]")
+    except (TypeError, ValueError):
+        return False
+    return isinstance(arr, list) and student in [_s(x) for x in arr]
+
+
+def _task_dict(r):
+    tid = _s(r[1])
+    return {
+        "id": _i(r[0]), "taskId": tid, "klass": _s(r[2]),
+        "template": _s(r[3]), "name": _s(r[4]), "target": _i(r[5]),
+        "reward": {"points": _i(r[6]), "shards": _i(r[7]), "eggs": _i(r[8])},
+        "rewardPoints": _i(r[6]), "rewardShards": _i(r[7]),
+        "rewardEggs": _i(r[8]),
+        "audience": _s(r[9]) or "all", "roundKey": _i(r[10]),
+        "status": _s(r[11]) or "active", "active": _s(r[11]) == "active",
+        "createdAt": _i(r[12]), "endedAt": _i(r[13]),
+    }
+
+
+_TASK_COLS = ("id,task_id,klass,template,name,target,reward_points,reward_shards,"
+              "reward_eggs,audience,round_key,status,created_at,ended_at")
+
+
+def _get_task(_db, task_id):
+    return _db.q.execute(
+        "SELECT " + _TASK_COLS + " FROM class_task WHERE task_id=?",
+        (_s(task_id),)).fetchone()
+
+
+# ------------------------------------------------------------------ 课堂任务
+def task_create(_db, klass, template, name, target, reward_points=0,
+                reward_shards=0, reward_eggs=0, audience="all", task_id="") -> dict:
+    """教师创建任务；task_id 全局唯一（缺省自动生成 uuid）。"""
+    klass, tid = _s(klass), _s(task_id) or uuid.uuid4().hex
+    template = _s(template)
+    name = _s(name)
+    target = _i(target, -1)
+    if not klass or template not in _TEMPLATES or not name or target <= 0:
+        return {"ok": False, "error": "BAD_CONFIG"}
+    audience = _s(audience) or "all"
+    if audience != "all":
+        try:
+            arr = json.loads(audience)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "BAD_CONFIG"}
+        if not isinstance(arr, list) or any(not isinstance(x, str) for x in arr):
+            return {"ok": False, "error": "BAD_CONFIG"}
+        audience = json.dumps(arr, ensure_ascii=False)
+    now = _now()
+    try:
+        with _db._lock:
+            _db.con.execute(
+                "INSERT INTO class_task(klass,task_id,template,name,target,"
+                "reward_points,reward_shards,reward_eggs,audience,round_key,"
+                "status,created_at,ended_at) VALUES(?,?,?,?,?,?,?,?,?,0,'active',?,0)",
+                (klass, tid, template, name, target, _i(reward_points),
+                 _i(reward_shards), _i(reward_eggs), audience, now))
+            _db.con.commit()
+    except sqlite3.IntegrityError:
+        return {"ok": False, "error": "DUPLICATE"}
+    return {"ok": True, "taskId": tid, "task": _task_dict(_get_task(_db, tid))}
+
+
+def task_list(_db, klass, active_only=True) -> dict:
+    """教师端任务列表，按创建时间倒序。"""
+    where = "klass=?" + (" AND status='active'" if active_only else "")
+    rows = _db.q.execute(
+        "SELECT " + _TASK_COLS + " FROM class_task WHERE " + where +
+        " ORDER BY created_at DESC, id DESC", (_s(klass),)).fetchall()
+    return {"items": [_task_dict(r) for r in rows]}
+
+
+def task_progress(_db, klass) -> dict:
+    """本班所有学生的任务进度（含已完成/已领取标记）。"""
+    rows = _db.q.execute(
+        "SELECT p.task_id,p.klass,p.student,p.progress,p.claimed,p.achieved_at,"
+        "t.status,t.template,t.target,t.name FROM class_task_progress p"
+        " LEFT JOIN class_task t ON t.task_id=p.task_id"
+        " WHERE p.klass=? ORDER BY p.task_id, p.student", (_s(klass),)).fetchall()
+    return {"items": [{
+        "taskId": _s(r[0]), "klass": _s(r[1]), "student": _s(r[2]),
+        "name": _s(r[2]), "progress": _i(r[3]), "claimed": bool(_i(r[4])),
+        "done": _i(r[5]) > 0, "achievedAt": _i(r[5]),
+        "status": _s(r[6]) or "active", "template": _s(r[7]),
+        "target": _i(r[8]), "taskName": _s(r[9]),
+    } for r in rows]}
+
+
+def _full_stats(_db, klass, student, since):
+    """since 之后该生全对题数（按 qid 去重）与样本数。"""
+    row = _db.q.execute(
+        "SELECT COUNT(DISTINCT CASE WHEN COALESCE(score,0)>=COALESCE(total,0)"
+        " AND COALESCE(total,0)>0 THEN qid END), COUNT(*)"
+        " FROM reports WHERE klass=? AND student=? AND ts>=?"
+        " AND COALESCE(demo,0)=0", (_s(klass), _s(student), int(since))).fetchone()
+    return (_i(row[0]) if row else 0, _i(row[1]) if row else 0)
+
+
+def _streak(_db, klass, student, since):
+    """从 reports 按 ts 顺序算当前连续全对次数（错一次归零）。
+
+    ★ 不信任外部传参：学生端不会因为一次做错而重置 streak，
+      只有教师端权威成绩库才知道"连对"是否被中断。
+    """
+    rows = _db.q.execute(
+        "SELECT score,total FROM reports WHERE klass=? AND student=? AND ts>=?"
+        " AND COALESCE(demo,0)=0 ORDER BY ts ASC, id ASC",
+        (_s(klass), _s(student), int(since))).fetchall()
+    cur = 0
+    for r in rows:
+        full = _i(r[0]) >= _i(r[1]) and _i(r[1]) > 0
+        cur = cur + 1 if full else 0
+    return cur
+
+
+def task_report(_db, klass, student, qid, is_full=False, streak=0,
+                accuracy=0) -> dict:
+    """内核交卷回调：更新本班全部适用任务的进度，内部判定达成。"""
+    student = _s(student)
+    if not student:
+        return {"ok": False, "error": "EMPTY"}
+    now = _now()
+    achieved = []
+    with _db._lock:
+        rows = _db.q.execute(
+            "SELECT task_id,template,target,audience,created_at FROM class_task"
+            " WHERE klass=? AND status='active'", (_s(klass),)).fetchall()
+        for r in rows:
+            tid, tpl, target, audience, created = (
+                _s(r[0]), _s(r[1]), _i(r[2]), _s(r[3]), _i(r[4]))
+            if not _audience_ok(audience, student):
+                continue
+            old = _db.q.execute(
+                "SELECT progress,achieved_at FROM class_task_progress"
+                " WHERE task_id=? AND klass=? AND student=?",
+                (tid, _s(klass), student)).fetchone()
+            old_progress = _i(old[0]) if old else 0
+            achieved_at = _i(old[1]) if old else 0
+            progress, hit = old_progress, False
+            full, samples = _full_stats(_db, klass, student, created)
+            if tpl == "correct_n":
+                if samples:
+                    progress, hit = full, full >= target
+                else:
+                    # 尚无权威报告（直调场景）：按本次提交累加，仍以 is_full 为准
+                    progress = old_progress + (1 if bool(is_full) else 0)
+                    hit = progress >= target
+            elif tpl == "streak":
+                st = _streak(_db, klass, student, created)
+                if not samples and _i(streak) > 0:
+                    st = max(old_progress, _i(streak))
+                progress = max(old_progress, st)
+                hit = progress >= target
+            elif tpl == "accuracy":
+                acc = _i(accuracy)
+                progress = acc
+                hit = samples >= 3 and acc >= target
+            elif tpl == "question":
+                if _s(qid) == _s(target) and bool(is_full):
+                    progress = max(old_progress, 1)
+                hit = progress >= 1
+            else:
+                continue
+            if hit and not achieved_at:
+                achieved_at = now
+                achieved.append(tid)
+            if old:
+                _db.con.execute(
+                    "UPDATE class_task_progress SET progress=?,achieved_at=?"
+                    " WHERE task_id=? AND klass=? AND student=?",
+                    (progress, achieved_at, tid, _s(klass), student))
+            else:
+                _db.con.execute(
+                    "INSERT OR IGNORE INTO class_task_progress"
+                    "(task_id,klass,student,progress,claimed,achieved_at)"
+                    " VALUES(?,?,?,?,0,?)",
+                    (tid, _s(klass), student, progress, achieved_at))
+        _db.con.commit()
+    return {"ok": True, "achieved": achieved}
+
+
+def task_claim(_db, klass, student, task_id) -> dict:
+    """领取任务奖励：幂等；未达成拒绝；发放走 ledger 唯一键兜底。"""
+    student, tid = _s(student), _s(task_id)
+    if not student or not tid:
+        return {"ok": False, "error": "EMPTY"}
+    with _db._lock:
+        task = _get_task(_db, tid)
+        if not task or _s(task[2]) != _s(klass) or _s(task[11]) != "active":
+            return {"ok": False, "error": "NOT_FOUND"}
+        if not _audience_ok(_s(task[9]), student):
+            return {"ok": False, "error": "NOT_ALLOWED"}
+        row = _db.q.execute(
+            "SELECT claimed,achieved_at FROM class_task_progress"
+            " WHERE task_id=? AND klass=? AND student=?",
+            (tid, _s(klass), student)).fetchone()
+        if row and _i(row[0]) == 1:
+            return {"ok": True, "duplicate": True}
+        if not row or _i(row[1]) == 0:
+            return {"ok": False, "error": "NOT_ACHIEVED"}
+        pts, shards, eggs = _i(task[6]), _i(task[7]), _i(task[8])
+        ref = "task:%s:%s:%s" % (tid, _s(klass), student)
+        _ensure_wallet(_db, klass, student)
+        try:
+            _ledger(_db, klass, student, "task_claim", dpts=pts, dshards=shards,
+                    deggs=eggs, ref_id=ref,
+                    detail={"taskId": tid, "template": _s(task[3])},
+                    operator="system")
+        except sqlite3.IntegrityError:
+            _db.con.execute(
+                "UPDATE class_task_progress SET claimed=1 WHERE task_id=?"
+                " AND klass=? AND student=?", (tid, _s(klass), student))
+            _db.con.commit()
+            return {"ok": True, "duplicate": True}
+        _db.con.execute(
+            "UPDATE pet_wallet SET points=points+?,shards=shards+?,eggs=eggs+?,"
+            "updated_at=? WHERE klass=? AND student=?",
+            (pts, shards, eggs, _now(), _s(klass), student))
+        _db.con.execute(
+            "UPDATE class_task_progress SET claimed=1 WHERE task_id=?"
+            " AND klass=? AND student=?", (tid, _s(klass), student))
+        _db.con.commit()
+    return {"ok": True, "duplicate": False,
+            "reward": {"points": pts, "shards": shards, "eggs": eggs},
+            "wallet": pet_wallet(_db, klass, student)}
+
+
+def task_end_class(_db, klass) -> dict:
+    """下课：结束全部 active 任务并清零轮次。"""
+    now = _now()
+    with _db._lock:
+        rows = _db.q.execute(
+            "SELECT task_id FROM class_task WHERE klass=? AND status='active'",
+            (_s(klass),)).fetchall()
+        ids = [_s(r[0]) for r in rows]
+        _db.con.execute(
+            "UPDATE class_task SET status='ended',ended_at=?,round_key=0"
+            " WHERE klass=? AND status='active'", (now, _s(klass)))
+        _db.con.commit()
+    return {"ok": True, "ended": ids}
+
+
+# ------------------------------------------------------------------ 碎片商店
+def _shop_dict(r):
+    return {
+        "id": _i(r[0]), "sku": _s(r[1]), "name": _s(r[2]), "kind": _s(r[3]),
+        "priceShards": _i(r[4]), "price_shards": _i(r[4]),
+        "limitPer": _s(r[5]), "limit_per": _s(r[5]),
+        "stock": _i(r[6]), "enabled": _i(r[7]) == 1,
+        "payload": _loads(r[8], {}),
+    }
+
+
+_SHOP_COLS = ("id,sku,name,kind,price_shards,limit_per,stock,enabled,payload")
+
+
+def shop_list(_db, enabled_only=True) -> dict:
+    where = "enabled=1" if enabled_only else "1=1"
+    rows = _db.q.execute(
+        "SELECT " + _SHOP_COLS + " FROM shop_item WHERE " + where +
+        " ORDER BY id ASC").fetchall()
+    return {"items": [_shop_dict(r) for r in rows]}
+
+
+def shop_set(_db, items) -> dict:
+    """教师端批量上架/更新；只接受已知字段。"""
+    if not isinstance(items, list):
+        return {"ok": False, "error": "BAD_CONFIG"}
+    clean = []
+    seen = set()
+    for raw in items:
+        if not isinstance(raw, dict):
+            return {"ok": False, "error": "BAD_CONFIG"}
+        sku = _s(raw.get("sku") or raw.get("SKU"))
+        name = _s(raw.get("name"))
+        kind = _s(raw.get("kind"))
+        price = _i(raw.get("priceShards", raw.get("price_shards")), -1)
+        limit_per = _s(raw.get("limitPer", raw.get("limit_per")) or "")
+        payload = raw.get("payload") or {}
+        if not isinstance(payload, dict):
+            return {"ok": False, "error": "BAD_CONFIG"}
+        if (not sku or not name or kind not in _KINDS or price < 0
+                or sku in seen):
+            return {"ok": False, "error": "BAD_CONFIG"}
+        if limit_per and not _LIMIT_RE.match(limit_per) and limit_per != "1/user":
+            return {"ok": False, "error": "BAD_CONFIG"}
+        seen.add(sku)
+        clean.append((sku, name, kind, price, limit_per,
+                      _i(raw.get("stock"), -1),
+                      1 if raw.get("enabled", 1) else 0,
+                      payload))
+    with _db._lock:
+        for sku, name, kind, price, limit_per, stock, enabled, payload in clean:
+            _db.con.execute(
+                "INSERT INTO shop_item(sku,name,kind,price_shards,limit_per,"
+                "stock,enabled,payload) VALUES(?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(sku) DO UPDATE SET name=excluded.name,"
+                " kind=excluded.kind, price_shards=excluded.price_shards,"
+                " limit_per=excluded.limit_per, stock=excluded.stock,"
+                " enabled=excluded.enabled, payload=excluded.payload",
+                (sku, name, kind, price, limit_per, stock, enabled,
+                 json.dumps(payload, ensure_ascii=False)))
+        _db.con.commit()
+    return {"ok": True, "count": len(clean), "items": shop_list(_db, False)["items"]}
+
+
+def shop_buy(_db, klass, student, sku) -> dict:
+    """学生购买：校验库存/限购/余额后扣碎片发货，全程在一把写锁内。"""
+    student, sku = _s(student), _s(sku)
+    if not student or not sku:
+        return {"ok": False, "error": "EMPTY"}
+    now = _now()
+    with _db._lock:
+        row = _db.q.execute(
+            "SELECT " + _SHOP_COLS + " FROM shop_item WHERE sku=?",
+            (sku,)).fetchone()
+        if not row or _i(row[7]) != 1:
+            return {"ok": False, "error": "NOT_FOUND"}
+        item = _shop_dict(row)
+        stock = _i(row[6])
+        sold = _i(_db.q.execute(
+            "SELECT COUNT(*) FROM shop_purchase WHERE sku=?", (sku,)).fetchone()[0])
+        if stock >= 0 and sold >= stock:
+            return {"ok": False, "error": "NO_STOCK"}
+        limit_per = _s(row[5])
+        if limit_per:
+            m = _LIMIT_RE.match(limit_per)
+            if m:
+                n = _i(m.group(1))
+                unit = m.group(2)
+                args = [sku, _s(klass), student]
+                sql = ("SELECT COUNT(*) FROM shop_purchase WHERE sku=?"
+                       " AND klass=? AND student=?")
+                if unit != "user":
+                    sql += " AND created_at>=?"
+                    args.append(now - (_DAY if unit == "day" else _WEEK))
+                used = _i(_db.q.execute(sql, args).fetchone()[0])
+                if used >= n:
+                    return {"ok": False, "error": "LIMIT"}
+        _ensure_wallet(_db, klass, student)
+        bal = _db.q.execute(
+            "SELECT shards FROM pet_wallet WHERE klass=? AND student=?",
+            (_s(klass), student)).fetchone()
+        price = _i(row[4])
+        if not bal or _i(bal[0]) < price:
+            return {"ok": False, "error": "NOT_ENOUGH", "need": price}
+        payload = item["payload"]
+        granted = {"points": 0, "shards": 0, "eggs": 0, "drawCount": 0, "petId": ""}
+        kind = item["kind"]
+        if kind == "draw_ticket":
+            granted["drawCount"] = max(0, _i(payload.get("count"), 1))
+        elif kind == "stars":
+            granted["points"] = max(0, _i(payload.get("points"), 1))
+        elif kind == "egg":
+            granted["eggs"] = max(0, _i(payload.get("count"), 1))
+        elif kind == "pet":
+            pid = _s(payload.get("petId") or payload.get("pet_id"))
+            if not pid:
+                return {"ok": False, "error": "BAD_CONFIG"}
+            dup = _db.q.execute(
+                "SELECT 1 FROM pet_owned WHERE klass=? AND student=? AND pet_id=?",
+                (_s(klass), student, pid)).fetchone()
+            if dup:
+                return {"ok": False, "error": "ALREADY_OWNED"}
+            granted["petId"] = pid
+        else:
+            return {"ok": False, "error": "BAD_CONFIG"}
+        _db.con.execute(
+            "UPDATE pet_wallet SET shards=shards-?,points=points+?,eggs=eggs+?,"
+            "draw_count=draw_count+?,updated_at=? WHERE klass=? AND student=?",
+            (price, granted["points"], granted["eggs"], granted["drawCount"],
+             now, _s(klass), student))
+        if granted["petId"]:
+            _db.con.execute(
+                "INSERT INTO pet_owned(klass,student,pet_id,level,attr_int,"
+                "attr_sta,attr_agi,source,obtained_at) VALUES(?,?,?,1,1,1,1,"
+                "'shop',?)", (_s(klass), student, granted["petId"], now))
+        _ledger(_db, klass, student, "shop_buy",
+                dpts=-granted["points"], dshards=-price, deggs=granted["eggs"],
+                ref_id=("shop:" + uuid.uuid4().hex),
+                detail={"sku": sku, "kind": kind, "granted": granted},
+                operator="system")
+        _db.con.execute(
+            "INSERT INTO shop_purchase(sku,klass,student,created_at)"
+            " VALUES(?,?,?,?)", (sku, _s(klass), student, now))
+        _db.con.commit()
+    return {"ok": True, "sku": sku, "kind": kind, "granted": granted,
+            "wallet": pet_wallet(_db, klass, student)}
+
+
+# ------------------------------------------------------------------ 宠物羁绊
+_BOND_COLS = "id,bond_id,name,requirement,effect,enabled"
+
+
+def _bond_dict(r):
+    return {
+        "id": _i(r[0]), "bondId": _s(r[1]), "name": _s(r[2]),
+        "requirement": _loads(r[3], {}), "effect": _loads(r[4], {}),
+        "enabled": _i(r[5]) == 1,
+    }
+
+
+def bond_list(_db, enabled_only=True) -> dict:
+    where = "enabled=1" if enabled_only else "1=1"
+    rows = _db.q.execute(
+        "SELECT " + _BOND_COLS + " FROM bond_rule WHERE " + where +
+        " ORDER BY id ASC").fetchall()
+    return {"items": [_bond_dict(r) for r in rows]}
+
+
+def bond_set(_db, rules) -> dict:
+    """教师端批量配置羁绊；requirement/effect 均为 JSON 对象。"""
+    if not isinstance(rules, list):
+        return {"ok": False, "error": "BAD_CONFIG"}
+    clean, seen = [], set()
+    for raw in rules:
+        if not isinstance(raw, dict):
+            return {"ok": False, "error": "BAD_CONFIG"}
+        bid = _s(raw.get("bondId") or raw.get("bond_id"))
+        name = _s(raw.get("name"))
+        req, eff = raw.get("requirement"), raw.get("effect")
+        if not bid or not name or not isinstance(req, dict) or not isinstance(eff, dict):
+            return {"ok": False, "error": "BAD_CONFIG"}
+        if bid in seen:
+            return {"ok": False, "error": "BAD_CONFIG"}
+        seen.add(bid)
+        clean.append((bid, name, json.dumps(req, ensure_ascii=False),
+                      json.dumps(eff, ensure_ascii=False),
+                      1 if raw.get("enabled", 1) else 0))
+    with _db._lock:
+        for bid, name, req, eff, enabled in clean:
+            _db.con.execute(
+                "INSERT INTO bond_rule(bond_id,name,requirement,effect,enabled)"
+                " VALUES(?,?,?,?,?) ON CONFLICT(bond_id) DO UPDATE SET"
+                " name=excluded.name,requirement=excluded.requirement,"
+                " effect=excluded.effect,enabled=excluded.enabled",
+                (bid, name, req, eff, enabled))
+        _db.con.commit()
+    return {"ok": True, "count": len(clean), "items": bond_list(_db, False)["items"]}
+
+
+def _requirement_met(req, pet_ids):
+    pets = req.get("pets")
+    if isinstance(pets, list):
+        owned = set(pet_ids)
+        return bool(pets) and all(_s(p) in owned for p in pets)
+    rarity = _s(req.get("rarity"))
+    if rarity:
+        count = max(1, _i(req.get("count"), 1))
+        have = sum(1 for p in pet_ids if _s(rarity_of(p)) == rarity)
+        return have >= count
+    return False
+
+
+def bond_effective(_db, klass, student) -> dict:
+    """已激活羁绊：效果求和放在顶层，active 列出命中的规则。
+
+    返回 ``{"ok":true,"active":[{bondId,name,effect}],"shards":1,...}``，
+    同时兼容"只取效果字典"与"看激活列表"两种调用方。
+    """
+    empty = {"ok": True, "active": []}
+    student = _s(student)
+    if not student:
+        return empty
+    pet_ids = [str(r[0]) for r in _db.q.execute(
+        "SELECT pet_id FROM pet_owned WHERE klass=? AND student=?",
+        (_s(klass), student)).fetchall()]
+    if not pet_ids:
+        return empty
+    out, active = {}, []
+    for r in _db.q.execute(
+            "SELECT bond_id,name,requirement,effect FROM bond_rule"
+            " WHERE enabled=1 ORDER BY id ASC").fetchall():
+        try:
+            req = json.loads(r[2] or "{}")
+            eff = json.loads(r[3] or "{}")
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(req, dict) or not isinstance(eff, dict):
+            continue
+        if not _requirement_met(req, pet_ids):
+            continue
+        active.append({"bondId": _s(r[0]), "name": _s(r[1]), "effect": eff})
+        for k, v in eff.items():
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                out[k] = out.get(k, 0) + v
+    out.update({"ok": True, "active": active})
+    return out

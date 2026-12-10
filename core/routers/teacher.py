@@ -498,3 +498,180 @@ from .teacher_parts.data_maintenance import (  # noqa: F401
     data_quarantine_list, data_restore, data_purge, data_log,
 )
 
+
+# ---------------------------------------------------------------------------
+# 5.6.0：课堂任务 / 碎片商店 / 宠物羁绊
+#
+# 数据层在 src/teacher/db_parts/features.py，由 TeacherDB 统一注入；这里只做
+# HTTP 信封转换。列表接口的返回形状固定为 {"items": [...]}，教师端不再自己
+# 猜 data / rows / items 三种写法。
+# ---------------------------------------------------------------------------
+def _items_of(value) -> list:
+    """把数据层的 list / {items} / {data:{items}} 统一成 list。"""
+    if isinstance(value, list):
+        return value
+    if isinstance(value, dict):
+        for key in ("items", "data", "rules", "rows"):
+            inner = value.get(key)
+            if isinstance(inner, list):
+                return inner
+            if isinstance(inner, dict) and isinstance(inner.get("items"), list):
+                return inner["items"]
+    return []
+
+
+def _task_id_of(result) -> str:
+    if isinstance(result, dict):
+        for key in ("taskId", "task_id", "id"):
+            if result.get(key) not in (None, ""):
+                return str(result[key])
+        task = result.get("task")
+        if isinstance(task, dict):
+            for key in ("taskId", "task_id", "id"):
+                if task.get(key) not in (None, ""):
+                    return str(task[key])
+    return ""
+
+
+def _ok_data(payload: dict) -> dict:
+    """兼容两种读法：{ok,data:{...}}（前端）与 {...}（直调）。"""
+    out = {"ok": True}
+    out.update(payload)
+    out["data"] = payload
+    return out
+
+
+@router.get("/tasks")
+def teacher_tasks(klass: str = ""):
+    """本堂课任务清单（下课自动结束，未上课时按传入班级取最近一组）。"""
+    try:
+        return _ok_data({"items": _items_of(db().task_list(klass or None, True))})
+    except Exception as e:  # noqa: BLE001
+        return _fail("TASK_LIST_FAILED", "任务读取失败：%s" % e)
+
+
+@router.post("/tasks")
+def teacher_task_create(body: dict = Body(...)):
+    """布置任务。目标由内核在交卷时判定，奖励走 pet_grant 同一发放通道。"""
+    d = body or {}
+    klass = str(d.get("klass") or "").strip()
+    template = str(d.get("template") or "").strip()
+    # 前端历史别名 → 数据层模板名（features._TEMPLATES）
+    template = {"correct": "correct_n", "qids": "question"}.get(template, template)
+    name = str(d.get("name") or "").strip()
+    if not klass or not template or not name:
+        return _fail("BAD_TASK", "班级、模板和任务名称都不能为空。")
+    try:
+        target = int(d.get("target") or 0)
+    except (TypeError, ValueError):
+        return _fail("BAD_TARGET", "目标必须是正整数。")
+    # ★ 5.6.0 修复：question 模板的 target 是**题号**（6~7 位，如 301001），
+    #   旧的上限 10000 会把题号截断成 10000，导致「完成指定题」永远达不成。
+    #   计数类模板（答对N题/连续答对/正确率）仍限制在合理范围。
+    if template == "question":
+        if not (1 <= target <= 9_999_999):
+            return _fail("BAD_TARGET", "题号超出范围（1~9999999）。")
+    else:
+        if not (1 <= target <= 10000):
+            return _fail("BAD_TARGET", "目标需在 1~10000 之间。")
+    # 数据层 audience 只认 "all" 或 JSON 字符串数组。
+    audience_value = d.get("audience")
+    if isinstance(audience_value, dict):
+        names = audience_value.get("students") or audience_value.get("names") or []
+        kind = str(audience_value.get("type") or "").strip()
+        audience = ("all" if kind == "all" or not names
+                    else json.dumps([str(x) for x in names], ensure_ascii=False))
+    elif isinstance(audience_value, list):
+        audience = json.dumps([str(x) for x in audience_value], ensure_ascii=False) \
+            if audience_value else "all"
+    else:
+        audience = "all" if not audience_value else str(audience_value)
+    try:
+        # ★ 5.6.0：奖励字段同时兼容下划线（前端 TaskDrawer）与驼峰（设计稿/其他调用方）
+        result = db().task_create(
+            klass, template, name, target,
+            int(d.get("reward_points") or d.get("rewardPoints") or 0),
+            int(d.get("reward_shards") or d.get("rewardShards") or 0),
+            int(d.get("reward_eggs") or d.get("rewardEggs") or 0),
+            audience,
+        )
+    except (TypeError, ValueError):
+        return _fail("BAD_REWARD", "奖励数量必须是整数。")
+    except Exception as e:  # noqa: BLE001
+        return _fail("TASK_CREATE_FAILED", "任务没建成功：%s" % e)
+    if isinstance(result, dict) and result.get("ok") is False:
+        return _fail(str(result.get("error") or "TASK_CREATE_FAILED"),
+                     "任务没建成功，请检查参数。")
+    return _ok_data({"taskId": _task_id_of(result)})
+
+
+@router.get("/tasks/progress")
+def teacher_task_progress(klass: str = ""):
+    """任务完成明细（每人一条），用于抽屉右侧的进度条。"""
+    try:
+        return _ok_data({"items": _items_of(db().task_progress(klass or None))})
+    except Exception as e:  # noqa: BLE001
+        return _fail("TASK_PROGRESS_FAILED", "进度读取失败：%s" % e)
+
+
+@router.post("/tasks/end")
+def teacher_task_end(body: dict = Body(...)):
+    """提前结束本班当前任务（下课也会由 session 路由自动调用）。"""
+    klass = str((body or {}).get("klass") or "").strip()
+    if not klass:
+        return _fail("BAD_CLASS", "请先选择班级。")
+    try:
+        result = db().task_end_class(klass)
+    except Exception as e:  # noqa: BLE001
+        return _fail("TASK_END_FAILED", "结束任务失败：%s" % e)
+    ended = result.get("ended", []) if isinstance(result, dict) else []
+    return _ok_data({"ended": _items_of(ended)})
+
+
+@router.get("/shop")
+def teacher_shop():
+    """碎片商店商品列表（默认含下架项，老师要能看见自己关掉的东西）。"""
+    try:
+        return _ok_data({"items": _items_of(db().shop_list(False))})
+    except Exception as e:  # noqa: BLE001
+        return _fail("SHOP_LIST_FAILED", "商品读取失败：%s" % e)
+
+
+@router.put("/shop")
+def teacher_shop_set(body: dict = Body(...)):
+    items = (body or {}).get("items")
+    if not isinstance(items, list):
+        return _fail("BAD_ITEMS", "商品列表格式不对。")
+    try:
+        result = db().shop_set(items)
+    except Exception as e:  # noqa: BLE001
+        return _fail("SHOP_SAVE_FAILED", "商品保存失败：%s" % e)
+    if isinstance(result, dict) and result.get("ok") is False:
+        return _fail(str(result.get("error") or "BAD_CONFIG"),
+                     str(result.get("message") or "商品价格或库存不合法。"))
+    return _ok_data({"items": _items_of(result) or items})
+
+
+@router.get("/bonds")
+def teacher_bonds():
+    """宠物羁绊规则列表。"""
+    try:
+        return _ok_data({"items": _items_of(db().bond_list(False))})
+    except Exception as e:  # noqa: BLE001
+        return _fail("BOND_LIST_FAILED", "羁绊读取失败：%s" % e)
+
+
+@router.put("/bonds")
+def teacher_bonds_set(body: dict = Body(...)):
+    rules = (body or {}).get("rules")
+    if not isinstance(rules, list):
+        return _fail("BAD_RULES", "羁绊列表格式不对。")
+    try:
+        result = db().bond_set(rules)
+    except Exception as e:  # noqa: BLE001
+        return _fail("BOND_SAVE_FAILED", "羁绊保存失败：%s" % e)
+    if isinstance(result, dict) and result.get("ok") is False:
+        return _fail(str(result.get("error") or "BAD_CONFIG"),
+                     str(result.get("message") or "羁绊参数不合法。"))
+    return _ok_data({"items": _items_of(result) or rules})
+

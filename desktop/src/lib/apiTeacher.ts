@@ -9,6 +9,7 @@
  *   这里只补“哪些字段必然存在”的约束，避免新旧内核字段缺省时 TS 放宽过头。
  */
 import type * as Contract from "./apiContract";
+import { teacherApi as _teacherApi } from "./teacherApi";
 
 /** 学生网格 / 表格的一行 */
 export type TeacherStudent = Contract.TeacherStudentData & {
@@ -625,4 +626,100 @@ export type DiagInfo = {
     session_reports?: number;
     stats?: Record<string, number>;
   };
+};
+
+/* ------------------------------ 5.6.0 课堂功能 ------------------------------ */
+
+/** 四种任务模板；内核交卷时按模板判定，老师不手工核销。 */
+export type TeacherTaskTemplate = "correct_n" | "streak" | "accuracy" | "question";
+
+/** 对象：全班 = "all"，部分学生 = 姓名数组。 */
+export type TeacherTaskAudience = "all" | string[];
+
+export type TeacherTaskReward = {
+  points: number;
+  shards: number;
+  eggs: number;
+};
+
+export type TeacherTask = {
+  taskId: string;
+  klass: string;
+  template: TeacherTaskTemplate | string;
+  name: string;
+  target: number;
+  reward: TeacherTaskReward;
+  audience: TeacherTaskAudience | string;
+  active?: boolean;
+  status?: string;
+  roundKey?: string;
+  createdAt?: number;
+  endedAt?: number;
+  rewardPoints?: number;
+  rewardShards?: number;
+  rewardEggs?: number;
+};
+
+export type TeacherTaskProgress = {
+  taskId: string;
+  student: string;
+  name?: string;
+  taskName?: string;
+  done?: boolean;
+  claimed?: boolean;
+  progress?: number;
+  achievedAt?: number;
+};
+
+export type TeacherTaskCreateBody = {
+  klass: string;
+  template: TeacherTaskTemplate;
+  name: string;
+  target: number;
+  reward_points: number;
+  reward_shards: number;
+  reward_eggs: number;
+  audience: TeacherTaskAudience;
+};
+
+/** 碎片商店商品（字段与 features._shop_dict 一致）。 */
+export type TeacherShopItem = {
+  id?: number;
+  sku: string;
+  name: string;
+  kind: string;
+  priceShards: number;
+  price_shards?: number;
+  limitPer?: string;
+  limit_per?: string;
+  stock: number;
+  enabled: boolean;
+  payload?: Record<string, unknown>;
+};
+
+/** 羁绊规则：requirement/effect 均为 JSON 对象。 */
+export type TeacherBondRule = {
+  id?: number;
+  bondId: string;
+  name: string;
+  requirement: Record<string, unknown>;
+  effect: Record<string, number>;
+  enabled: boolean;
+};
+
+/**
+ * 5.6.0 API 兼容入口。
+ *
+ * 历史上的接口实现都在 teacherApi.ts；这里按调用方习惯再导一份同名方法，
+ * 只做转发，避免两处各写一遍 URL / 信封解析。
+ */
+export const apiTeacher = {
+  tasks: _teacherApi.tasks,
+  taskCreate: _teacherApi.taskCreate,
+  taskProgress: _teacherApi.taskProgress,
+  taskEnd: _teacherApi.taskEnd,
+  shop: _teacherApi.shop,
+  shopSet: _teacherApi.shopSet,
+  bonds: _teacherApi.bonds,
+  bondSet: _teacherApi.bondSet,
 };

@@ -349,6 +349,25 @@ class TeacherServer:
                     if not added:
                         self.stats["report_duplicates"] += 1
                         reply["duplicate"] = True
+                    else:
+                        # ★ 5.6.0 课堂任务：交卷成功后通知任务引擎更新进度。
+                        #   correct_n/accuracy/streak 的达成判定由 features.py
+                        #   内部从 reports 权威数据计算，这里只传题目与本次得分，
+                        #   失败不影响成绩主流程（任务只是附加激励）。
+                        try:
+                            total = float(msg.get("total") or 0)
+                            score = float(msg.get("score") or 0)
+                            await asyncio.to_thread(
+                                self.db.task_report,
+                                str(msg.get("klass") or ""),
+                                str(msg.get("student") or ""),
+                                str(msg.get("qid") or ""),
+                                bool(total > 0 and score >= total),
+                                0,  # streak 由内部从 reports 计算
+                                int(score / total * 100) if total > 0 else 0,
+                            )
+                        except Exception:  # noqa: BLE001  任务引擎不能拖垮收成绩
+                            diaglog.log("task_report_error", "rid=%s" % rid)
                 except Exception as e:
                     self.stats["report_errors"] += 1
                     diaglog.log("report_db_error",
@@ -555,6 +574,50 @@ class TeacherServer:
         except Exception:
             return 0
 
+    def _feature_state_for(self, klass, student):
+        """5.6.0 学生端只读数据：任务(带本人进度) / 商店 / 羁绊(带激活态)。
+
+        教师机算好一切，学生端只做展示；任一块失败不影响其它块
+        （返回空列表而不是整体报错，避免一个功能坏掉拖垮整个宠物面板）。
+        """
+        out = {"ok": True, "tasks": [], "shop": [], "bonds": []}
+        try:
+            tasks = self.db.task_list(klass, True).get("items", [])
+            prog = {p["taskId"]: p for p in
+                    self.db.task_progress(klass).get("items", [])
+                    if p.get("student") == student}
+            for t in tasks:
+                p = prog.get(t.get("taskId")) or {}
+                out["tasks"].append({
+                    "taskId": t.get("taskId"), "name": t.get("name"),
+                    "template": t.get("template"), "target": t.get("target"),
+                    "reward": t.get("reward"),
+                    "progress": p.get("progress", 0),
+                    "claimed": bool(p.get("claimed")),
+                    "achievedAt": p.get("achievedAt", 0),
+                    "done": bool(p.get("done")),
+                })
+        except Exception as e:  # noqa: BLE001
+            diaglog.log("feature_tasks_error", "%r" % (e,))
+        try:
+            out["shop"] = self.db.shop_list(True).get("items", [])
+        except Exception as e:  # noqa: BLE001
+            diaglog.log("feature_shop_error", "%r" % (e,))
+        try:
+            rules = self.db.bond_list(True).get("items", [])
+            eff = self.db.bond_effective(klass, student) or {}
+            active_ids = {a.get("bondId") for a in (eff.get("active") or [])}
+            for b in rules:
+                out["bonds"].append({
+                    "bondId": b.get("bondId"), "name": b.get("name"),
+                    "requirement": b.get("requirement"),
+                    "effect": b.get("effect"),
+                    "active": b.get("bondId") in active_ids,
+                })
+        except Exception as e:  # noqa: BLE001
+            diaglog.log("feature_bond_error", "%r" % (e,))
+        return out
+
     async def _on_pet_op(self, msg, ip):
         """5.3.1 学生端宠物操作（TCP 小信令，不新增端口）。"""
         klass = str(msg.get("klass") or "").strip()
@@ -612,6 +675,20 @@ class TeacherServer:
                     self.db.pet_inherit, klass, student,
                     str(msg.get("fromPetId") or ""),
                     str(msg.get("toPetId") or ""))
+            elif action == "claim_task":
+                # ★ 5.6.0 课堂任务领奖（幂等：重复领取返回 duplicate，不重复发）
+                result = await asyncio.to_thread(
+                    self.db.task_claim, klass, student,
+                    str(msg.get("taskId") or ""))
+            elif action == "buy":
+                # ★ 5.6.0 碎片商店兑换（价格/库存/限购校验都在数据层一把锁内）
+                result = await asyncio.to_thread(
+                    self.db.shop_buy, klass, student,
+                    str(msg.get("sku") or msg.get("itemId") or ""))
+            elif action == "feature_state":
+                # ★ 5.6.0 学生端只读三块：任务（含本人进度）、商店、羁绊（含激活态）
+                result = await asyncio.to_thread(
+                    self._feature_state_for, klass, student)
             else:
                 result = {"ok": False, "error": "BAD_ACTION"}
         except Exception as exc:

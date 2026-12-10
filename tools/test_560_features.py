@@ -1,0 +1,102 @@
+# -*- coding: utf-8 -*-
+"""5.6.0 回归：课堂任务 / 碎片商店 / 宠物羁绊数据层。"""
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from src.teacher.db import TeacherDB  # noqa: E402
+
+
+def main():
+    d = TeacherDB(Path(tempfile.mkdtemp()) / "features.db")
+
+    # ---------- A. 课堂任务：建任务 → 交卷达成 → 幂等领取发奖 ----------
+    r = d.task_create("26", "correct_n", "做对两题", 2, 3, 5, 1,
+                      "all", "task-correct")
+    assert r["ok"] and r["taskId"] == "task-correct"
+    assert d.task_create("26", "correct_n", "重复", 1, task_id="task-correct")["error"] == "DUPLICATE"
+    assert any(x["taskId"] == "task-correct" for x in d.task_list("26", True)["items"])
+
+    for qid in (101, 102):
+        assert d.add({"klass": "26", "student": "甲", "qid": qid,
+                      "score": 10, "total": 10, "rid": "f-%d" % qid},
+                     "172.16.15.3") is True
+        d.task_report("26", "甲", qid, True, 1, 100)
+    prog = [x for x in d.task_progress("26")["items"]
+            if x["taskId"] == "task-correct" and x["student"] == "甲"]
+    assert prog and prog[0]["done"] and prog[0]["progress"] >= 2
+
+    before = d.pet_wallet("26", "甲")
+    c1 = d.task_claim("26", "甲", "task-correct")
+    assert c1["ok"] and not c1.get("duplicate")
+    after = d.pet_wallet("26", "甲")
+    assert (after["points"] - before["points"], after["shards"] - before["shards"],
+            after["eggs"] - before["eggs"]) == (3, 5, 1)
+    c2 = d.task_claim("26", "甲", "task-correct")
+    assert c2["ok"] and c2.get("duplicate")
+    assert d.pet_wallet("26", "甲") == after
+
+    # 连续全对 / 指定题 / 未达成拒绝
+    d.task_create("26", "streak", "连对三题", 3, 1, 0, 0, '["乙"]', "task-streak")
+    # streak 参数恒为 0，判定完全由 reports 内部连续全对计数驱动
+    d.task_report("26", "乙", 201, True, 0, 100)
+    assert d.task_claim("26", "乙", "task-streak")["error"] == "NOT_ACHIEVED"
+    for qid in (201, 202, 203):
+        assert d.add({"klass": "26", "student": "乙", "qid": qid,
+                      "score": 10, "total": 10, "rid": "f-%d" % qid},
+                     "172.16.15.3") is True
+        d.task_report("26", "乙", qid, True, 0, 100)
+    assert d.task_claim("26", "乙", "task-streak")["ok"]
+    d.task_create("26", "question", "攻克难题", 999, 2, 0, 0, "all", "task-q")
+    d.task_report("26", "甲", 998, False, 0, 50)
+    assert d.task_claim("26", "甲", "task-q")["error"] == "NOT_ACHIEVED"
+    d.task_report("26", "甲", 999, True, 1, 100)
+    assert d.task_claim("26", "甲", "task-q")["ok"]
+    assert len(d.task_end_class("26")["ended"]) == 3
+    assert d.task_list("26", True)["items"] == []
+    assert len(d.task_list("26", False)["items"]) == 3
+
+    # ---------- B. 碎片商店：余额不足 → 购买 → 限购 ----------
+    s = d.shop_set([{"sku": "draw-1", "name": "抽卡券", "kind": "draw_ticket",
+                     "priceShards": 5, "limitPer": "1/day", "stock": 3,
+                     "payload": {"count": 2}}])
+    assert s["ok"] and s["count"] == 1
+    assert d.shop_list()["items"][0]["sku"] == "draw-1"
+    assert d.shop_buy("26", "乙", "draw-1")["error"] == "NOT_ENOUGH"
+    d.pet_grant("26", "乙", "shards", 20, "", "test")
+    b = d.shop_buy("26", "乙", "draw-1")
+    assert b["ok"] and b["granted"]["drawCount"] == 2
+    assert d.pet_wallet("26", "乙")["shards"] == 15
+    assert d.pet_wallet("26", "乙")["drawCount"] == 2
+    assert d.shop_buy("26", "乙", "draw-1")["error"] == "LIMIT"
+    led = d.pet_ledger("26", "乙", limit=100)
+    assert sum(1 for x in led if x["kind"] == "shop_buy") == 1
+
+    d.shop_set([{"sku": "egg-1", "name": "蛋", "kind": "egg",
+                 "price_shards": 1, "stock": 1}])
+    assert d.shop_buy("26", "乙", "egg-1")["ok"]
+    assert d.shop_buy("26", "丙", "egg-1")["error"] == "NO_STOCK"
+
+    # ---------- C. 羁绊：拥有指定宠物后生效 ----------
+    rules = [{"bondId": "b-pets", "name": "宠物羁绊",
+              "requirement": {"pets": ["animal_01"]},
+              "effect": {"shards": 1, "egg_rate": 0.05, "pity": -1}},
+             {"bondId": "b-rare", "name": "稀有羁绊",
+              "requirement": {"rarity": "rare", "count": 1},
+              "effect": {"shards": 2}}]
+    assert d.bond_set(rules)["ok"]
+    assert len(d.bond_list()["items"]) == 2
+    assert d.bond_effective("26", "丙")["active"] == []
+    d.pet_grant("26", "丙", "pet", 0, pet_id="animal_01")
+    eff = d.bond_effective("26", "丙")
+    assert (eff["shards"], eff["egg_rate"], eff["pity"]) == (3, 0.05, -1), eff
+    assert {x["bondId"] for x in eff["active"]} == {"b-pets", "b-rare"}
+
+    print("test_560_features OK")
+
+
+if __name__ == "__main__":
+    main()

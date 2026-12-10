@@ -296,6 +296,36 @@ CREATE TABLE IF NOT EXISTS data_maintenance_log(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     action TEXT NOT NULL, detail TEXT NOT NULL,
     operator TEXT DEFAULT 'teacher', created_at INTEGER NOT NULL);
+-- ★ 5.6.0 课堂任务：task_id 全局唯一（uuid），round_key 每堂课由下课接口清零。
+CREATE TABLE IF NOT EXISTS class_task(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    klass TEXT NOT NULL, task_id TEXT NOT NULL UNIQUE,
+    template TEXT NOT NULL, name TEXT NOT NULL, target INTEGER NOT NULL,
+    reward_points INTEGER DEFAULT 0, reward_shards INTEGER DEFAULT 0,
+    reward_eggs INTEGER DEFAULT 0,
+    audience TEXT DEFAULT 'all', round_key INTEGER DEFAULT 0,
+    status TEXT DEFAULT 'active',
+    created_at INTEGER NOT NULL, ended_at INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS class_task_progress(
+    task_id TEXT NOT NULL, klass TEXT NOT NULL, student TEXT NOT NULL,
+    progress INTEGER DEFAULT 0, claimed INTEGER DEFAULT 0,
+    achieved_at INTEGER DEFAULT 0,
+    PRIMARY KEY(task_id, klass, student));
+-- ★ 5.6.0 碎片商店与羁绊：限购流水 + 教师配置。
+CREATE TABLE IF NOT EXISTS shop_item(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, sku TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL, kind TEXT NOT NULL,
+    price_shards INTEGER NOT NULL, limit_per TEXT DEFAULT '',
+    stock INTEGER DEFAULT -1, enabled INTEGER DEFAULT 1,
+    payload TEXT DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS bond_rule(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, bond_id TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL, requirement TEXT NOT NULL, effect TEXT NOT NULL,
+    enabled INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS shop_purchase(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, sku TEXT NOT NULL,
+    klass TEXT, student TEXT, created_at INTEGER NOT NULL,
+    UNIQUE(sku, klass, student, created_at));
 """
 
 # ★ 索引**单独一段、在补完老库缺列之后**再建。
@@ -332,6 +362,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_rid
 CREATE INDEX IF NOT EXISTS idx_seen_klass ON seen(klass);
 CREATE INDEX IF NOT EXISTS idx_calls_who ON calls(klass, student);
 CREATE INDEX IF NOT EXISTS idx_calls_ts ON calls(ts);
+-- 5.6.0：任务/商店/羁绊的高频查询路径。
+CREATE INDEX IF NOT EXISTS idx_task_klass_status ON class_task(klass, status);
+CREATE INDEX IF NOT EXISTS idx_task_progress_who ON class_task_progress(klass, student);
+CREATE INDEX IF NOT EXISTS idx_shop_purchase_lookup
+    ON shop_purchase(sku, klass, student, created_at);
 """
 
 

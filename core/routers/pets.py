@@ -86,6 +86,93 @@ def student_pet_inherit(body: dict):
 
 
 # --------------------------------------------------------------------------
+# 5.6.0：学生端任务 / 商店 / 羁绊
+#
+# 与宠物钱包一样，学生端不直连 TeacherDB：身份由 reporter._me() 自动带上，
+# 数据走教师机 TCP 的 pet_op 通道（不新增端口）。教师机离线时返回空列表，
+# 前端静默降级为"暂无数据"，不弹打扰学生的错误框。
+# 约定的 op：feature_state（读）、claim_task（领奖）、buy（兑换）。
+# --------------------------------------------------------------------------
+def _feature_state() -> dict:
+    """从最近一次轮询缓存或教师机取三块只读数据。"""
+    from src import reporter
+    getter = getattr(reporter, "feature_info", None)
+    if callable(getter):
+        try:
+            data = getter() or {}
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    result = reporter.pet_op("feature_state")
+    if isinstance(result, dict) and result.get("ok"):
+        data = result.get("data") or result.get("features") or result
+        if isinstance(data, dict):
+            return data
+    return {}
+
+
+def _feature_items(key: str) -> list:
+    data = _feature_state()
+    for source in (data.get(key), data):
+        if isinstance(source, list):
+            return source
+        if isinstance(source, dict) and isinstance(source.get("items"), list):
+            return source["items"]
+    return []
+
+
+@router.get("/student/tasks")
+def student_tasks():
+    """当前学生可见的课堂任务（完成判定在教师机，本地只做展示）。"""
+    return {"ok": True, "data": {"items": _feature_items("tasks")}}
+
+
+@router.get("/student/shop")
+def student_shop():
+    """碎片商店：只返回教师端启用且在库存/限购内的商品。"""
+    return {"ok": True, "data": {"items": _feature_items("shop")}}
+
+
+@router.get("/student/bonds")
+def student_bonds():
+    """宠物羁绊：含已激活状态与还差几只，数值由教师机算好。"""
+    return {"ok": True, "data": {"items": _feature_items("bonds")}}
+
+
+@router.post("/student/tasks/claim")
+def student_task_claim(body: dict):
+    """领取任务奖励（教师机按 taskId + 学生身份幂等发放）。"""
+    return _op("claim_task", taskId=str((body or {}).get("taskId") or ""))
+
+
+@router.post("/student/shop/buy")
+def student_shop_buy(body: dict):
+    """花碎片兑换商品；价格护栏与余额校验都在教师机。"""
+    d = body or {}
+    try:
+        qty = max(1, min(99, int(d.get("qty") or 1)))
+    except (TypeError, ValueError):
+        qty = 1
+    sku = str(d.get("sku") or d.get("itemId") or "")
+    return _op("buy", sku=sku, qty=qty)
+
+
+@router.post("/student/pet/op")
+def student_pet_op(body: dict):
+    """统一 op 入口（学生端已有一处调用时使用）；非 5.6.0 action 原样转发。"""
+    d = body or {}
+    action = str(d.get("action") or "")
+    if action == "feature_state":
+        return {"ok": True, "data": _feature_state()}
+    if action == "claim_task":
+        return student_task_claim(d)
+    if action == "buy":
+        return student_shop_buy(d)
+    return _op(action, **{k: v for k, v in d.items() if k != "action"})
+
+
+# --------------------------------------------------------------------------
 # 教师端
 # --------------------------------------------------------------------------
 @router.get("/teacher/pet/overview")

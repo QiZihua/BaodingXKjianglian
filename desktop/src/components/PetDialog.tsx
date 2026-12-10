@@ -1,16 +1,37 @@
-/* 学生端宠物面板（5.3.2）：抽卡 / 养成两页壳，共用同一份星余额。 */
+/* 学生端宠物面板（5.6.0）：抽卡 / 养成 / 任务 / 商店 / 羁绊共用星与碎片。 */
 import { useCallback, useEffect, useState } from "react";
 import Modal from "@/components/Modal";
-import { Badge } from "@/components/ui/kit";
+import { BoltIcon, BondLinkIcon, PawIcon, StoreIcon, TaskTargetIcon } from "@/components/icons";
 import PetDrawPage from "@/components/pet/PetDrawPage";
 import PetTrainPage from "@/components/pet/PetTrainPage";
+import PetTaskPage, { PetWalletBar } from "@/components/pet/PetTaskPage";
+import PetShopPage from "@/components/pet/PetShopPage";
+import PetBondPage from "@/components/pet/PetBondPage";
 import PetToastStack, { usePetToasts, type PetToastTone } from "@/components/pet/PetToast";
-import { petApi, petNum, type PetResult, type PetState } from "@/lib/apiPets";
+import {
+  isPetOfflineError, petApi, petNum, type PetOpResult, type PetResult, type PetState,
+} from "@/lib/apiPets";
 
-type Tab = "draw" | "train";
+type Tab = "draw" | "train" | "task" | "shop" | "bond";
+const TAB_ITEMS: { key: Tab; label: string; hint: string }[] = [
+  { key: "draw", label: "抽奖", hint: "召集新伙伴" },
+  { key: "train", label: "养成", hint: "培养当前伙伴" },
+  { key: "task", label: "任务", hint: "课堂任务与奖励" },
+  { key: "shop", label: "商店", hint: "碎片兑换" },
+  { key: "bond", label: "羁绊", hint: "收集进度与激活效果" },
+];
 const OP_LABELS: Record<string, string> = {
   draw: "抽卡", hatch: "孵化", train: "训练", evolve: "进化", inherit: "继承", equip: "佩戴",
+  claim_task: "领取任务", buy: "碎片兑换",
 };
+
+function TabIcon({ tab, className }: { tab: Tab; className?: string }) {
+  if (tab === "draw") return <BoltIcon className={className} />;
+  if (tab === "train") return <PawIcon className={className} />;
+  if (tab === "task") return <TaskTargetIcon className={className} />;
+  if (tab === "shop") return <StoreIcon className={className} />;
+  return <BondLinkIcon className={className} />;
+}
 
 function successToast(kind: string, r: PetResult, fallback: string, shardCost: number, trainRand: number): {
   message: string; detail?: string; tone: PetToastTone;
@@ -56,7 +77,15 @@ export default function PetDialog({
       setState(s);
       setSelected((cur) => cur || s.owned[0]?.petId || "");
     } catch (e) {
-      toasts.push({ message: "读取宠物数据失败", detail: (e as Error).message, tone: "danger" });
+      /* 5.5.2：内核重启期间所有请求都会失败，静默等下一次轮询恢复 */
+      if (isPetOfflineError(e)) return;
+      const err = e as { code?: string; message?: string };
+      const badConfig = err.code === "BAD_CONFIG";
+      toasts.push({
+        message: badConfig ? "老师配置有误，请稍后再试" : "读取宠物数据失败",
+        detail: badConfig ? "已保留当前余额，可联系老师调整配置" : err.message,
+        tone: "danger",
+      });
     }
   }, [toasts.push]);
 
@@ -83,8 +112,11 @@ export default function PetDialog({
       await refresh();
     } catch (e) {
       const err = e as { code?: string; message?: string };
+      const badConfig = err.code === "BAD_CONFIG";
       toasts.push({
-        message: err.message || "操作失败",
+        message: badConfig ? "老师配置有误，请稍后再试" : err.message || "操作失败",
+        detail: badConfig ? "已保留当前余额，可联系老师调整配置"
+          : err.code === "LOCKED" ? "老师已限制这项操作" : undefined,
         tone: err.code === "LOCKED" ? "danger" : "warn",
       });
     } finally {
@@ -92,24 +124,54 @@ export default function PetDialog({
     }
   };
 
-  const w = state?.wallet;
-  const pity = petNum((state?.config || {}) as Record<string, unknown>, "pity_draws");
+  /** 5.6.0：领任务 / 买商品走同一 op 通道；返回是否成功，供二次确认框决定是否关闭 */
+  const runPetOp = useCallback(async (
+    kind: "claim_task" | "buy", fn: () => Promise<PetOpResult>, fallback: string,
+  ): Promise<boolean> => {
+    setBusy(true);
+    try {
+      const r = await fn();
+      if (r.ok === false) {
+        toasts.push({
+          message: r.reason || r.error || "操作未完成",
+          detail: r.error === "BAD_CONFIG" ? "老师配置有误，请联系老师调整" : undefined,
+          tone: r.error === "LOCKED" ? "danger" : "warn",
+        });
+        return false;
+      }
+      toasts.push({
+        message: r.message || fallback,
+        detail: r.wallet ? `当前碎片 ${r.wallet.shards}` : undefined,
+        tone: "ok",
+      });
+      await refresh();
+      return true;
+    } catch (e) {
+      if (!isPetOfflineError(e)) {
+        const err = e as { code?: string; message?: string };
+        const badConfig = err.code === "BAD_CONFIG";
+        toasts.push({
+          message: badConfig ? "老师配置有误，请稍后再试" : err.message || "操作失败",
+          detail: badConfig ? "已保留当前余额，可联系老师调整配置" : undefined,
+          tone: err.code === "LOCKED" ? "danger" : "warn",
+        });
+      }
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, [refresh, toasts.push]);
+
   const access = state?.access;
   const closedOps = access && !access.locked
     ? Object.entries(access.ops || {}).filter(([, v]) => !v).map(([k]) => OP_LABELS[k] || k)
     : [];
 
   return (
-    <Modal title="我的宠物" subtitle="抽卡与养成共用星 · 先养当前伙伴，再考虑新伙伴" width={900} onClose={onClose}>
+    <Modal title="我的宠物" subtitle="抽奖 / 养成 / 任务 / 商店 / 羁绊共用星与碎片" width={900} onClose={onClose}>
       <PetToastStack items={toasts.items} onRemove={toasts.remove} />
 
-      <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-line bg-card-alt px-3 py-2 text-[12px]">
-        <Badge tone="brand">★ {w?.points ?? 0}</Badge>
-        <Badge>碎片 {w?.shards ?? 0}</Badge>
-        <Badge tone="ok">蛋 {w?.eggs ?? 0}</Badge>
-        <Badge tone="warn">保底 {w?.pityCount ?? 0}/{pity}</Badge>
-        <span className="ml-auto text-ink-sub">图鉴 {state?.owned.length ?? 0}/{state?.catalog.length ?? 0}</span>
-      </div>
+      <PetWalletBar state={state} />
 
       {access?.locked ? (
         <div className="mt-3 rounded-[10px] border border-warn bg-warn-soft px-3 py-2 text-[12px]">
@@ -127,17 +189,21 @@ export default function PetDialog({
         </div>
       ) : null}
 
-      <div className="mt-3 flex gap-1.5">
-        <button type="button" onClick={() => setTab("draw")}
-          className={`rounded-[8px] border px-3 py-1.5 text-[12px] ${tab === "draw"
-            ? "border-brand bg-brand-soft text-brand" : "border-line text-ink-sub"}`}>
-          抽卡 · 召集伙伴
-        </button>
-        <button type="button" onClick={() => setTab("train")}
-          className={`rounded-[8px] border px-3 py-1.5 text-[12px] ${tab === "train"
-            ? "border-brand bg-brand-soft text-brand" : "border-line text-ink-sub"}`}>
-          养成 · 培养当前伙伴
-        </button>
+      <div className="mt-3 flex gap-1.5 overflow-x-auto border-b border-line pb-1.5">
+        {TAB_ITEMS.map((t) => (
+          <button
+            key={t.key} type="button" title={t.hint}
+            onClick={() => setTab(t.key)}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-[8px] border px-3 py-1.5 text-[12px] ${
+              tab === t.key
+                ? "border-brand bg-brand-soft text-brand"
+                : "border-transparent text-ink-sub hover:bg-card-alt"
+            }`}
+          >
+            <TabIcon tab={t.key} className="h-3.5 w-3.5" />
+            {t.label}
+          </button>
+        ))}
       </div>
 
       <div className="mt-3">
@@ -148,7 +214,7 @@ export default function PetDialog({
             onOpenEgg={() => void run("hatch", () => petApi.openEgg(), "开蛋完成")}
             onGoTrain={(petId) => { setSelected(petId); setTab("train"); }}
           />
-        ) : (
+        ) : tab === "train" ? (
           <PetTrainPage
             state={state} selected={selected} onSelect={setSelected}
             busy={busy} result={result} access={access}
@@ -163,6 +229,18 @@ export default function PetDialog({
               "inherit", () => petApi.inherit(fromPetId, toPetId), "培养已按 80% 继承")}
             onGoDraw={() => setTab("draw")}
           />
+        ) : tab === "task" ? (
+          <PetTaskPage
+            state={state} access={access} busy={busy} showWallet={false}
+            onClaim={(taskId) => runPetOp("claim_task", () => petApi.claimTask(taskId), "奖励已领取")}
+          />
+        ) : tab === "shop" ? (
+          <PetShopPage
+            state={state} busy={busy}
+            onBuy={(sku) => runPetOp("buy", () => petApi.buy(sku), "兑换成功")}
+          />
+        ) : (
+          <PetBondPage state={state} />
         )}
       </div>
 

@@ -49,7 +49,11 @@ RULES = {
 }
 
 PROTECTED_TABLES = {"flags", "kpoint_map", "identity_map", "seen", "assign",
-                    "assign_points", "teach_progress", "pet_config"}
+                    "assign_points", "teach_progress", "pet_config",
+                    # ★ 5.6.0：课堂任务 / 商店 / 羁绊是运行态配置与发放凭据，
+                    #   数据源维护里要可见且不可误删（data_inventory 会列出全部表）。
+                    "class_task", "class_task_progress", "shop_item",
+                    "bond_rule", "shop_purchase"}
 
 
 def _changed(_db, action: str, **detail) -> None:
