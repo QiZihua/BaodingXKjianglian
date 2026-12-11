@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import Modal from "@/components/Modal";
 import { Button } from "@/components/ui/kit";
 
@@ -31,6 +31,16 @@ export default function ConfirmDialog({
   onOk: () => void;
   onCancel: () => void;
 }) {
+  /* ★ 5.8.3 审查修复：确认框是"可取消"的，键盘用户按 ESC 应当等同点「取消」。
+     Modal 本身刻意不响应 ESC（身份登记等不可关闭场景要拦住），所以这一层单独补。 */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+
   return (
     <Modal
       title={title}

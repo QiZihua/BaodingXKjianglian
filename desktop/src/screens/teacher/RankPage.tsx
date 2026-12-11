@@ -188,7 +188,9 @@ export default function RankPage({
 
       {ranked.length > 0 ? (
         <Card className="overflow-hidden">
-          <table className="w-full text-[13px]">
+          {/* ★ 5.8.3 审查修复：6 列表格加横向滚动兜底，窄窗口不再挤压换行 */}
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[560px] text-[13px]">
             <thead>
               <tr className="border-b border-line bg-card-alt text-left text-[12px] text-ink-sub">
                 <th className="w-[64px] px-3 py-2 font-medium">名次</th>
@@ -239,6 +241,7 @@ export default function RankPage({
               })}
             </tbody>
           </table>
+          </div>
         </Card>
       ) : null}
     </>

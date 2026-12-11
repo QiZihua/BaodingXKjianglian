@@ -730,40 +730,6 @@ export function TextArea({
   );
 }
 
-/** 可点击的开关（真正能点的） */
-export function Toggle({
-  on,
-  onChange,
-  disabled,
-  title,
-}: {
-  on: boolean;
-  onChange: (v: boolean) => void;
-  disabled?: boolean;
-  title?: string;
-}) {
-  return (
-    <button
-      type="button"
-      title={title}
-      disabled={disabled}
-      onClick={() => onChange(!on)}
-      className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
-        on ? "bg-brand" : "bg-line-strong",
-        disabled && "opacity-50 cursor-not-allowed",
-      )}
-    >
-      <span
-        className={cn(
-          "absolute h-4 w-4 rounded-full bg-white shadow transition-all",
-          on ? "left-[18px]" : "left-0.5",
-        )}
-      />
-    </button>
-  );
-}
-
 /** 骨架屏（5.1.0）：已知布局时用它代替"正在读取…"那句文本。
  *  轮询刷新不要用 —— 只有首屏没数据时才铺。 */
 export function Skeleton({

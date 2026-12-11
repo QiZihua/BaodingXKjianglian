@@ -1404,8 +1404,26 @@ export default function TeacherMain() {
           subtitle="班级必须填、而且只能填数字（学生端填的是同一个数字）。上课后学生登记的班级与它不一致会被拒绝。"
           onClose={() => setSessionOpen(false)}
           width={440}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setSessionOpen(false)}>
+                取消
+              </Button>
+              <Button
+                variant="primary"
+                className="ml-auto"
+                loading={sessionBusy}
+                onClick={() => void submitSessionStart()}
+              >
+                开始上课
+              </Button>
+            </>
+          }
         >
-          <div className="flex flex-col gap-3.5 px-5 py-4">
+          {/* ★ 5.8.3 审查修复：内容不再自包 px-5 py-4（Modal body 已有该内边距，
+              以前叠加成左右各 40px、上下重复）；footer 改用 Modal 的 footer 槽，
+              按钮固定在底部，长内容滚动时不会跟着滚走。 */}
+          <div className="flex flex-col gap-3.5">
             <div className="flex flex-col gap-1.5">
               <span className="text-[12px] text-ink-faint">
                 班级 <span className="text-danger">*</span>
@@ -1583,18 +1601,6 @@ export default function TeacherMain() {
               （纯文本、不带姓名，可直接发给学生课后复习；本堂无错题则不生成）。
               下发 / 小组竞赛 / 分组 / 积分全部重置，班级与机号范围会保留。
             </p>
-          </div>
-          <div className="flex justify-end gap-2 border-t border-line bg-bg px-5 py-3">
-            <Button variant="ghost" onClick={() => setSessionOpen(false)}>
-              取消
-            </Button>
-            <Button
-              variant="primary"
-              loading={sessionBusy}
-              onClick={() => void submitSessionStart()}
-            >
-              开始上课
-            </Button>
           </div>
         </Modal>
       ) : null}

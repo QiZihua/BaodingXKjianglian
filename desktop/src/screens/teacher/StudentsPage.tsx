@@ -732,8 +732,19 @@ export default function StudentsPage({
   }, [view, undo]);
 
   if (loading && students.length === 0) {
+    /* ★ 5.8.3 审查修复：与 ProgressPage 等页面统一为骨架屏。
+       以前这里是一行"正在读取学生名单…"，加载完成的瞬间整页从一行字变成
+       几十张卡片，视觉跳变明显；骨架卡让首屏高度基本稳定（降低 CLS）。 */
     return (
-      <div className="py-16 text-center text-[13px] text-ink-faint">正在读取学生名单…</div>
+      <div className="space-y-3" aria-busy="true" aria-label="正在读取学生名单">
+        <div className="h-7 w-40 animate-pulse rounded-[8px] bg-card-alt" />
+        <div className="h-9 animate-pulse rounded-[8px] border border-line bg-card" />
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+          {Array.from({ length: 8 }, (_, i) => (
+            <div key={i} className="h-[120px] animate-pulse rounded-[12px] border border-line bg-card" />
+          ))}
+        </div>
+      </div>
     );
   }
 

@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Button } from "@/components/ui/kit";
+import { useFocusTrap } from "@/components/ui/focusTrap";
 
 /* 通用模态外壳 —— 2026-11-12 交互规范：**仅用于不可逆重大操作**。
 
@@ -34,16 +35,27 @@ export default function Modal({
   /** false = 连头部关闭按钮也隐藏（身份登记等不可跳过场景） */
   dismissible?: boolean;
 }) {
+  /* ★ 5.8.3 审查修复：补全对话框语义 + 焦点陷阱。
+     以前 Modal 只是视觉覆盖层，没有 role=dialog / aria-modal，键盘 Tab 能跑到
+     被遮住的侧栏和列表上（27 个调用点全受影响）。这里补齐语义，并用
+     useFocusTrap 把焦点锁在弹窗内，关闭时归还给触发按钮。 */
+  const titleId = useId();
+  const dialogRef = useFocusTrap<HTMLDivElement>(true);
   return (
     <div className="anim-fade-in absolute inset-0 z-30 flex items-center justify-center bg-overlay/35 p-6">
       <div
-        className="anim-pop-in flex max-h-[86%] flex-col overflow-hidden rounded-[12px] border border-line bg-card shadow-[0_18px_60px_rgba(27,34,51,.28)]"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="anim-pop-in flex max-h-[86%] w-full flex-col overflow-hidden rounded-[12px] border border-line bg-card shadow-[0_18px_60px_rgba(27,34,51,.28)] outline-none"
         style={{ width: "100%", maxWidth: width }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3 border-b border-line px-5 py-4">
           <div className="min-w-0">
-            <div className="text-[15px] font-semibold tracking-tight">{title}</div>
+            <div id={titleId} className="text-[15px] font-semibold tracking-tight">{title}</div>
             {subtitle ? (
               <div className="mt-1 text-[12px] leading-5 text-ink-sub">
                 {subtitle}

@@ -26,6 +26,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
+import { useFocusTrap } from "@/components/ui/focusTrap";
 
 /* ============================================================ Toast */
 
@@ -431,6 +432,8 @@ export function Drawer({
       彻底拉开与系统标题栏 X 的距离；ESC 仍然可关。 */
   footerClose?: string;
 }) {
+  /* ★ 5.8.3 审查修复：抽屉也加焦点陷阱，Tab 不会跑到被遮住的主界面。 */
+  const trapRef = useFocusTrap<HTMLDivElement>(open);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -445,9 +448,11 @@ export function Drawer({
     <>
       <div className="anim-mask-in fixed inset-0 z-[40] bg-overlay/35" />
       <div
+        ref={trapRef}
         role="dialog"
         aria-modal="true"
-        className="anim-drawer-in fixed right-0 top-0 z-[50] flex h-full flex-col border-l border-line bg-card shadow-[-12px_0_36px_rgba(27,34,51,.18)]"
+        tabIndex={-1}
+        className="anim-drawer-in fixed right-0 top-0 z-[50] flex h-full flex-col border-l border-line bg-card shadow-[-12px_0_36px_rgba(27,34,51,.18)] outline-none"
         style={{ width: `min(100vw, ${width}px)` }}
       >
         <div className="flex shrink-0 items-start gap-3 border-b border-line px-4 py-3">
