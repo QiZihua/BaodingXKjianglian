@@ -485,7 +485,7 @@ export default function RosterPage({
               ariaLabel="批量粘贴名单，一行一人"
               ariaDescribedBy="roster-paste-hint"
             />
-            <div id="roster-paste-hint" className="text-[10.5px] text-ink-faint">
+            <div id="roster-paste-hint" className="text-[11px] text-ink-faint">
               支持空格、逗号、顿号、分号分隔；班级必须是数字。
             </div>
             <div className="flex gap-2">
@@ -518,13 +518,13 @@ export default function RosterPage({
                 </div>
                 <div className="thin-scroll max-h-[150px] overflow-y-auto">
                   {/* ★ 5.1.1：预览也要有表头 —— 不然"3 张三"两列各是什么全靠猜 */}
-                  <div className="flex gap-2 border-b border-line/70 pb-1 text-[10.5px] text-ink-faint">
+                  <div className="flex gap-2 border-b border-line/70 pb-1 text-[11px] text-ink-faint">
                     <span className="w-[64px] shrink-0">班级</span>
                     <span className="min-w-0 flex-1">姓名</span>
                     <span className="shrink-0">机号</span>
                   </div>
                   {preview.slice(0, 60).map((r, i) => (
-                    <div key={i} className="flex gap-2 py-[3px] text-[11.5px] leading-5">
+                    <div key={i} className="flex gap-2 py-[3px] text-[12px] leading-5">
                       <span className="tnum w-[64px] shrink-0 truncate text-ink-sub">{r[0] || "—"}</span>
                       <span className="min-w-0 flex-1 truncate">{r[1] || "—"}</span>
                       <span className="shrink-0 text-ink-faint">{r[2] || ""}</span>
@@ -566,7 +566,7 @@ export default function RosterPage({
             {adding ? (
               <div className="border-b border-line bg-brand-soft/40 px-4 py-2">
                 <div className="flex flex-wrap items-end gap-2">
-                  <label className="flex flex-col gap-1 text-[10.5px] text-ink-faint">
+                  <label className="flex flex-col gap-1 text-[11px] text-ink-faint">
                     <span>班级 <span className="text-danger" aria-hidden>*</span></span>
                     <TextInput
                       value={addDraft.klass}
@@ -581,7 +581,7 @@ export default function RosterPage({
                       onBlur={() => setAddTouched(true)}
                     />
                   </label>
-                  <label className="flex flex-col gap-1 text-[10.5px] text-ink-faint">
+                  <label className="flex flex-col gap-1 text-[11px] text-ink-faint">
                     <span>姓名 <span className="text-danger" aria-hidden>*</span></span>
                     <TextInput
                       value={addDraft.student}
@@ -595,7 +595,7 @@ export default function RosterPage({
                       onBlur={() => setAddTouched(true)}
                     />
                   </label>
-                  <label className="flex flex-col gap-1 text-[10.5px] text-ink-faint">
+                  <label className="flex flex-col gap-1 text-[11px] text-ink-faint">
                     <span>机号 <span className="text-ink-faint/70">（可选）</span></span>
                     <TextInput
                       value={addDraft.seat}
@@ -635,7 +635,7 @@ export default function RosterPage({
                 hint="左边选 Excel，或从已有成绩生成；也可以直接粘贴「班级 姓名」"
               />
             ) : (
-              <table className="w-full border-collapse text-[12.5px]">
+              <table className="w-full border-collapse text-[13px]">
                 <thead className="sticky top-0 z-10 bg-card-alt text-ink-faint">
                   <tr>
                     <th className="px-4 py-2 text-left font-medium">班级</th>
@@ -691,7 +691,7 @@ export default function RosterPage({
                           <td className="px-2 py-2 font-medium">
                             {r.student}
                             {r.seq > 0 ? (
-                              <span className="ml-1 text-[10.5px] text-ink-faint">（同名 {r.seq + 1}）</span>
+                              <span className="ml-1 text-[11px] text-ink-faint">（同名 {r.seq + 1}）</span>
                             ) : null}
                           </td>
                           <td className="tnum px-2 py-2 text-ink-sub">{r.seat || "—"}</td>
@@ -742,14 +742,14 @@ export default function RosterPage({
           {/* 孤儿：已经上报过但不在名单里 */}
           {orphans.length > 0 ? (
             <div className="border-t border-line bg-warn-soft/30 px-4 py-2">
-              <div className="mb-1 text-[11.5px] font-medium text-warn">
+              <div className="mb-1 text-[12px] font-medium text-warn">
                 未在名单的自填名（{orphans.length}）— 学生已经用这个名字上报过
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {orphans.map((o) => (
                   <span
                     key={`${o.klass}-${o.student}`}
-                    className="inline-flex items-center gap-1 rounded-full border border-warn/30 bg-card px-2 py-0.5 text-[11.5px]"
+                    className="inline-flex items-center gap-1 rounded-full border border-warn/30 bg-card px-2 py-0.5 text-[12px]"
                   >
                     <span className="tnum text-ink-faint">{o.klass}</span>
                     {o.student}

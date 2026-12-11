@@ -177,7 +177,7 @@ export default function PetRulesDrawer({
     if (useRarity) {
       return (
         <div className="mt-1.5 flex items-center gap-2">
-          <span className="rounded-[6px] bg-rarity-shine-soft px-2 py-1 text-[11px] font-medium text-rarity-shine">
+          <span className="rounded-[8px] bg-rarity-shine-soft px-2 py-1 text-[11px] font-medium text-rarity-shine">
             任意{RARITY_LABEL[String(req.rarity)] || String(req.rarity)} × {Number(req.count) || 1} 只
           </span>
           <button type="button" className="text-[11px] text-brand-dark underline"
@@ -198,7 +198,7 @@ export default function PetRulesDrawer({
           {picked.length === 0 ? (
             <span className="text-[11px] text-ink-faint">还没选宠物 —— 学生凑齐后自动生效</span>
           ) : picked.map((id) => (
-            <span key={id} className="inline-flex items-center gap-1 rounded-[6px] bg-card border border-line px-2 py-0.5 text-[11px]">
+            <span key={id} className="inline-flex items-center gap-1 rounded-[8px] bg-card border border-line px-2 py-0.5 text-[11px]">
               {nameOf(id)}
               <button type="button" aria-label={`移除 ${nameOf(id)}`} title="移除"
                 className="text-ink-faint hover:text-danger"
@@ -206,7 +206,7 @@ export default function PetRulesDrawer({
             </span>
           ))}
           <button type="button"
-            className="rounded-[6px] border border-line-strong px-2 py-0.5 text-[11px] text-ink-sub hover:text-ink"
+            className="rounded-[8px] border border-line-strong px-2 py-0.5 text-[11px] text-ink-sub hover:text-ink"
             onClick={() => setPickerFor(open ? null : idx)}>
             {open ? "收起" : "＋ 选宠物"}
           </button>
@@ -220,7 +220,7 @@ export default function PetRulesDrawer({
               if (!items.length) return null;
               return (
                 <div key={cat} className="mb-1.5 last:mb-0">
-                  <div className="mb-1 text-[10px] text-ink-faint">{cat}</div>
+                  <div className="mb-1 text-[11px] text-ink-faint">{cat}</div>
                   <div className="flex flex-wrap gap-1">
                     {items.map((c) => {
                       const on = picked.includes(c.id);
@@ -229,7 +229,7 @@ export default function PetRulesDrawer({
                       return (
                         <button key={c.id} type="button" title={`${c.name}（${RARITY_LABEL[c.rarity] || c.rarity}）`}
                           onClick={() => toggle(c.id)}
-                          className={`rounded-[6px] border px-1.5 py-0.5 text-[11px] transition-colors ${tone} ${
+                          className={`rounded-[8px] border px-1.5 py-0.5 text-[11px] transition-colors ${tone} ${
                             on ? "border-brand bg-brand-soft font-medium" : "border-line hover:border-line-strong"}`}>
                           {c.name}
                         </button>
@@ -379,16 +379,16 @@ export default function PetRulesDrawer({
           <div className="grid grid-cols-2 gap-2">{MAIN.map(ruleField)}</div>
           <div className="mt-3 rounded-[8px] border border-line bg-card-alt p-2.5">
             <div className="mb-1.5 flex items-center gap-2">
-              <span className="text-[11.5px] font-medium text-ink-sub">开蛋稀有度</span>
-              <span className="text-[10.5px] text-ink-faint">三档之和需为 100%</span>
-              <span className="ml-auto text-[10.5px] tnum text-ink-faint">
+              <span className="text-[12px] font-medium text-ink-sub">开蛋稀有度</span>
+              <span className="text-[11px] text-ink-faint">三档之和需为 100%</span>
+              <span className="ml-auto text-[11px] tnum text-ink-faint">
                 合计 {Number(draft.rarity_normal || 0) + Number(draft.rarity_rare || 0) + Number(draft.rarity_shine || 0)}%
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2">
               {RARITY_FIELDS.map(rarityField)}
             </div>
-            <div className="mt-1.5 text-[10.5px] leading-4 text-ink-faint">
+            <div className="mt-1.5 text-[11px] leading-4 text-ink-faint">
               单只闪光的概率 = 闪光档 ÷ 该档宠物数（5 只）。10% 时约 50 个蛋出一只指定闪光。
             </div>
           </div>
@@ -413,19 +413,19 @@ export default function PetRulesDrawer({
               恢复默认商品
             </Button>
           </div>
-          <div className="mb-2 rounded-[8px] border border-brand/20 bg-brand-soft/40 px-2.5 py-1.5 text-[10.5px] leading-4 text-ink-sub">
+          <div className="mb-2 rounded-[8px] border border-brand/20 bg-brand-soft/40 px-2.5 py-1.5 text-[11px] leading-4 text-ink-sub">
             价格护栏：16 碎片直兑盲盒是 5.5.3 已验证的锚点，默认不涨价；保存时内核会校验 SKU、价格与库存。
           </div>
 
           {shopLoading && shopItems.length === 0 ? (
             <Skeleton lines={5} />
           ) : shopItems.length === 0 ? (
-            <div className="rounded-[8px] border border-dashed border-line px-3 py-8 text-center text-[11.5px] leading-5 text-ink-faint">
+            <div className="rounded-[8px] border border-dashed border-line px-3 py-8 text-center text-[12px] leading-5 text-ink-faint">
               还没有上架商品。点「恢复默认商品」即可一键上架 4 件常用商品。
             </div>
           ) : (
             <div className="space-y-2">
-              <div className="grid grid-cols-[1fr_90px_64px_72px_56px_56px] gap-1.5 px-1 text-[10px] text-ink-faint">
+              <div className="grid grid-cols-[1fr_90px_64px_72px_56px_56px] gap-1.5 px-1 text-[11px] text-ink-faint">
                 <span>商品</span><span>类型</span><span className="text-right">价格</span>
                 <span>限购</span><span className="text-right">库存</span><span>上架</span>
               </div>
@@ -433,14 +433,14 @@ export default function PetRulesDrawer({
                 <div key={it.sku || i} className="grid grid-cols-[1fr_90px_64px_72px_56px_56px] items-center gap-1.5 rounded-[8px] border border-line bg-card-alt p-1.5">
                   <div className="min-w-0">
                     <TextInput value={it.name} ariaLabel={`商品 ${i + 1} 名称`}
-                      onChange={(v) => patchShop(i, { name: v })} className="h-7 text-[11.5px]" />
-                    <div className="mt-0.5 truncate px-1 text-[10px] text-ink-faint" title={it.sku}>{it.sku}</div>
+                      onChange={(v) => patchShop(i, { name: v })} className="h-7 text-[12px]" />
+                    <div className="mt-0.5 truncate px-1 text-[11px] text-ink-faint" title={it.sku}>{it.sku}</div>
                   </div>
                   <Select value={it.kind} onChange={(v) => patchShop(i, { kind: v })}
                     options={KIND_OPTIONS} className="w-[90px]" ariaLabel={`商品 ${i + 1} 类型`} />
                   <TextInput value={String(it.priceShards ?? it.price_shards ?? 0)}
                     onChange={(v) => patchShop(i, { priceShards: Math.max(0, Number(v.replace(/[^0-9]/g, "")) || 0) })}
-                    inputMode="numeric" className="h-7 w-[64px] px-1.5 text-right text-[11.5px]"
+                    inputMode="numeric" className="h-7 w-[64px] px-1.5 text-right text-[12px]"
                     ariaLabel={`${it.name} 碎片价格`} />
                   <TextInput value={String(it.limitPer ?? it.limit_per ?? "")}
                     onChange={(v) => patchShop(i, { limitPer: v })}
@@ -448,7 +448,7 @@ export default function PetRulesDrawer({
                     ariaLabel={`${it.name} 限购`} />
                   <TextInput value={String(it.stock ?? -1)}
                     onChange={(v) => patchShop(i, { stock: Number(v.replace(/[^0-9-]/g, "")) || -1 })}
-                    className="h-7 w-[56px] px-1 text-right text-[11.5px]"
+                    className="h-7 w-[56px] px-1 text-right text-[12px]"
                     ariaLabel={`${it.name} 库存，-1 为不限`} title="-1 = 不限库存" />
                   <Checkbox checked={!!it.enabled} compact ariaLabel={`${it.name} 上架`}
                     onChange={(v) => patchShop(i, { enabled: v })} />
@@ -481,14 +481,14 @@ export default function PetRulesDrawer({
               新建羁绊
             </Button>
           </div>
-          <div className="mb-2 rounded-[8px] border border-warn/25 bg-warn-soft/40 px-2.5 py-1.5 text-[10.5px] leading-4 text-ink-sub">
+          <div className="mb-2 rounded-[8px] border border-warn/25 bg-warn-soft/40 px-2.5 py-1.5 text-[11px] leading-4 text-ink-sub">
             公平边界：羁绊只改学生侧数值，不进成绩与排名；同类效果相加并设上限（碎片 ≤+3、蛋率 ≤+15%、保底 ≥2）。
           </div>
 
           {bondLoading && bondRules.length === 0 ? (
             <Skeleton lines={4} />
           ) : bondRules.length === 0 ? (
-            <div className="rounded-[8px] border border-dashed border-line px-3 py-8 text-center text-[11.5px] leading-5 text-ink-faint">
+            <div className="rounded-[8px] border border-dashed border-line px-3 py-8 text-center text-[12px] leading-5 text-ink-faint">
               还没有羁绊规则。点「新建羁绊」配置第一条，学生凑齐宠物即自动生效。
             </div>
           ) : (
@@ -497,11 +497,11 @@ export default function PetRulesDrawer({
                 const req = (it.requirement && typeof it.requirement === "object") ? it.requirement : {};
                 const eff = it.effect || {};
                 return (
-                  <div key={it.bondId || i} className="rounded-[9px] border border-line bg-card-alt p-2.5">
+                  <div key={it.bondId || i} className="rounded-[12px] border border-line bg-card-alt p-2.5">
                     <div className="flex items-center gap-2">
                       <TextInput value={it.name} ariaLabel={`羁绊 ${i + 1} 名称`}
                         onChange={(v) => patchBond(i, { name: v })} className="h-7 flex-1 text-[12px]" />
-                      <span className="truncate text-[10px] text-ink-faint" title={it.bondId}>{it.bondId}</span>
+                      <span className="truncate text-[11px] text-ink-faint" title={it.bondId}>{it.bondId}</span>
                       <Checkbox checked={!!it.enabled} compact ariaLabel={`${it.name} 启用`}
                         onChange={(v) => patchBond(i, { enabled: v })} />
                     </div>
@@ -513,19 +513,19 @@ export default function PetRulesDrawer({
                       <Field label="碎片加成">
                         <TextInput value={String(eff.shards ?? 0)}
                           onChange={(v) => patchBond(i, { effect: { ...eff, shards: asNum(v) } })}
-                          className="h-7 px-1.5 text-center text-[11.5px]" ariaLabel={`${it.name} 碎片加成`} />
+                          className="h-7 px-1.5 text-center text-[12px]" ariaLabel={`${it.name} 碎片加成`} />
                       </Field>
                       <Field label="蛋率加成（%）">
                         <TextInput value={String(Math.round(asNum(eff.egg_rate) * 100))}
                           onChange={(v) => patchBond(i, {
                             effect: { ...eff, egg_rate: asNum(v) / 100 },
                           })}
-                          className="h-7 px-1.5 text-center text-[11.5px]" ariaLabel={`${it.name} 蛋率加成`} />
+                          className="h-7 px-1.5 text-center text-[12px]" ariaLabel={`${it.name} 蛋率加成`} />
                       </Field>
                       <Field label="保底变化">
                         <TextInput value={String(eff.pity ?? 0)}
                           onChange={(v) => patchBond(i, { effect: { ...eff, pity: asNum(v) } })}
-                          className="h-7 px-1.5 text-center text-[11.5px]" ariaLabel={`${it.name} 保底变化`} />
+                          className="h-7 px-1.5 text-center text-[12px]" ariaLabel={`${it.name} 保底变化`} />
                       </Field>
                     </div>
                   </div>
@@ -544,7 +544,7 @@ export default function PetRulesDrawer({
       ) : null}
 
       {msg && tab === "rules" ? (
-        <div className="mt-3 rounded-[8px] border border-line bg-card-alt px-3 py-2 text-[11.5px] text-ink-sub">{msg}</div>
+        <div className="mt-3 rounded-[8px] border border-line bg-card-alt px-3 py-2 text-[12px] text-ink-sub">{msg}</div>
       ) : null}
     </Drawer>
   );

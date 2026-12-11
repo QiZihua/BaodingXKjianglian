@@ -33,17 +33,19 @@ DEFAULTS = {
     #          ③ 70% 抽卡只得 1~5 个无用碎片。
     # 6 题口径（规则页顶部节奏卡按此测算，可在 6/8/10 题间切换预览）：
     #   4 星 = 1 抽 → 6 题可抽 1.5 次，第一节课必能抽且有余；
-    #   50% 出蛋 → 期望 0.75 蛋/节；没出蛋给 4~8 碎片（≈半抽补偿）；
-    #   16 碎片可再抽一次 → 约 2 节课的碎片换 1 抽，碎片不再是死币；
-    #   4 抽保底 → 最坏 16 星 ≈ 2.7 节课必得一只；
+    #   ★ 2026-12-11 抗挫败调整（真机反馈：连抽几次只有碎片，一两节课见不到蛋）：
+    #     出蛋率 50% → 60%，保底 4 抽 → 2 抽。6 题/节 ≈ 1.5 抽，
+    #     2 抽保底 = 最坏 8 星 ≈ 1.3 节课**必出一只**，学生当堂就能见到宠物，
+    #     不再出现"运气差两节课颗粒无收"的挫败。
+    #   没出蛋给 4~8 碎片（≈半抽补偿）；16 碎片可再抽一次，碎片不再是死币。
     #   闪光 12% × 1/5 = 单只 2.4%（期望约 42 蛋），稀有 33% 学期内稳定可见。
-    # 结论：平均约 1.3 节课得一只，最坏 2.7 节课保底；一学期 20 节课约 15 只。
+    # 结论：平均约 1 节课得一只，最坏 1.3 节课保底；一学期 20 节课约 17 只。
     "box_cost_stars": 4,
-    "box_egg_rate": 0.50,
+    "box_egg_rate": 0.60,
     "box_shard_min": 4,
     "box_shard_max": 8,
     "box_shard_cost": 16,
-    "pity_draws": 4,
+    "pity_draws": 2,
     "rarity_rates": {"normal": 0.55, "rare": 0.33, "shine": 0.12},
     "duplicate_shards": {"normal": 8, "rare": 16, "shine": 32},
     "train_cost_specific": 3,
@@ -306,12 +308,15 @@ def pet_owned(_db, klass, student) -> list:
     return out
 
 
-def pet_ledger(_db, klass=None, student=None, limit=100) -> list:
+def pet_ledger(_db, klass=None, student=None, limit=100, since=0) -> list:
     w, args = [], []
     if klass:
         w.append("klass=?"); args.append(klass)
     if student:
         w.append("student=?"); args.append(student)
+    # ★ 5.8.0：课中只看本堂开始之后的流水，与学生名单的 classroom_scope 同口径
+    if since:
+        w.append("created_at>=?"); args.append(int(since))
     where = (" WHERE " + " AND ".join(w)) if w else ""
     args.append(max(1, min(500, int(limit or 100))))
     rows = _db.q.execute(

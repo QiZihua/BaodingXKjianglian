@@ -42,7 +42,7 @@ function EmptySeatCard({ seat, slotW }: { seat: number; slotW: number }) {
       <span className="tnum text-[15px] font-semibold leading-none text-ink-faint/80">
         {seatText(seat)}
       </span>
-      <span className="mt-1 text-[10.5px] leading-none">号机 · 未登录</span>
+      <span className="mt-1 text-[11px] leading-none">号机 · 未登录</span>
     </div>
   );
 }

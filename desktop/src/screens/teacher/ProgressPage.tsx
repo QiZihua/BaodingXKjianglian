@@ -301,10 +301,10 @@ export default function ProgressPage({
     return (
       <div className="space-y-3">
         <div className="h-7 w-40 animate-pulse rounded bg-card-alt" />
-        <div className="h-16 animate-pulse rounded-[10px] border border-line bg-card" />
+        <div className="h-16 animate-pulse rounded-[12px] border border-line bg-card" />
         <div className="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="h-[142px] animate-pulse rounded-[10px] border border-line bg-card" />
+            <div key={i} className="h-[142px] animate-pulse rounded-[12px] border border-line bg-card" />
           ))}
         </div>
       </div>
@@ -363,7 +363,7 @@ export default function ProgressPage({
       {mode === "overview" ? (
         <>
           {/* 概览摘要 */}
-          <div className="flex flex-wrap items-center gap-3 rounded-[10px] border border-line bg-card-alt px-4 py-2.5 text-[11.5px] text-ink-sub">
+          <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-line bg-card-alt px-4 py-2.5 text-[12px] text-ink-sub">
             <span><b className="tnum text-[15px] text-ink">{cards.length}</b> 个班</span>
             <span className="text-line-strong">|</span>
             <span>平均覆盖 <b className="tnum text-ink">{Math.round(avgRate * 100)}%</b></span>
@@ -371,11 +371,11 @@ export default function ProgressPage({
             <span>自动 <b className="tnum text-ok">{totalAuto}</b></span>
             <span>手动 <b className="tnum text-brand-dark">{totalManual}</b></span>
             <span>学生练过 <b className="tnum text-ink">{totalObserved}</b></span>
-            <span className="ml-auto text-[10.5px] text-ink-faint">已覆盖＝下发 ∪ 手动 ∪ 学生练过 − 取消</span>
+            <span className="ml-auto text-[11px] text-ink-faint">已覆盖＝下发 ∪ 手动 ∪ 学生练过 − 取消</span>
           </div>
 
           {cards.length === 0 ? (
-            <div className="rounded-[10px] border border-line bg-card px-4 py-10 text-center text-[12px] text-ink-faint">
+            <div className="rounded-[12px] border border-line bg-card px-4 py-10 text-center text-[12px] text-ink-faint">
               还没有班级。先上课或导入名单，这里会按班列出覆盖进度。
             </div>
           ) : (
@@ -391,7 +391,7 @@ export default function ProgressPage({
                     setShowAll(false);
                     setTab("todo");
                   }}
-                  className="group rounded-[10px] border border-line bg-card px-3 py-2.5 text-left transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-[1px] hover:border-brand/40 hover:shadow-[0_4px_14px_rgba(20,30,50,.06)]"
+                  className="group rounded-[12px] border border-line bg-card px-3 py-2.5 text-left transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-[1px] hover:border-brand/40 hover:shadow-[0_4px_14px_rgba(20,30,50,.06)]"
                 >
                   <div className="flex items-center gap-1.5">
                     <i
@@ -400,24 +400,24 @@ export default function ProgressPage({
                         inClass && c.klass === sessionKlass ? "bg-ok" : "bg-line-strong",
                       )}
                     />
-                    <span className="text-[13.5px] font-semibold">{klassLabel(c.klass)}</span>
+                    <span className="text-[13px] font-semibold">{klassLabel(c.klass)}</span>
                     {inClass && c.klass === sessionKlass ? (
-                      <span className="rounded-[4px] bg-ok-soft px-1 text-[10px] text-ok">本堂</span>
+                      <span className="rounded-[8px] bg-ok-soft px-1 text-[11px] text-ok">本堂</span>
                     ) : null}
-                    <span className="ml-auto text-[10px] text-ink-faint opacity-0 transition-opacity group-hover:opacity-100">进入 →</span>
+                    <span className="ml-auto text-[11px] text-ink-faint opacity-0 transition-opacity group-hover:opacity-100">进入 →</span>
                   </div>
                   <div className="mt-1 flex items-baseline gap-1">
-                    <span className="tnum text-[24px] font-semibold leading-none">{Math.round(c.rate * 100)}</span>
+                    <span className="tnum text-[28px] font-semibold leading-none">{Math.round(c.rate * 100)}</span>
                     <span className="text-[11px] text-ink-faint">%</span>
-                    <span className="ml-auto text-[10.5px] text-ink-faint">已覆盖 {c.doneOp}/{opTotal}</span>
+                    <span className="ml-auto text-[11px] text-ink-faint">已覆盖 {c.doneOp}/{opTotal}</span>
                   </div>
                   <div className="my-1.5 h-[5px] overflow-hidden rounded-full bg-card-alt">
                     <i className={cn("block h-full rounded-full", barClass(c.rate))} style={{ width: `${Math.max(2, Math.round(c.rate * 100))}%` }} />
                   </div>
-                  <div className="flex flex-wrap items-center gap-1 text-[9.5px]">
-                    <span className="rounded-[3px] bg-ok-soft px-1 py-[1px] text-ok">自动 {c.sources.auto}</span>
-                    <span className="rounded-[3px] bg-brand-soft px-1 py-[1px] text-brand-dark">手动 {c.sources.manual}</span>
-                    <span className="rounded-[3px] bg-card-alt px-1 py-[1px] text-ink-sub">练过 {c.sources.observed}</span>
+                  <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                    <span className="rounded-[8px] bg-ok-soft px-1 py-[1px] text-ok">自动 {c.sources.auto}</span>
+                    <span className="rounded-[8px] bg-brand-soft px-1 py-[1px] text-brand-dark">手动 {c.sources.manual}</span>
+                    <span className="rounded-[8px] bg-card-alt px-1 py-[1px] text-ink-sub">练过 {c.sources.observed}</span>
                     <span className={cn("ml-auto", c.lastAt > 0 && Date.now() / 1000 - c.lastAt > 10 * 86400 && "text-danger")}>
                       {lastSeenLabel(c.lastAt)}
                     </span>
@@ -425,13 +425,13 @@ export default function ProgressPage({
                   {c.lag.length ? (
                     <div className="mt-1.5 flex gap-1 overflow-hidden">
                       {c.lag.map((l) => (
-                        <span key={l.key} className="truncate rounded-[4px] bg-card-alt px-1.5 text-[10px] text-ink-sub">
+                        <span key={l.key} className="truncate rounded-[8px] bg-card-alt px-1.5 text-[11px] text-ink-sub">
                           {l.name} {l.done}/{l.total}
                         </span>
                       ))}
                     </div>
                   ) : c.allDone ? (
-                    <div className="mt-1.5 text-[10px] text-ok">操作题全部覆盖</div>
+                    <div className="mt-1.5 text-[11px] text-ok">操作题全部覆盖</div>
                   ) : null}
                 </button>
               ))}
@@ -446,7 +446,7 @@ export default function ProgressPage({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[13px] font-semibold">{klassLabel(klass)}</span>
             <Badge tone="brand">已覆盖 {selOv?.qids.length ?? 0} 题</Badge>
-            <span className="text-[10.5px] text-ink-sub">
+            <span className="text-[11px] text-ink-sub">
               自动 {selOv?.sources?.auto ?? 0} · 手动 {selOv?.sources?.manual ?? 0} · 练过 {selOv?.sources?.observed ?? 0}
             </span>
             <span className="text-[11px] text-ink-faint">最近活动 {lastSeenLabel(lastActivity)}</span>
@@ -456,14 +456,14 @@ export default function ProgressPage({
                 onChange={setQuery}
                 placeholder="搜题号 / 题干"
                 ariaLabel="搜索题目"
-                className="h-7 text-[11.5px]"
+                className="h-7 text-[12px]"
               />
             </span>
           </div>
 
           <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-[150px_260px_minmax(0,1fr)]">
             {/* 科目 */}
-            <div className="rounded-[10px] border border-line bg-card p-2">
+            <div className="rounded-[12px] border border-line bg-card p-2">
               <div className="px-1.5 pb-2 text-[11px] text-ink-faint">科目</div>
               {opGroups.map((g) => {
                 const done = g.questions.filter((q) => sourceMap.has(q.id)).length;
@@ -488,29 +488,29 @@ export default function ProgressPage({
                   </button>
                 );
               })}
-              <div className="px-2 pt-1 text-[10px] leading-4 text-ink-faint/80">选择判断不计入进度</div>
+              <div className="px-2 pt-1 text-[11px] leading-4 text-ink-faint/80">选择判断不计入进度</div>
             </div>
 
             {/* 记录流水 */}
-            <div className="rounded-[10px] border border-line bg-card">
+            <div className="rounded-[12px] border border-line bg-card">
               <div className="flex items-center gap-2 border-b border-line bg-card-alt px-3 py-2">
                 <span className="text-[11px] font-semibold">记录流水</span>
-                <span className="text-[10px] text-ink-faint">可追溯</span>
-                {detailLoading ? <span className="ml-auto text-[10px] text-ink-faint">读取中…</span> : null}
+                <span className="text-[11px] text-ink-faint">可追溯</span>
+                {detailLoading ? <span className="ml-auto text-[11px] text-ink-faint">读取中…</span> : null}
               </div>
               <div className="max-h-[420px] overflow-y-auto">
                 {selOv?.sources?.observed ? (
                   <div className="border-b border-line px-3 py-2">
-                    <div className="flex items-center gap-1.5 text-[10.5px]">
-                      <span className="rounded-[3px] bg-card-alt px-1 py-[1px] text-ink-sub">练过</span>
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <span className="rounded-[8px] bg-card-alt px-1 py-[1px] text-ink-sub">练过</span>
                       <b className="tnum">{selOv.sources.observed}</b>
                       <span className="text-ink-faint">题由学生作答自动补记</span>
                     </div>
-                    <div className="mt-0.5 text-[10px] text-ink-faint">最近 {lastSeenLabel(lastActivity)}</div>
+                    <div className="mt-0.5 text-[11px] text-ink-faint">最近 {lastSeenLabel(lastActivity)}</div>
                   </div>
                 ) : null}
                 {history.length === 0 ? (
-                  <div className="px-3 py-5 text-[10.5px] leading-5 text-ink-faint">
+                  <div className="px-3 py-5 text-[11px] leading-5 text-ink-faint">
                     还没有下发或手动记录。学生练过的题会自动补进来，不需要手动点。
                   </div>
                 ) : (
@@ -520,16 +520,16 @@ export default function ProgressPage({
                     .map((r) => (
                       <div key={`${r.updated_at}-${r.qid}-${r.source}`} className="border-b border-line/70 px-3 py-2 last:border-b-0">
                         <div className="flex items-center gap-1.5">
-                          <span className={cn("rounded-[3px] px-1 py-[1px] text-[9.5px]", sourceClass(r.source))}>
+                          <span className={cn("rounded-[8px] px-1 py-[1px] text-[11px]", sourceClass(r.source))}>
                             {r.source === "undo" ? "取消" : sourceLabel(r.source)}
                           </span>
-                          <span className="text-[10px] text-ink-faint">{ago(r.updated_at)}</span>
-                          <span className="ml-auto text-[9.5px] text-ink-faint">{(r.qids ?? []).length} 题</span>
+                          <span className="text-[11px] text-ink-faint">{ago(r.updated_at)}</span>
+                          <span className="ml-auto text-[11px] text-ink-faint">{(r.qids ?? []).length} 题</span>
                         </div>
-                        <div className="mt-1 truncate text-[10.5px] text-ink" title={r.qtitle || r.note || ""}>
+                        <div className="mt-1 truncate text-[11px] text-ink" title={r.qtitle || r.note || ""}>
                           {r.qtitle || (r.qid ? `题目 #${r.qid}` : "进度记录")}
                         </div>
-                        {r.note ? <div className="mt-0.5 truncate text-[9.5px] text-ink-faint">{r.note}</div> : null}
+                        {r.note ? <div className="mt-0.5 truncate text-[11px] text-ink-faint">{r.note}</div> : null}
                       </div>
                     ))
                 )}
@@ -537,7 +537,7 @@ export default function ProgressPage({
             </div>
 
             {/* 题目 */}
-            <div className="min-w-0 rounded-[10px] border border-line bg-card">
+            <div className="min-w-0 rounded-[12px] border border-line bg-card">
               <div className="flex items-center gap-2 border-b border-line bg-card-alt px-3 py-2">
                 <button
                   type="button"
@@ -546,7 +546,7 @@ export default function ProgressPage({
                     setShowAll(false);
                   }}
                   className={cn(
-                    "rounded-[6px] px-2 py-1 text-[11px]",
+                    "rounded-[8px] px-2 py-1 text-[11px]",
                     tab === "todo"
                       ? todoList.length > 0
                         ? "bg-danger-soft font-semibold text-danger"
@@ -563,13 +563,13 @@ export default function ProgressPage({
                     setShowAll(false);
                   }}
                   className={cn(
-                    "rounded-[6px] px-2 py-1 text-[11px]",
+                    "rounded-[8px] px-2 py-1 text-[11px]",
                     tab === "done" ? "bg-ok-soft font-semibold text-ok" : "text-ink-sub hover:bg-card",
                   )}
                 >
                   已覆盖 {doneList.length}
                 </button>
-                <span className="ml-auto text-[10px] text-ink-faint">
+                <span className="ml-auto text-[11px] text-ink-faint">
                   {current ? `${current.name} · 已覆盖 ${doneList.length}/${current.count}` : ""}
                 </span>
               </div>
@@ -588,7 +588,7 @@ export default function ProgressPage({
                           {q.title}
                         </span>
                         {src ? (
-                          <span className={cn("shrink-0 rounded-[4px] px-1.5 py-[1px] text-[9.5px]", sourceClass(src))}>
+                          <span className={cn("shrink-0 rounded-[8px] px-1.5 py-[1px] text-[11px]", sourceClass(src))}>
                             {sourceLabel(src)}
                           </span>
                         ) : null}
@@ -602,7 +602,7 @@ export default function ProgressPage({
                         {src ? (
                           <button
                             type="button"
-                            className="shrink-0 text-[10px] text-ink-faint/50 transition-colors hover:text-danger focus-visible:text-danger disabled:opacity-40 group-hover/qrow:text-ink-faint group-hover/qrow:hover:text-danger"
+                            className="shrink-0 text-[11px] text-ink-faint/50 transition-colors hover:text-danger focus-visible:text-danger disabled:opacity-40 group-hover/qrow:text-ink-faint group-hover/qrow:hover:text-danger"
                             disabled={cancelBusy === q.id}
                             title="这道题其实不算已覆盖？点一下取消"
                             onClick={() => void cancel(q.id)}
@@ -612,7 +612,7 @@ export default function ProgressPage({
                         ) : (
                           <button
                             type="button"
-                            className="shrink-0 rounded-[5px] border border-brand/30 px-1.5 py-[1px] text-[9.5px] text-brand-dark hover:bg-brand-soft disabled:opacity-40"
+                            className="shrink-0 rounded-[8px] border border-brand/30 px-1.5 py-[1px] text-[11px] text-brand-dark hover:bg-brand-soft disabled:opacity-40"
                             disabled={markBusy === q.id}
                             title="口头讲过、没下发也没人练？手动补记"
                             onClick={() => void markManual(q)}
@@ -634,7 +634,7 @@ export default function ProgressPage({
                   </button>
                 ) : null}
               </div>
-              <div className="flex flex-wrap gap-2 border-t border-line px-3 py-1.5 text-[9.5px] text-ink-faint">
+              <div className="flex flex-wrap gap-2 border-t border-line px-3 py-1.5 text-[11px] text-ink-faint">
                 <span>下发＝自动</span><span>学生练过＝自动补记</span><span>口头讲＝手动补记</span><span>取消写 undo</span>
               </div>
             </div>

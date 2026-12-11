@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, Button, Select, TextInput } from "@/components/ui/kit";
+import Empty from "@/components/ui/Empty";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
 import { klassLabel } from "@/lib/format";
@@ -184,7 +185,7 @@ export default function WrongPage({
           <span>只看热点：<b>{filter.hotspot}</b></span>
           <span className="text-[11px] opacity-75">按题、按人和导出都只包含这个热点的失分点。</span>
           {onClearFocus ? (
-            <button type="button" onClick={onClearFocus} className="ml-auto rounded-[6px] border border-brand/30 bg-card px-2 py-0.5 text-[11px] hover:underline">
+            <button type="button" onClick={onClearFocus} className="ml-auto rounded-[8px] border border-brand/30 bg-card px-2 py-0.5 text-[11px] hover:underline">
               清除热点筛选
             </button>
           ) : null}
@@ -382,13 +383,18 @@ export default function WrongPage({
       {tab === "byQ" ? (
         <>
           {shown.length === 0 ? (
-            <div className="py-16 text-center text-[13px] text-ink-faint">
-              {items.length === 0
-                ? "本堂还没有错题。"
-                : "没有符合筛选条件的题目。"}
-              <div className="mt-1 text-[12px]">
-                学生做完题点「评分上报」后，失分的操作点会汇总到这里。
-              </div>
+            <div className="flex min-h-[52vh] items-center justify-center">
+              <Empty
+                title={items.length === 0 ? "本堂还没有错题" : "没有符合筛选条件的题目"}
+                hint={items.length === 0
+                  ? "学生做完题点「评分上报」后，失分的操作点会汇总到这里。"
+                  : "把上面的科目 / 考点筛选放宽，或清空关键词再试。"}
+                action={items.length === 0 ? undefined : (
+                  <Button size="sm" variant="secondary" onClick={() => {
+                    setSubject("all"); setQuery(""); setOnlyUnfixed(false);
+                  }}>清空筛选</Button>
+                )}
+              />
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
@@ -559,8 +565,12 @@ export default function WrongPage({
           </div>
 
           {shownPeople.length === 0 ? (
-            <div className="py-14 text-center text-[12px] text-ink-faint">
-              没有符合条件的学生。
+            <div className="flex min-h-[48vh] items-center justify-center">
+              <Empty compact title="没有符合条件的学生"
+                hint="放宽筛选条件，或清空关键词再试。"
+                action={<Button size="sm" variant="secondary" onClick={() => {
+                  setPersonChip("all"); setPersonQuery("");
+                }}>清空筛选</Button>} />
             </div>
           ) : (
             shownPeople.map((p) => (
@@ -605,7 +615,7 @@ export default function WrongPage({
                           key={w.qid}
                           title={`${titleOrQid(w.title, w.qid)}：${w.subs.map((s) => s[0]).join("、") || "无细分失分点"}`}
                           className={cn(
-                            "max-w-[120px] shrink-0 truncate rounded-[4px] px-1.5 py-0.5 text-[11px]",
+                            "max-w-[120px] shrink-0 truncate rounded-[8px] px-1.5 py-0.5 text-[11px]",
                             w.rate >= 0.6 ? "bg-danger-soft text-danger" : "bg-card-alt text-ink-sub",
                           )}
                         >
@@ -621,7 +631,7 @@ export default function WrongPage({
                 <span className="w-[86px] shrink-0 text-right">
                   <span
                     className={cn(
-                      "rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium",
+                      "rounded-[8px] px-1.5 py-0.5 text-[11px] font-medium",
                       p.level === "zero" ? "bg-danger-soft text-danger"
                         : p.level === "below" ? "bg-warn-soft text-warn"
                           : "bg-ok-soft text-ok",

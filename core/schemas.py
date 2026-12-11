@@ -532,6 +532,10 @@ class RewardPayloadData(BaseModel):
     content: str = ""
     scope: str = "students"
     scopeLabel: str = ""
+    # ★ 5.8.0：钱包类奖励的实际到账数量与宠物名，学生端 Toast 据此显示
+    #   "收到 星 × 5 / 宠物：小火龙"，不会因 content 为空而读不出数量。
+    amount: int = 1
+    petName: str = ""
 
 
 # ---- 5.3.1 宠物系统 ------------------------------------------------------

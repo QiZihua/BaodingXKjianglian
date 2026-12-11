@@ -17,7 +17,7 @@ export function PetWalletBar({ state }: { state: PetState | null }) {
   const gap = distanceToBox(w, cfg);
   const pity = petNum(cfg, "pity_draws");
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-line bg-card-alt px-3 py-2 text-[12px]">
+    <div className="flex flex-wrap items-center gap-2 rounded-[12px] border border-line bg-card-alt px-3 py-2 text-[12px]">
       <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-2 py-1">
         <StarIcon className="h-3.5 w-3.5 text-[#e0a800]" />
         <b className="tnum">{w?.points ?? 0}</b><span className="text-ink-sub">星</span>
@@ -96,7 +96,7 @@ export default function PetTaskPage({
         </div>
       ) : null}
       {error ? (
-        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-[8px] border border-danger/25 bg-danger-soft px-3 py-1.5 text-[11.5px] text-danger">
+        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-[8px] border border-danger/25 bg-danger-soft px-3 py-1.5 text-[12px] text-danger">
           <AlertIcon className="h-3.5 w-3.5" />暂时读不到任务 · 保留上次内容
           <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void load()}>点此重试</Button>
         </div>
@@ -137,7 +137,7 @@ export default function PetTaskPage({
                 } : {})}
               >
                 <div className="flex items-start gap-2.5">
-                  <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-[9px] ${ready ? "bg-card text-ok" : "bg-card-alt text-ink-sub"}`}>
+                  <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-[12px] ${ready ? "bg-card text-ok" : "bg-card-alt text-ink-sub"}`}>
                     {ready ? <CheckIcon className="h-4 w-4" /> : <TaskTargetIcon className="h-4 w-4" />}
                   </div>
                   <div className="min-w-0 flex-1">
@@ -156,17 +156,17 @@ export default function PetTaskPage({
                 {t.rewardStars > 0 || t.rewardShards > 0 || t.rewardEggs > 0 ? (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {t.rewardStars > 0 ? (
-                      <span className="inline-flex items-center gap-1 rounded-[6px] bg-card-alt px-2 py-0.5 text-[11px] text-ink-sub">
+                      <span className="inline-flex items-center gap-1 rounded-[8px] bg-card-alt px-2 py-0.5 text-[11px] text-ink-sub">
                         <StarIcon className="h-3.5 w-3.5 text-[#e0a800]" />星 ×{t.rewardStars}
                       </span>
                     ) : null}
                     {t.rewardShards > 0 ? (
-                      <span className="inline-flex items-center gap-1 rounded-[6px] bg-card-alt px-2 py-0.5 text-[11px] text-ink-sub">
+                      <span className="inline-flex items-center gap-1 rounded-[8px] bg-card-alt px-2 py-0.5 text-[11px] text-ink-sub">
                         <ShardIcon className="h-3.5 w-3.5 text-rarity-rare" />碎片 ×{t.rewardShards}
                       </span>
                     ) : null}
                     {t.rewardEggs > 0 ? (
-                      <span className="inline-flex items-center gap-1 rounded-[6px] bg-card-alt px-2 py-0.5 text-[11px] text-ink-sub">
+                      <span className="inline-flex items-center gap-1 rounded-[8px] bg-card-alt px-2 py-0.5 text-[11px] text-ink-sub">
                         <EggIcon className="h-3.5 w-3.5 text-warn" />蛋 ×{t.rewardEggs}
                       </span>
                     ) : null}
@@ -196,7 +196,7 @@ export default function PetTaskPage({
         </div>
       )}
 
-      <div className="mt-3 rounded-[9px] border border-line bg-card-alt px-3 py-2 text-[11px] leading-5 text-ink-sub">
+      <div className="mt-3 rounded-[12px] border border-line bg-card-alt px-3 py-2 text-[11px] leading-5 text-ink-sub">
         领取幂等：重复点击只发一次（沿用 pet_grant）；达成由内核判定，前端只呈现状态。任务随下课清空。
       </div>
     </div>

@@ -64,13 +64,19 @@ def main():
     assert r2.get("ok") and r2.get("duplicate"), "重复领取未幂等: %r" % r2
     assert db.pet_wallet(K, S)["shards"] == after["shards"], "重复领取重复发了奖"
 
-    # 5. 商店购买：扣碎片 + 发货
+    # 5. 商店购买：先扣碎片进背包，点「使用」才发货（5.8.1 起）
     pre = db.pet_wallet(K, S)
     b = op({"klass": K, "student": S, "action": "buy", "sku": "ticket"}).get("result", {})
     assert b.get("ok"), "购买失败: %r" % b
     post = db.pet_wallet(K, S)
     assert post["shards"] == pre["shards"] - 16, "碎片未按 16 扣减"
-    assert post["drawCount"] == pre["drawCount"] + 1, "盲盒券未发货"
+    assert post["drawCount"] == pre["drawCount"], "未使用前不该发货"
+    pend = db.shop_pending(K, S).get("items") or []
+    assert pend, "兑换单未进背包"
+    u = op({"klass": K, "student": S, "action": "shop_use",
+            "purchaseId": pend[0]["id"]}).get("result", {})
+    assert u.get("ok"), "使用失败: %r" % u
+    assert db.pet_wallet(K, S)["drawCount"] == pre["drawCount"] + 1, "盲盒券未发货"
 
     # 6. 余额不足拒绝
     db.pet_grant(K, "乙", "shards", 0)

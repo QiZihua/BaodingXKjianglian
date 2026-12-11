@@ -118,7 +118,7 @@ export default function TeacherLinkDialog({
                 {portError}
               </div>
             ) : (
-              <div className="mt-1 text-[10.5px] text-ink-faint">默认 19100；留空 = 使用默认端口。</div>
+              <div className="mt-1 text-[11px] text-ink-faint">默认 19100；留空 = 使用默认端口。</div>
             )}
           </div>
         </div>

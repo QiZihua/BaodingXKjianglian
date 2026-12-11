@@ -53,7 +53,7 @@ export default function PetMini({ enabled, onOpen }: Props) {
         </Badge>
       </button>
       {toast ? (
-        <div className="anim-pop-in absolute right-5 top-16 z-40 flex max-w-[420px] items-center gap-3 rounded-[10px] border border-warn bg-warn-soft px-3 py-2 shadow-[0_8px_30px_rgba(0,0,0,.18)]">
+        <div className="anim-pop-in absolute right-5 top-16 z-40 flex max-w-[420px] items-center gap-3 rounded-[12px] border border-warn bg-warn-soft px-3 py-2 shadow-[0_8px_30px_rgba(0,0,0,.18)]">
           <img src={`/pets/${toast.petId}.png`} alt="" className="h-10 w-10 object-contain" />
           <div className="min-w-0 text-[12px] leading-5">
             <div className="font-medium">{toast.text}</div>
@@ -63,7 +63,7 @@ export default function PetMini({ enabled, onOpen }: Props) {
             </div>
           </div>
           <button type="button" onClick={onOpen} title="打开成长日记"
-            className="ml-auto shrink-0 rounded-[7px] border border-warn bg-card px-2 py-1 text-[11px] text-ink-sub hover:text-ink">
+            className="ml-auto shrink-0 rounded-[8px] border border-warn bg-card px-2 py-1 text-[11px] text-ink-sub hover:text-ink">
             成长日记
           </button>
         </div>

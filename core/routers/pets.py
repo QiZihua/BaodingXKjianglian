@@ -140,6 +140,12 @@ def student_bonds():
     return {"ok": True, "data": {"items": _feature_items("bonds")}}
 
 
+@router.get("/student/pending")
+def student_pending():
+    """★ 5.8.1：已兑换、待学生在「我的兑换」里手动使用的物品。"""
+    return {"ok": True, "data": {"items": _feature_items("pending")}}
+
+
 @router.post("/student/tasks/claim")
 def student_task_claim(body: dict):
     """领取任务奖励（教师机按 taskId + 学生身份幂等发放）。"""
@@ -169,21 +175,40 @@ def student_pet_op(body: dict):
         return student_task_claim(d)
     if action == "buy":
         return student_shop_buy(d)
+    if action == "shop_use":
+        # ★ 5.8.1：「我的兑换」点使用后真正到账
+        return _op("shop_use", purchaseId=d.get("purchaseId") or d.get("id") or 0)
     return _op(action, **{k: v for k, v in d.items() if k != "action"})
 
 
 # --------------------------------------------------------------------------
 # 教师端
 # --------------------------------------------------------------------------
+def _teacher_scope(klass: str):
+    """课中强制本堂班级 + 上课起点（与 teacher.py::_filter 同口径）。
+
+    下课返回传入的 klass（空 = 全部学生），上课忽略前端传来的值。
+    """
+    try:
+        sk, since = teacher_db().classroom_scope()
+    except Exception:                                # noqa: BLE001
+        sk, since = None, 0
+    if since:
+        return sk, since
+    return (klass or "").strip() or None, 0
+
+
 @router.get("/teacher/pet/overview")
 def teacher_pet_overview(klass: str = "", limit: int = 50):
-    return {"ok": True, "data": teacher_db().pet_overview(klass or None, limit)}
+    k, _ = _teacher_scope(klass)
+    return {"ok": True, "data": teacher_db().pet_overview(k, limit)}
 
 
 @router.get("/teacher/pet/ledger")
 def teacher_pet_ledger(klass: str = "", student: str = "", limit: int = 100):
+    k, since = _teacher_scope(klass)
     return {"ok": True, "data": {"items": teacher_db().pet_ledger(
-        klass or None, student or None, limit)}}
+        k, student or None, limit, since=since)}}
 
 
 @router.get("/teacher/pet/config")

@@ -64,13 +64,13 @@ export default function PetTrainPage({
       <div className="flex flex-wrap gap-1.5">
         {owned.map((p) => (
           <button type="button" key={p.petId} onClick={() => onSelect(p.petId)}
-            className={`rounded-full border px-2.5 py-1 text-[11.5px] ${cur?.petId === p.petId
+            className={`rounded-full border px-2.5 py-1 text-[12px] ${cur?.petId === p.petId
               ? "border-brand bg-brand-soft text-brand" : "border-line text-ink-sub"}`}>
             {p.name} Lv.{p.level}
           </button>
         ))}
         {!owned.length ? (
-          <button type="button" onClick={onGoDraw} className="rounded-full border border-warn px-2.5 py-1 text-[11.5px] text-warn">
+          <button type="button" onClick={onGoDraw} className="rounded-full border border-warn px-2.5 py-1 text-[12px] text-warn">
             还没有宠物，去抽卡
           </button>
         ) : null}
@@ -78,7 +78,7 @@ export default function PetTrainPage({
 
       {cur ? (
         <div className="mt-3 grid grid-cols-[240px_1fr] gap-3">
-          <div className={`pet-grow relative rounded-[14px] border border-line bg-card-alt p-3 text-center ${evolved ? "pet-evolved" : ""}`}>
+          <div className={`pet-grow relative rounded-[12px] border border-line bg-card-alt p-3 text-center ${evolved ? "pet-evolved" : ""}`}>
             {flash.startsWith("train") ? (
               <span className="pet-float" key={flash} style={{ left: "50%" }} aria-hidden>+1</span>
             ) : null}
@@ -100,7 +100,7 @@ export default function PetTrainPage({
           </div>
 
           <div>
-            <div className="rounded-[10px] border border-line bg-card-alt p-3">
+            <div className="rounded-[12px] border border-line bg-card-alt p-3">
               {ATTRS.map((a) => (
                 <div key={a.key} className="mb-2">
                   <div className="flex justify-between text-[11px]">
@@ -140,20 +140,20 @@ export default function PetTrainPage({
               </div>
             </div>
             {result?.celebrate ? (
-              <div className="mt-2 rounded-[8px] border border-warn bg-warn-soft px-2 py-1.5 text-[11.5px]">
+              <div className="mt-2 rounded-[8px] border border-warn bg-warn-soft px-2 py-1.5 text-[12px]">
                 {result.celebrate.text}（全班祝贺 10 秒）
               </div>
             ) : null}
           </div>
         </div>
       ) : (
-        <div className="mt-3 rounded-[10px] border border-line bg-card-alt p-6 text-center text-[12px] text-ink-sub">
+        <div className="mt-3 rounded-[12px] border border-line bg-card-alt p-6 text-center text-[12px] text-ink-sub">
           还没有宠物。完成全对题目攒够 {boxCost} ★，去抽卡页换一个盲盒吧！
         </div>
       )}
 
       {cur && others.length ? (
-        <div className="mt-3 rounded-[10px] border border-warn bg-warn-soft p-3">
+        <div className="mt-3 rounded-[12px] border border-warn bg-warn-soft p-3">
           <div className="flex items-center gap-2">
             <b className="text-[12px]">化成刚抽到的 {to?.name}</b>
             <Badge tone="warn">80% 继承</Badge>
@@ -161,7 +161,7 @@ export default function PetTrainPage({
           <div className="mt-2 flex flex-wrap gap-1.5">
             {others.map((p) => (
               <button type="button" key={p.petId} onClick={() => setTarget(p.petId)}
-                className={`rounded-full border px-2.5 py-1 text-[11.5px] ${to?.petId === p.petId
+                className={`rounded-full border px-2.5 py-1 text-[12px] ${to?.petId === p.petId
                   ? "border-warn bg-card text-warn" : "border-line text-ink-sub"}`}>
                 {p.name}
               </button>
@@ -170,12 +170,12 @@ export default function PetTrainPage({
           <div className="mt-2 grid grid-cols-[1fr_70px_1fr] items-center gap-2 text-center">
             <div>
               <img src={`/pets/${cur.petId}.png`} alt="" className="mx-auto h-12 w-12 object-contain" />
-              <div className="text-[10.5px]">{ATTRS.map((a) => cur[a.key]).join("/")}</div>
+              <div className="text-[11px]">{ATTRS.map((a) => cur[a.key]).join("/")}</div>
             </div>
             <div className={`pet-inherit-flow ${flash === "inherit" ? "" : ""}`} key={flash === "inherit" ? flash : "idle"} aria-hidden />
             <div>
               <img src={`/pets/${to?.petId}.png`} alt="" className="mx-auto h-12 w-12 object-contain" />
-              <div className="text-[10.5px]">
+              <div className="text-[11px]">
                 {to ? ATTRS.map((a) => targetInheritValue(to[a.key], cur[a.key], to.attrCap)).join("/") : "—"}
               </div>
             </div>

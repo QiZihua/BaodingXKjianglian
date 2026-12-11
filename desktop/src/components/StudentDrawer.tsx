@@ -681,7 +681,7 @@ function StudentReport({ student }: { student: TeacherStudent }) {
                 <span className="min-w-0 flex-1 truncate" title={m.module}>
                   {m.module}
                   {m.stubborn ? (
-                    <span className="ml-1 rounded-[4px] bg-danger-soft px-1 py-[1px] text-[11px] text-danger">
+                    <span className="ml-1 rounded-[8px] bg-danger-soft px-1 py-[1px] text-[11px] text-danger">
                       顽固
                     </span>
                   ) : null}

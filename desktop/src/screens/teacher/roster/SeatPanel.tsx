@@ -221,7 +221,7 @@ export default function SeatPanel({
                 )}
                 title={`${seat} 号机${who ? ` · ${who}` : " · 空座"}`}
               >
-                <span className="tnum text-[10px] leading-none text-ink-faint">
+                <span className="tnum text-[11px] leading-none text-ink-faint">
                   {seat} 号
                 </span>
                 <span

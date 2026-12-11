@@ -490,6 +490,102 @@ fn call_hide(app: tauri::AppHandle) -> bool {
     false
 }
 
+/* ==========================================================================
+   屏幕正中的「通知窗」（5.8.0）
+   ==========================================================================
+
+   与「老师的消息」窗（call）的分工：
+     · call   —— 历史消息列表窗，右下角置顶；保留给"多消息回溯"与
+       老师「结束呼叫」清窗，不要再往里塞新的强交互。
+     · notice —— 屏幕正中的无边框置顶窗，承载**必须立即处理**的一件事：
+       点名/指导/文字奖励（点确认）、网址奖励（点链接）、钱包奖励
+       （10 秒 Toast）。一次只显示一条，学生不点就一直在，避免漏消息。
+
+   ★ 为什么另开一个窗而不是在 call 窗里弹层：学生做 Office 题时主窗口
+     与 call 窗都可能被盖住，正中置顶的新窗能抢到注意力；同时不复用
+     call 的"多条队列 + 手动拆包"语义，关掉即回执，状态不会卡死。
+   ========================================================================== */
+
+/// 通知窗尺寸（比 call 窗大，居中显示一整条消息）
+const NOTICE_W: f64 = 560.0;
+const NOTICE_H: f64 = 320.0;
+
+/// 通知窗的页面标记 + 当时的内核配置（页面脚本之前跑）
+fn notice_script(app: &tauri::AppHandle) -> String {
+    let boot = app
+        .try_state::<ShellState>()
+        .map(|st| st.js())
+        .unwrap_or_default();
+    format!("window.__XK_NOTICE__ = true; {}", boot)
+}
+
+/// 屏幕正中坐标（按主屏逻辑像素算）
+fn notice_center(app: &tauri::AppHandle) -> (f64, f64) {
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let scale = m.scale_factor();
+        let size = m.size();
+        let pos = m.position();
+        let sw = size.width as f64 / scale;
+        let sh = size.height as f64 / scale;
+        let sx = pos.x as f64 / scale;
+        let sy = pos.y as f64 / scale;
+        return (
+            sx + (sw - NOTICE_W) / 2.0,
+            sy + (sh - NOTICE_H) / 2.0,
+        );
+    }
+    (200.0, 200.0)
+}
+
+/// 开一个屏幕正中的通知窗（async 理由同 call_show：避免 event loop 死锁）
+#[tauri::command]
+async fn notice_show(app: tauri::AppHandle) -> bool {
+    if let Some(win) = app.get_webview_window("notice") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_always_on_top(true);
+        let _ = win.set_focus();
+        return true;
+    }
+    let (x, y) = notice_center(&app);
+    match WebviewWindowBuilder::new(
+        &app,
+        "notice",
+        WebviewUrl::App("index.html".into()),
+    )
+    .title("老师的消息")
+    .inner_size(NOTICE_W, NOTICE_H)
+    .min_inner_size(380.0, 220.0)
+    .position(x, y)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .decorations(false)
+    .focused(true)
+    .initialization_script(notice_script(&app))
+    .build()
+    {
+        Ok(w) => {
+            let _ = w.set_always_on_top(true);
+            true
+        }
+        Err(e) => {
+            log(&format!("[shell] 通知窗创建失败：{e}"));
+            false
+        }
+    }
+}
+
+/// 隐藏通知窗（学生确认 / Toast 到时 / 老师结束呼叫）
+#[tauri::command]
+fn notice_hide(app: tauri::AppHandle) -> bool {
+    if let Some(win) = app.get_webview_window("notice") {
+        let _ = win.hide();
+        return true;
+    }
+    false
+}
+
 /// 奖励礼包里的网址：用系统默认浏览器打开局域网小游戏。
 ///
 /// ★ 只接受 http/https，**绝不**把学生端收到的字符串当本地路径/命令执行。
@@ -569,7 +665,7 @@ pub fn run() {
         .manage(ShellState::new())
         .invoke_handler(tauri::generate_handler![
             float_toggle, float_set, float_hide, float_show, float_visible,
-            call_show, call_hide, open_url,
+            call_show, call_hide, notice_show, notice_hide, open_url,
             teach_open, pick_file, restart_core
         ])
         .setup(move |app| {

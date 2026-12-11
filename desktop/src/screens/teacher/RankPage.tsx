@@ -171,7 +171,7 @@ export default function RankPage({
             按用时
           </button>
         </div>
-        <span className="ml-auto text-[12px] text-ink-faint">
+        <span className="ml-auto text-[13px] font-medium text-ink-sub">
           {qid === null ? "先选一道题" : `${ranked.length} 人参与`}
         </span>
       </div>
@@ -192,7 +192,7 @@ export default function RankPage({
             <thead>
               <tr className="border-b border-line bg-card-alt text-left text-[12px] text-ink-sub">
                 <th className="w-[64px] px-3 py-2 font-medium">名次</th>
-                <th className="px-3 py-2 font-medium">班级</th>
+                <th className="w-[88px] px-3 py-2 font-medium">班级</th>
                 <th className="px-3 py-2 font-medium">姓名</th>
                 <th className="px-3 py-2 text-right font-medium">得分</th>
                 <th className="px-3 py-2 text-right font-medium">用时</th>
@@ -207,7 +207,7 @@ export default function RankPage({
                     key={`${r.klass}-${r.student}-${i}`}
                     className={cn(
                       "border-b border-line last:border-b-0",
-                      i % 2 === 1 ? "bg-card-alt/40" : "",
+                      i % 2 === 1 ? "bg-card-alt" : "",
                     )}
                   >
                     <td className="tnum px-3 py-1.5">

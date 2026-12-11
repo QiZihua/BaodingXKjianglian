@@ -236,7 +236,7 @@ export default function DataMaintenancePanel() {
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0">
           <h2 className="text-[15px] font-semibold">数据源维护</h2>
-          <p className="mt-0.5 text-[11.5px] text-ink-faint">
+          <p className="mt-0.5 text-[12px] text-ink-faint">
             体检只读，清理前自动备份；移入回收站可恢复，永久删除需输入 PURGE
           </p>
         </div>
@@ -274,7 +274,7 @@ export default function DataMaintenancePanel() {
                   disabled={busy}
                   onClick={() => { setKind(f.type); void loadRows(f.type); }}
                   className={cn(
-                    "rounded-full border px-2.5 py-1 text-[11.5px] transition-colors dur-fast",
+                    "rounded-full border px-2.5 py-1 text-[12px] transition-colors dur-fast",
                     on
                       ? "border-brand bg-brand-soft text-brand-dark"
                       : "border-line text-ink-sub hover:border-brand/40 hover:text-ink",
@@ -290,19 +290,19 @@ export default function DataMaintenancePanel() {
           </div>
 
           {active && !active.actionable ? (
-            <div className="rounded-[8px] border border-line bg-card-alt px-3 py-2 text-[11.5px] leading-[1.7] text-ink-sub">
+            <div className="rounded-[8px] border border-line bg-card-alt px-3 py-2 text-[12px] leading-[1.7] text-ink-sub">
               这一类只做提示、不提供一键清理（避免误删名单）。需要处理时请在「名单」里手工修改。
             </div>
           ) : null}
 
           {protectedCount > 0 ? (
-            <div className="rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[11.5px] leading-[1.7] text-warn">
+            <div className="rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[12px] leading-[1.7] text-warn">
               本页 {protectedCount} 条受保护，<b>不能清理</b>：近 7 天作答、进行中的课堂、
               含记录的归档、班级簿与系统设置都会保留。受保护行的勾选框已置灰，悬停可看原因。
             </div>
           ) : null}
 
-          <div className="overflow-hidden rounded-[10px] border border-line bg-card">
+          <div className="overflow-hidden rounded-[12px] border border-line bg-card">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[12px]">
                 <thead className="bg-card-alt text-[11px] text-ink-sub">
@@ -378,7 +378,7 @@ export default function DataMaintenancePanel() {
           </div>
 
           {/* 底部操作条：把「能删几条 / 几条受保护」说清楚 */}
-          <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-line bg-card px-3 py-2.5">
+          <div className="flex flex-wrap items-center gap-2 rounded-[12px] border border-line bg-card px-3 py-2.5">
             <TextInput
               value={reason}
               onChange={setReason}
@@ -394,7 +394,7 @@ export default function DataMaintenancePanel() {
             >
               移入回收站 {selected.size ? `(${selected.size})` : ""}
             </Button>
-            <span className="text-[11.5px] text-ink-faint">
+            <span className="text-[12px] text-ink-faint">
               已选 <b className="tnum text-ink-sub">{selected.size}</b> 条
               {protectedCount > 0 ? ` · 本页 ${protectedCount} 条受保护不可选` : ""}
               {" · "}清理前自动备份
@@ -412,9 +412,9 @@ export default function DataMaintenancePanel() {
                 <Badge tone="muted">{t.table}</Badge>
                 <span className="tnum text-ink-sub">#{t.refId}</span>
                 <span className="text-ink">{t.klass || "—"} · {t.student || "—"}</span>
-                <span className="text-[11.5px] text-ink-faint">{fmt(t.deletedAt)}</span>
+                <span className="text-[12px] text-ink-faint">{fmt(t.deletedAt)}</span>
                 {t.reason ? (
-                  <span className="rounded-[4px] bg-card-alt px-1.5 py-0.5 text-[11px] text-ink-sub">
+                  <span className="rounded-[8px] bg-card-alt px-1.5 py-0.5 text-[11px] text-ink-sub">
                     {t.reason}
                   </span>
                 ) : null}
@@ -432,7 +432,7 @@ export default function DataMaintenancePanel() {
               </div>
               {purgeId === t.id ? (
                 <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
-                  <span className="text-[11.5px] text-danger">永久删除不可恢复，输入 PURGE 确认：</span>
+                  <span className="text-[12px] text-danger">永久删除不可恢复，输入 PURGE 确认：</span>
                   <TextInput
                     value={confirm}
                     onChange={setConfirm}
@@ -456,7 +456,7 @@ export default function DataMaintenancePanel() {
 
       {/* ---------------- 审计日志 ---------------- */}
       {sub === "log" ? (
-        <div className="overflow-hidden rounded-[10px] border border-line bg-card">
+        <div className="overflow-hidden rounded-[12px] border border-line bg-card">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-[12px]">
               <thead className="bg-card-alt text-[11px] text-ink-sub">
@@ -510,12 +510,12 @@ function Metric({
   tone?: "ok" | "warn";
 }) {
   return (
-    <div className="rounded-[10px] bg-muted px-3.5 py-2.5">
+    <div className="rounded-[12px] bg-muted px-3.5 py-2.5">
       <div className="text-[11px] text-ink-faint">{label}</div>
       <div
         className={cn(
           "mt-0.5 font-semibold tnum",
-          small ? "text-[13px]" : "text-[19px]",
+          small ? "text-[13px]" : "text-[20px]",
           tone === "warn" && "text-warn",
           tone === "ok" && "text-ok",
         )}
@@ -523,7 +523,7 @@ function Metric({
       >
         <span className="block truncate">{value}</span>
       </div>
-      <div className="mt-0.5 truncate text-[10.5px] text-ink-faint" title={hint}>{hint}</div>
+      <div className="mt-0.5 truncate text-[11px] text-ink-faint" title={hint}>{hint}</div>
     </div>
   );
 }

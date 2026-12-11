@@ -242,7 +242,7 @@ export function StuCard({
               ? "var(--color-warn)"
               : s.online
                 ? "var(--color-ok)"
-                : "#BDC1C6",
+                : "var(--color-line-strong)",
         }}
       />
 
@@ -318,22 +318,25 @@ export function StuCard({
       </div>
 
       {/* 第二行：本轮下发状态。已交是主数字，全对是副数字；
-          全对完成后回到最近题号/得分，保留原来的成绩信息。 */}
-      <div className="mt-auto flex items-center gap-1">
+          全对完成后回到最近题号/得分，保留原来的成绩信息。
+          ★ 2026-12-11 视觉审查：这里原来只有 mt-auto，三种模式（有下发 /
+            有成绩 / 没做题）内容高度不同 → **同一列卡片的数字基线不齐**，
+            老师没法竖着扫「谁没交」。现在固定 28px 高并垂直居中。 */}
+      <div className="mt-auto flex h-7 items-center gap-1">
         {showAssignLine ? (
           <>
-            <span className={cn("shrink-0 rounded-[4px] px-1 text-[10px] font-semibold", assignStateClass)}>
+            <span className={cn("shrink-0 rounded-[8px] px-1 text-[11px] font-semibold", assignStateClass)}>
               {assignStateLabel}
             </span>
             <span className="flex min-w-0 flex-col leading-none">
-              <span className="text-[8.5px] text-ink-faint">已交</span>
-              <span className="tnum text-[17px] font-semibold leading-none text-ink">
+              <span className="text-[11px] text-ink-faint">已交</span>
+              <span className="tnum text-[15px] font-semibold leading-none text-ink">
                 {assignAnswered}
-                <span className="text-[10.5px] font-normal text-ink-faint">/{assignTotal}</span>
+                <span className="text-[11px] font-normal text-ink-faint">/{assignTotal}</span>
               </span>
             </span>
             <span className="ml-auto flex shrink-0 flex-col text-right leading-none">
-              <span className="text-[8.5px] text-ink-faint">全对</span>
+              <span className="text-[11px] text-ink-faint">全对</span>
               <span className={cn("tnum text-[12px] font-semibold leading-none", assignFull > 0 ? "text-ok" : "text-ink-faint")}>
                 {assignFull}
               </span>
@@ -346,7 +349,7 @@ export function StuCard({
             {roundDone ? (
               <span
                 title="本轮下发题已全部满分"
-                className="shrink-0 rounded-[4px] bg-ok-soft px-1 text-[11px] font-semibold text-ok"
+                className="shrink-0 rounded-[8px] bg-ok-soft px-1 text-[11px] font-semibold text-ok"
               >
                 ✓
               </span>
@@ -527,7 +530,7 @@ export function GroupMemberCard({
     <div
       title={title}
       className={cn(
-        "relative flex w-full cursor-grab flex-col justify-center overflow-hidden rounded-[7px] border bg-card",
+        "relative flex w-full cursor-grab flex-col justify-center overflow-hidden rounded-[8px] border bg-card",
         variant === "tile" ? "h-[37px] px-1.5 py-0.5" : "h-[31px] px-1.5 py-0",
         "select-none transition-[box-shadow,border-color,transform] dur-fast",
         !dragging && "lift-hover",
@@ -541,26 +544,26 @@ export function GroupMemberCard({
       {variant === "tile" ? (
         <>
           <div className="flex min-w-0 items-center gap-1">
-            <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[4px] bg-card-alt text-[9px] font-bold", seat.text ? "text-ink-sub" : "text-ink-faint")}>
+            <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[8px] bg-card-alt text-[11px] font-bold", seat.text ? "text-ink-sub" : "text-ink-faint")}>
               {seat.text ? seat.text : "—"}
             </span>
-            <span className="min-w-0 truncate text-[10.5px] font-semibold">{s.student}</span>
+            <span className="min-w-0 truncate text-[11px] font-semibold">{s.student}</span>
             <i className={cn("h-[5px] w-[5px] shrink-0 rounded-full", s.online ? "bg-ok" : "bg-line-strong")} />
           </div>
-          <div className={cn("truncate pl-[27px] text-[9px] font-medium leading-none", tone)}>
+          <div className={cn("truncate pl-[27px] text-[11px] font-medium leading-none", tone)}>
             {state === "help" || state === "calling" ? label : assignState === "working" || assignState === "all_submitted" ? `已交 ${label}` : label}
           </div>
         </>
       ) : (
         <div className="flex min-w-0 items-center gap-1">
-          <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[4px] bg-card-alt text-[9.5px] font-bold", seat.text ? "text-ink-sub" : "text-ink-faint")}>
+          <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[8px] bg-card-alt text-[11px] font-bold", seat.text ? "text-ink-sub" : "text-ink-faint")}>
             {seat.text ? seat.text : "—"}
           </span>
-          <span className="min-w-0 truncate text-[11.5px] font-semibold">{s.student}</span>
+          <span className="min-w-0 truncate text-[12px] font-semibold">{s.student}</span>
           <i className={cn("h-[5px] w-[5px] shrink-0 rounded-full", s.online ? "bg-ok" : "bg-line-strong")} />
-          <span className={cn("ml-auto shrink-0 text-[9.5px] font-semibold", tone)}>{label}</span>
+          <span className={cn("ml-auto shrink-0 text-[11px] font-semibold", tone)}>{label}</span>
           {manual ? (
-            <span className="shrink-0 text-[9px] leading-none text-ink-faint" aria-hidden>⠿</span>
+            <span className="shrink-0 text-[11px] leading-none text-ink-faint" aria-hidden>⠿</span>
           ) : null}
         </div>
       )}
@@ -582,7 +585,7 @@ export function SeatHoleCard({ seat, variant = "row" }: { seat: number; variant?
     <div
       title={`${seat} 号机没有学生（座位空缺），仅作占位`}
       className={cn(
-        "flex w-full select-none items-center justify-center gap-1 rounded-[7px] border border-dashed border-line-strong/60 bg-card-alt/30 text-[10px] text-ink-faint",
+        "flex w-full select-none items-center justify-center gap-1 rounded-[8px] border border-dashed border-line-strong/60 bg-card-alt/30 text-[11px] text-ink-faint",
         variant === "tile" ? "h-[37px]" : "h-[31px]",
       )}
     >

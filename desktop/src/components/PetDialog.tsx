@@ -89,7 +89,14 @@ export default function PetDialog({
     }
   }, [toasts.push]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    void refresh();
+    /* ★ 5.8.0：老师发来的钱包奖励（积分/碎片/蛋/宠物）直接写教师端账，
+       学生端靠 5 秒轮询才能看到"真到账" —— 否则开着面板时数字不动，
+       明明收到 Toast 却以为没发到手。 */
+    const t = window.setInterval(() => void refresh(), 5000);
+    return () => window.clearInterval(t);
+  }, [refresh]);
 
   const run = async (kind: string, fn: () => Promise<PetResult>, fallback: string) => {
     setBusy(true); setResult(null);
@@ -126,7 +133,7 @@ export default function PetDialog({
 
   /** 5.6.0：领任务 / 买商品走同一 op 通道；返回是否成功，供二次确认框决定是否关闭 */
   const runPetOp = useCallback(async (
-    kind: "claim_task" | "buy", fn: () => Promise<PetOpResult>, fallback: string,
+    kind: "claim_task" | "buy" | "use", fn: () => Promise<PetOpResult>, fallback: string,
   ): Promise<boolean> => {
     setBusy(true);
     try {
@@ -168,13 +175,13 @@ export default function PetDialog({
     : [];
 
   return (
-    <Modal title="我的宠物" subtitle="抽奖 / 养成 / 任务 / 商店 / 羁绊共用星与碎片" width={900} onClose={onClose}>
+    <Modal title="我的宠物" subtitle="抽奖 / 养成 / 任务 / 商店 / 羁绊共用星与碎片" width="min(1180px, 92vw)" onClose={onClose}>
       <PetToastStack items={toasts.items} onRemove={toasts.remove} />
 
       <PetWalletBar state={state} />
 
       {access?.locked ? (
-        <div className="mt-3 rounded-[10px] border border-warn bg-warn-soft px-3 py-2 text-[12px]">
+        <div className="mt-3 rounded-[12px] border border-warn bg-warn-soft px-3 py-2 text-[12px]">
           <b>{access.reason || "老师已暂停宠物操作"}</b>
           <div className="text-[11px] text-ink-sub">
             你仍可查看钱包、图鉴和成长记录；恢复操作后会收到提示。
@@ -184,7 +191,7 @@ export default function PetDialog({
       ) : null}
 
       {closedOps.length ? (
-        <div className="mt-3 rounded-[10px] border border-line bg-card-alt px-3 py-2 text-[11.5px] text-ink-sub">
+        <div className="mt-3 rounded-[12px] border border-line bg-card-alt px-3 py-2 text-[12px] text-ink-sub">
           老师已关闭部分操作：{closedOps.join("、")}。其余操作不受影响。
         </div>
       ) : null}
@@ -237,7 +244,8 @@ export default function PetDialog({
         ) : tab === "shop" ? (
           <PetShopPage
             state={state} busy={busy}
-            onBuy={(sku) => runPetOp("buy", () => petApi.buy(sku), "兑换成功")}
+            onBuy={(sku) => runPetOp("buy", () => petApi.buy(sku), "已兑换！到下方「我的兑换」点使用领取")}
+            onUse={(id) => runPetOp("use", () => petApi.useItem(id), "已到账")}
           />
         ) : (
           <PetBondPage state={state} />

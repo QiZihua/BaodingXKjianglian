@@ -43,14 +43,14 @@ export default function RewardDrawer({
         aria-hidden
       />
       <aside
-        className="anim-drawer-in fixed top-0 right-0 z-50 flex h-full w-[720px] max-w-[96vw] flex-col border-l border-line bg-card shadow-[-8px_0_24px_rgba(27,34,51,.10)]"
+        className="anim-drawer-in fixed top-0 right-0 z-50 flex h-full w-[min(1000px,92vw)] max-w-[96vw] flex-col border-l border-line bg-card shadow-[-8px_0_24px_rgba(27,34,51,.10)]"
         role="dialog"
         aria-label="发礼包"
       >
         <header className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-3">
           <div className="min-w-0 flex-1">
             <div className="text-[15px] font-semibold">发礼包</div>
-            <div className="text-[11.5px] text-ink-faint">
+            <div className="text-[12px] text-ink-faint">
               选对象、填内容、发送；下面能看每份是否送达
             </div>
           </div>

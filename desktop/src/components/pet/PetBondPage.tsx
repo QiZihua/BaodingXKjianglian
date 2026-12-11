@@ -65,7 +65,7 @@ export default function PetBondPage({ state }: Props) {
         </div>
       ) : null}
       {error ? (
-        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-[8px] border border-danger/25 bg-danger-soft px-3 py-1.5 text-[11.5px] text-danger">
+        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-[8px] border border-danger/25 bg-danger-soft px-3 py-1.5 text-[12px] text-danger">
           <AlertIcon className="h-3.5 w-3.5" />暂时读不到羁绊 · 保留上次内容
           <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void load()}>点此重试</Button>
         </div>
@@ -105,7 +105,7 @@ export default function PetBondPage({ state }: Props) {
                       <span
                         key={`${p.petId}-${i}`}
                         title={`${p.petId || "宠物"} · ${p.owned ? "已拥有" : "未拥有"}`}
-                        className={`grid h-9 w-9 place-items-center rounded-[9px] border text-[10px] font-semibold tnum ${
+                        className={`grid h-9 w-9 place-items-center rounded-[12px] border text-[11px] font-semibold tnum ${
                           p.owned ? `border-solid ${tone}` : "border-dashed border-line-strong bg-card-alt text-ink-faint"
                         }`}
                       >
@@ -120,7 +120,7 @@ export default function PetBondPage({ state }: Props) {
                 <div className="min-w-0 flex-1">
                   <div className="text-[13px] font-semibold">{b.title}</div>
                   <div className="mt-0.5 text-[11px] text-ink-faint">{needLine}</div>
-                  <div className={`mt-1 flex items-center gap-1 text-[11.5px] ${
+                  <div className={`mt-1 flex items-center gap-1 text-[12px] ${
                     b.status === "active" ? "text-ok" : b.status === "progress" ? "text-warn" : "text-ink-sub"
                   }`}>
                     {b.status === "active" ? <CheckIcon className="h-3.5 w-3.5" />
@@ -147,7 +147,7 @@ export default function PetBondPage({ state }: Props) {
         </div>
       )}
 
-      <div className="mt-3 rounded-[9px] border border-brand/25 bg-brand-soft px-3 py-2 text-[11px] leading-5 text-brand-dark">
+      <div className="mt-3 rounded-[12px] border border-brand/25 bg-brand-soft px-3 py-2 text-[11px] leading-5 text-brand-dark">
         <b>只呈现结果与缺口：</b>羁绊效果在抽奖 / 培养结算时读取，不改 pet_config 显示值；稀有度沿用普通灰 / 稀有紫 / 闪光金。
       </div>
     </div>

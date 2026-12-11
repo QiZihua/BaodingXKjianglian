@@ -165,7 +165,7 @@ export default function GroupRaceRail({ race }: { race: RacePanel }) {
               >
                 <div className="flex items-center gap-1">
                   <span className="tnum text-[11px] font-semibold text-brand-dark">{w.qid}</span>
-                  <span className="rounded-[4px] bg-card-alt px-1 text-[11px] text-ink-sub">
+                  <span className="rounded-[8px] bg-card-alt px-1 text-[11px] text-ink-sub">
                     {w.student}
                   </span>
                   {w.lost > 0 ? (

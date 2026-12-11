@@ -89,7 +89,16 @@ export default function ContentBadge() {
  *  ★ 5.4.0：不再是「内容包构建进度」，就是本机题库各题型有多少题。
  *    题库没加载时才显示错误条（带原因），加载正常时不占高度以外的空间。
  */
-export function ContentDetailBar({ onGoSettings }: { onGoSettings?: () => void }) {
+export function ContentDetailBar({
+  onGoSettings,
+  showStats = true,
+}: {
+  onGoSettings?: () => void;
+  /** ★ 2026-12-11：题型统计只在"正在上课"的页面显示。
+   *  设置页/宠物页顶着一行题库数量纯属噪声（它一学期都不变）。
+   *  注意：**加载失败的红条不受此开关影响** —— 那是在设置页最需要看到的。 */
+  showStats?: boolean;
+}) {
   const [bank, setBank] = useState<BankInfo | null>(null);
   const alive = useRef(true);
 
@@ -124,7 +133,7 @@ export function ContentDetailBar({ onGoSettings }: { onGoSettings?: () => void }
           <button
             type="button"
             onClick={onGoSettings}
-            className="shrink-0 rounded-md border border-danger/30 px-2.5 py-1 text-[11.5px] text-danger hover:bg-danger/10"
+            className="shrink-0 rounded-md border border-danger/30 px-2.5 py-1 text-[12px] text-danger hover:bg-danger/10"
           >
             去设置查看
           </button>
@@ -142,19 +151,30 @@ export function ContentDetailBar({ onGoSettings }: { onGoSettings?: () => void }
     { key: "single", label: "单选" },
     { key: "judge", label: "判断" },
   ];
+  // ★ 2026-12-11 视觉审查：题库题型分布**不再常驻一行**。
+  //   原来的做法是 7 个绿色胶囊横排，占掉 32px 高度，但：
+  //   ① 题型题量是整个学期不变的数据，不是课堂实时状态；
+  //   ② 7 个全用「成功绿」，把绿色语义稀释成普通信息色；
+  //   ③ 总数与顶栏「题库已就绪 · N 题」完全重复。
+  //   现在收成顶栏徽标的一个悬浮明细：不占高度，需要时看得到。
+  if (!showStats) return null;
   return (
-    <div className="flex h-8 shrink-0 items-center gap-2 border-b border-line bg-card-alt px-4 text-[11px]">
-      <span className="shrink-0 text-ink-sub">本机题库</span>
+    <div
+      title={items
+        .map((t) => `${t.label} ${Number(bank.stats?.[t.key] ?? 0)} 题`)
+        .join(" · ")}
+      className="flex h-8 shrink-0 items-center gap-2 border-b border-line bg-card-alt px-4 text-[11px]"
+    >
+      <span className="shrink-0 text-ink-sub">题库</span>
       {items.map((t) => {
         const n = Number(bank.stats?.[t.key] ?? 0);
         return (
           <span
             key={String(t.key)}
             className={cn(
-              "shrink-0 rounded-full border px-2 py-0.5",
-              n > 0 ? "border-ok/30 bg-ok-soft text-ok" : "border-line-strong text-ink-faint",
+              "shrink-0 tnum",
+              n > 0 ? "text-ink-sub" : "text-ink-faint",
             )}
-            title={`${t.label}：${n} 题`}
           >
             {t.label} {n}
           </span>

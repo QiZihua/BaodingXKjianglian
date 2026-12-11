@@ -32,8 +32,6 @@ type Props = {
   loading: boolean;
   /** 课中是本堂班级，否则是顶栏选中的班级 */
   klass: string;
-  /** 5.3.2：宠物类奖励改走宠物页统一发放弹窗 */
-  onOpenPetGrant?: (students: string[]) => void;
 };
 
 const SCOPES: { key: RewardScope; label: string }[] = [
@@ -41,14 +39,13 @@ const SCOPES: { key: RewardScope; label: string }[] = [
   { key: "groups", label: "部分小组" },
   { key: "class", label: "全班" },
 ];
-/* ★ 5.5.3 统一发放：6 种类型都在**这一页**完成。
- *   旧版只有 url/text 真走发礼包；pet/petEgg/shard 点发送会跳去补偿弹窗
- *   （`onOpenPetGrant` 后直接 return），学生根本收不到礼包卡。
- *   现在四种钱包类同走 /reward/send：既写礼包卡，也落服务端账。 */
+/* ★ 5.8.0 唯一入口：6 种类型都在**这一页**完成（宠物页的发奖励已移除）。
+ *   前两种是居中确认 / 打开链接；四种钱包类先落服务端账，成功才投卡，
+ *   学生端收到居中 Toast 显示真实数量，10 秒后自动回执。 */
 const KINDS: { key: RewardKind; label: string; hint: string }[] = [
   { key: "text", label: "文字寄语", hint: "学生拆开看到一段话" },
   { key: "url", label: "网址", hint: "点开是局域网小游戏" },
-  { key: "points", label: "星 / 积分", hint: "钱包加星，等于课堂积分" },
+  { key: "points", label: "星尘", hint: "钱包加星，等于课堂积分" },
   { key: "shard", label: "碎片", hint: "攒够可在宠物页兑换" },
   { key: "petEgg", label: "宠物蛋", hint: "去宠物页孵化" },
   { key: "pet", label: "指定宠物", hint: "直接获得这一只" },
@@ -97,7 +94,7 @@ function statusOf(x: TeacherRewardItem): { label: string; tone: "brand" | "ok" |
 }
 
 export default function RewardPage({
-  students, loading, klass, onOpenPetGrant, initialStudents,
+  students, loading, klass, initialStudents,
 }: Props & { /** ★ 5.5.3：从学生抽屉/宠物页进来时预选这些人 */
   initialStudents?: string[] }) {
   const toast = useToast();
@@ -331,12 +328,12 @@ export default function RewardPage({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-line bg-card px-4 py-2.5">
+      <div className="flex flex-wrap items-center gap-2 rounded-[12px] border border-line bg-card px-4 py-2.5">
         <GiftArt small />
         <div className="min-w-0">
           <div className="text-[13px] font-semibold text-ink">发一份礼包，学生自己拆</div>
           <div className="text-[12px] text-ink-sub">
-            先选接收对象，再写网址或文字；宠物 / 宠物蛋 / 碎片统一走宠物页发放弹窗，不再生成礼包卡。
+            先选接收对象，再写内容；文字要学生确认、网址要点开，宠物类先到账再弹提示。
           </div>
         </div>
         <Badge tone="brand" className="ml-auto">
@@ -355,7 +352,7 @@ export default function RewardPage({
         <Card className="min-w-0">
           <div className="flex items-center gap-3 border-b border-line bg-card-alt px-4 py-3">
             <h2 className="text-[13px] font-semibold text-ink">接收对象</h2>
-            <div className="flex gap-1 rounded-[8px] border border-line bg-card p-0.5">
+            <div className="flex flex-wrap items-center gap-1 rounded-[8px] border border-line bg-card p-0.5">
               {SCOPES.map((s) => (
                 <button
                   key={s.key}
@@ -365,7 +362,7 @@ export default function RewardPage({
                     setError("");
                   }}
                   className={cn(
-                    "rounded-[6px] px-2.5 py-1 text-[12px] transition-colors dur-fast",
+                    "rounded-[8px] px-2.5 py-1 text-[12px] transition-colors dur-fast",
                     scope === s.key
                       ? "bg-brand font-medium text-white"
                       : "text-ink-sub hover:text-ink",
@@ -395,8 +392,8 @@ export default function RewardPage({
                 hint="学生端连上教师机后会出现在这里；也可以先上「学生」页确认班级。"
               />
             ) : scope === "class" ? (
-              <div className="rounded-[10px] border border-brand/30 bg-brand-soft px-4 py-5">
-                <div className="tnum text-[26px] font-bold leading-none text-brand-dark">
+              <div className="rounded-[12px] border border-brand/30 bg-brand-soft px-4 py-5">
+                <div className="tnum text-[28px] font-bold leading-none text-brand-dark">
                   {targets.length}
                 </div>
                 <div className="mt-2 text-[13px] text-ink">
@@ -428,7 +425,7 @@ export default function RewardPage({
                           type="button"
                           onClick={() => toggle(groupSel, g.id, setGroupSel)}
                           className={cn(
-                            "rounded-[9px] border px-3 py-2 text-left transition-colors dur-fast",
+                            "rounded-[12px] border px-3 py-2 text-left transition-colors dur-fast",
                             on
                               ? "border-brand bg-brand-soft"
                               : "border-line bg-card hover:border-brand/40",
@@ -437,7 +434,7 @@ export default function RewardPage({
                           <div className="flex items-center gap-2 text-[12px] font-semibold text-ink">
                             <span
                               className={cn(
-                                "grid h-3.5 w-3.5 place-items-center rounded-[3px] border",
+                                "grid h-3.5 w-3.5 place-items-center rounded-[8px] border",
                                 on ? "border-brand bg-brand" : "border-line-strong",
                               )}
                             >
@@ -488,7 +485,7 @@ export default function RewardPage({
                       >
                         <span
                           className={cn(
-                            "grid h-3.5 w-3.5 shrink-0 place-items-center rounded-[3px] border",
+                            "grid h-3.5 w-3.5 shrink-0 place-items-center rounded-[8px] border",
                             on ? "border-brand bg-brand" : "border-line-strong",
                           )}
                         >
@@ -501,7 +498,7 @@ export default function RewardPage({
                         <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", s.online ? "bg-ok" : "bg-ink-faint")} />
                         {/* ★ 5.5.0：原来显示计算机名（pc-114），老师要按座位找人还得换算；
                             改成「机号 + 姓名」，与卡片、呼叫窗、抽屉同一口径。 */}
-                        <span className="tnum shrink-0 rounded-[4px] bg-card-alt px-1 text-[11px] text-ink-sub">
+                        <span className="tnum shrink-0 rounded-[8px] bg-card-alt px-1 text-[11px] text-ink-sub">
                           {seatInfoOf(s).text || "—"}
                         </span>
                         <span className="truncate">{s.student}</span>
@@ -512,7 +509,7 @@ export default function RewardPage({
               </div>
             )}
 
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-[11.5px] text-ink-faint">
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-[12px] text-ink-faint">
               {scope === "students" ? (
                 <>
                   <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(visible.map(keyOf)))}>
@@ -543,7 +540,7 @@ export default function RewardPage({
         <Card className="min-w-0">
           <div className="flex items-center gap-3 border-b border-line bg-card-alt px-4 py-3">
             <h2 className="text-[13px] font-semibold text-ink">奖励内容</h2>
-            <div className="flex gap-1 rounded-[8px] border border-line bg-card p-0.5">
+            <div className="flex flex-wrap items-center gap-1 rounded-[8px] border border-line bg-card p-0.5">
               {KINDS.map((k) => (
                 <button
                   key={k.key}
@@ -555,7 +552,7 @@ export default function RewardPage({
                   }}
                   title={k.hint}
                   className={cn(
-                    "rounded-[6px] px-2.5 py-1 text-[12px] transition-colors dur-fast",
+                    "whitespace-nowrap rounded-[8px] px-2 py-1 text-[12px] transition-colors dur-fast",
                     kind === k.key
                       ? "bg-brand font-medium text-white"
                       : "text-ink-sub hover:text-ink",
@@ -596,11 +593,11 @@ export default function RewardPage({
                   ariaDescribedBy={touched && !urlOk ? "reward-url-error" : undefined}
                   className="w-full"
                 />
-                <div className="mt-1.5 text-[11.5px] leading-5 text-ink-faint">
+                <div className="mt-1.5 text-[12px] leading-5 text-ink-faint">
                   只接受 http/https。学生点击后用系统默认浏览器打开局域网小游戏。
                 </div>
                 {touched && !urlOk ? (
-                  <div id="reward-url-error" role="alert" className="mt-1 text-[11.5px] text-danger">
+                  <div id="reward-url-error" role="alert" className="mt-1 text-[12px] text-danger">
                     网址要以 http:// 或 https:// 开头，且不能有空格。
                   </div>
                 ) : null}
@@ -621,7 +618,7 @@ export default function RewardPage({
                   ariaDescribedBy={touched && !content.trim() ? "reward-content-error" : undefined}
                 />
                 {touched && !content.trim() ? (
-                  <div id="reward-content-error" role="alert" className="mt-1 text-[11.5px] text-danger">奖励文字不能为空。</div>
+                  <div id="reward-content-error" role="alert" className="mt-1 text-[12px] text-danger">奖励文字不能为空。</div>
                 ) : null}
               </div>
             ) : kind === "pet" ? (
@@ -639,7 +636,7 @@ export default function RewardPage({
                   className="w-full"
                   ariaLabel="选择要发放的宠物"
                 />
-                <div className="mt-1.5 text-[11.5px] leading-5 text-ink-faint">
+                <div className="mt-1.5 text-[12px] leading-5 text-ink-faint">
                   {catalog.length
                     ? `共 ${catalog.length} 只。学生已经在养的同一只会记为发放失败，不会重复获得。`
                     : "正在读取宠物目录…"}
@@ -673,9 +670,9 @@ export default function RewardPage({
                     className="h-8 w-[84px] text-[12px]"
                     ariaLabel="发放数量"
                   />
-                  <span className="text-[11.5px] text-ink-faint">1 ~ 1000</span>
+                  <span className="text-[12px] text-ink-faint">1 ~ 1000</span>
                 </div>
-                <div className="mt-1.5 text-[11.5px] leading-5 text-ink-faint">
+                <div className="mt-1.5 text-[12px] leading-5 text-ink-faint">
                   每人加 {amount || "?"} 个，下面是可选的说明文字（学生拆开礼包时一起看到）。
                 </div>
                 <TextInput
@@ -688,13 +685,13 @@ export default function RewardPage({
               </div>
             )}
 
-            <div className="flex items-center gap-3 rounded-[10px] border border-dashed border-line-strong bg-card-alt px-3 py-3">
+            <div className="flex items-center gap-3 rounded-[12px] border border-dashed border-line-strong bg-card-alt px-3 py-3">
               <GiftArt />
               <div className="min-w-0">
                 <div className="truncate text-[13px] font-semibold text-ink">
                   {title.trim() || "老师送来的奖励"}
                 </div>
-                <div className="mt-1 break-all text-[11.5px] leading-5 text-ink-sub">
+                <div className="mt-1 break-all text-[12px] leading-5 text-ink-sub">
                   {kind === "url"
                     ? (content.trim() || "还没填网址")
                     : kind === "text"
@@ -712,7 +709,7 @@ export default function RewardPage({
             </div>
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <span className="mr-auto text-[11.5px] text-ink-faint">
+              <span className="mr-auto text-[12px] text-ink-faint">
                 预览对应 <b className="tnum text-[13px] text-brand-dark">{targets.length}</b> 份礼包
               </span>
               <Button size="sm" variant="outline" onClick={() => {

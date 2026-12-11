@@ -1230,11 +1230,17 @@ export default function TeacherMain() {
           </div>
         </header>
 
-        {/* ★ 5.2.0 / 8.1：构建中 / 失败时展开详情条；就绪时不占高度 */}
-        <ContentDetailBar onGoSettings={() => setPage("settings")} />
+        {/* ★ 5.2.0 / 8.1：构建中 / 失败时展开详情条；就绪时不占高度
+            ★ 2026-12-11：题型统计只在课堂页显示（设置页顶着它纯噪声） */}
+        <ContentDetailBar
+          onGoSettings={() => setPage("settings")}
+          showStats={page !== "settings"}
+        />
 
         {/* 课堂主线：与学生端步骤条同构，但讲的是**一堂课的周期**。
-            只占 38px，学生页一屏 56 张卡的布局不受影响。 */}
+            只占 38px，学生页一屏 56 张卡的布局不受影响。
+            ★ 2026-12-11：设置页不看课堂进度，隐藏这一行（省 38px）。 */}
+        {page !== "settings" ? (
         <div
           title="一堂课的操作主线：上课选班 → 讲题下发 → 看进度讲评 → 下课归档"
           className="flex h-[38px] shrink-0 items-center gap-2 border-b border-line bg-card px-4"
@@ -1273,6 +1279,7 @@ export default function TeacherMain() {
             {MAINLINE_HINT[mainlineStep]}
           </span>
         </div>
+        ) : null}
 
         {/* ★ 4.2.2 讲题页全幅铺开（无内边距、不出滚动条 —— 练习界面自己管理
            滚动）；其它页保持原来的 p-4 内容边距。 */}
@@ -1345,8 +1352,7 @@ export default function TeacherMain() {
               onGoTeach={goProgressTeach}
               inClass={inClass}
               sessionKlass={sessionKlass}
-              students={(students || []).map((s) => s.student)}
-              onOpenPetGrant={(names) => setRewardPreset(names || [])}
+              onPickKlass={setKlass}
             />
           ) : null}
           {page === "settings" ? <SettingsPage net={net} onGoPage={setPage} /> : null}

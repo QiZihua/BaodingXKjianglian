@@ -74,7 +74,7 @@ export default function PetAccessDrawer({
       {/* 总开关：统一走 kit 的 Switch（轨道/滑块/行高与其他表单控件同源）。
           旧版手写 absolute top-[2px] + translate-x-[18px]，滑块在 24px 轨道里
           上下各差 2px，肉眼就是「歪的」；换成组件后由 items-center 居中。 */}
-      <div className="flex min-h-[52px] items-center justify-between gap-4 rounded-[10px] border border-line bg-card-alt px-3 py-2">
+      <div className="flex min-h-[52px] items-center justify-between gap-4 rounded-[12px] border border-line bg-card-alt px-3 py-2">
         <div className="min-w-0">
           <div className="text-[12px] font-medium leading-[18px]">允许学生操作宠物</div>
           <div className="mt-0.5 text-[11px] leading-[16px] text-ink-sub">关闭时，所有操作立即锁定</div>
@@ -87,7 +87,7 @@ export default function PetAccessDrawer({
         <div className="flex flex-wrap gap-2">
           {(["always", "windows", "manual"] as const).map((m) => (
             <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}
-              className={`min-h-[32px] rounded-[9px] border px-3 py-1.5 text-[12px] leading-[18px] transition-colors ${mode === m
+              className={`min-h-[32px] rounded-[12px] border px-3 py-1.5 text-[12px] leading-[18px] transition-colors ${mode === m
                 ? "border-brand bg-brand-soft text-brand" : "border-line bg-card text-ink-sub hover:bg-card-alt"}`}>
               {m === "always" ? "全天开放" : m === "windows" ? "仅指定时段" : "手动暂停"}
             </button>
@@ -98,7 +98,7 @@ export default function PetAccessDrawer({
       {mode === "windows" ? (
         <div className="mt-4">
           {windows.map((w, i) => (
-            <div key={i} className="grid grid-cols-[1fr_auto_1fr_56px] items-center gap-2 rounded-[9px] border border-line bg-card-alt p-2 [&:not(:first-child)]:mt-2">
+            <div key={i} className="grid grid-cols-[1fr_auto_1fr_56px] items-center gap-2 rounded-[12px] border border-line bg-card-alt p-2 [&:not(:first-child)]:mt-2">
               <TextInput value={w.start} onChange={(v) => setWindows((list) => list.map((x, j) => j === i ? { ...x, start: v } : x))} />
               <span className="text-[11px] text-ink-sub">至</span>
               <TextInput value={w.end} onChange={(v) => setWindows((list) => list.map((x, j) => j === i ? { ...x, end: v } : x))} />
@@ -117,7 +117,7 @@ export default function PetAccessDrawer({
         <div className="flex flex-wrap gap-2">
           {OPS.map((op) => (
             <button key={op.key} type="button" aria-pressed={!!ops[op.key]} onClick={() => setOps((o) => ({ ...o, [op.key]: !o[op.key] }))}
-              className={`min-h-[30px] rounded-full border px-3 py-1 text-[11.5px] leading-[16px] transition-colors ${ops[op.key]
+              className={`min-h-[30px] rounded-full border px-3 py-1 text-[12px] leading-[16px] transition-colors ${ops[op.key]
                 ? "border-ok bg-ok-soft text-ok" : "border-line bg-card text-ink-sub opacity-60"}`}>
               {op.label}
             </button>
@@ -129,7 +129,7 @@ export default function PetAccessDrawer({
         <Badge tone="warn">待生效 · 学生轮询 ≤8s</Badge>
         <span className="text-[11px] leading-4 text-ink-sub">优先级：总开关 &gt; 时段 &gt; 单项操作</span>
       </div>
-      {msg ? <div className="mt-3 rounded-[8px] border border-line bg-card-alt px-3 py-2 text-[11.5px] text-ink-sub">{msg}</div> : null}
+      {msg ? <div className="mt-3 rounded-[8px] border border-line bg-card-alt px-3 py-2 text-[12px] text-ink-sub">{msg}</div> : null}
     </Drawer>
   );
 }

@@ -182,14 +182,18 @@ export default function LearnPage({
   filter,
   onOpenStudent,
   onOpenWrong,
+  onPickKlass,
 }: {
   filter: TeacherFilter;
   onOpenStudent: (klass: string, student: string) => void;
   /** 热点行「看错题」：打开本班错题页，并带上该热点过滤 */
   onOpenWrong: (label: string) => void;
+  /** ★ 2026-12-11：空态里直接选班（原来只写"请先去顶栏选择"，把操作推给用户） */
+  onPickKlass?: (klass: string) => void;
 }) {
   const klass = filter.klass || "";
   const toast = useToast();
+  const [pickList, setPickList] = useState<string[]>([]);
 
   const [overview, setOverview] = useState<DiagnosisOverview | null>(null);
   const [laggards, setLaggards] = useState<DiagnosisLaggards | null>(null);
@@ -251,6 +255,20 @@ export default function LearnPage({
     },
     [klass],
   );
+
+  // ★ 2026-12-11：没选班级时，空态里直接给出可选班级（而不是让用户去顶栏找）
+  useEffect(() => {
+    if (klass) return;
+    let alive = true;
+    void teacherApi.classes()
+      .then((r) => {
+        if (!alive) return;
+        const list = Array.isArray(r?.items) ? r.items : [];
+        setPickList(list.map(String).filter(Boolean));
+      })
+      .catch(() => { /* 拉不到就显示"还没有班级数据"的提示 */ });
+    return () => { alive = false; };
+  }, [klass]);
 
   useEffect(() => {
     requestSeq.current += 1;
@@ -506,11 +524,29 @@ export default function LearnPage({
 
   if (!klass) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-        <div className="text-[13px] font-medium text-ink">学情追踪诊断</div>
-        <div className="max-w-[420px] text-[13px] leading-relaxed text-ink-faint">
-          请先在顶栏选择班级。学情按班级跨课堂聚合，选好班级后会给出能力域、薄弱热点和本班帮扶名单。
+      <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+        <div className="text-[15px] font-medium text-ink">学情追踪诊断</div>
+        <div className="max-w-[420px] text-[13px] leading-relaxed text-ink-sub">
+          学情按班级跨课堂聚合。选一个班级，就能看到能力域、薄弱热点和帮扶名单。
         </div>
+        {pickList.length > 0 ? (
+          <div className="mt-1 flex max-w-[460px] flex-wrap justify-center gap-2">
+            {pickList.map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => onPickKlass?.(k)}
+                className="rounded-[8px] border border-line bg-card px-3 py-1.5 text-[13px] text-ink-sub transition-colors hover:border-brand/50 hover:text-brand-dark"
+              >
+                {klassLabel(k)}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="max-w-[420px] text-[12px] leading-relaxed text-ink-faint">
+            还没有班级数据。先让学生机连上来，或到「学生 → 名单」建一个班。
+          </div>
+        )}
       </div>
     );
   }
@@ -521,7 +557,7 @@ export default function LearnPage({
 
   if (!overview) {
     return (
-      <div className="rounded-[10px] border border-danger/25 bg-danger-soft px-4 py-5 text-[13px] text-danger">
+      <div className="rounded-[12px] border border-danger/25 bg-danger-soft px-4 py-5 text-[13px] text-danger">
         <div>{err ?? "读不到学情数据"}</div>
         <Button size="sm" variant="outline" className="mt-3" loading={loading} disabled={loading} onClick={() => void loadAll()}>
           重试
@@ -546,7 +582,7 @@ export default function LearnPage({
             disabled={loading}
             onClick={() => void loadAll()}
             title={loading ? "正在刷新…" : "点击刷新学情"}
-            className="rounded-full border border-line bg-card px-2.5 py-1 text-[10.5px] text-ink-sub transition-colors hover:bg-card-alt hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 disabled:cursor-not-allowed disabled:opacity-55"
+            className="rounded-full border border-line bg-card px-2.5 py-1 text-[11px] text-ink-sub transition-colors hover:bg-card-alt hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30 disabled:cursor-not-allowed disabled:opacity-55"
           >
             {loading ? "刷新中…" : `更新于 ${fmtClock(lastUpdated)}`}
           </button>
@@ -555,7 +591,7 @@ export default function LearnPage({
               type="button"
               onClick={() => setIdOpen(true)}
               title="有姓名还没核验 / 合并，确认后跨课堂数据才归到同一人"
-              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-warn/25 bg-warn-soft px-2.5 py-1 text-[10.5px] font-medium text-warn transition-colors hover:bg-warn/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warn/30"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-warn/25 bg-warn-soft px-2.5 py-1 text-[11px] font-medium text-warn transition-colors hover:bg-warn/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warn/30"
             >
               {pendingCount} 个姓名待核验
             </button>
@@ -586,7 +622,7 @@ export default function LearnPage({
         </div>
       ) : (
         <>
-          <div className="mb-3 grid grid-cols-2 gap-3 rounded-[10px] border border-line bg-card-alt px-4 py-3 min-[1100px]:grid-cols-[minmax(0,1fr)_repeat(4,auto)] min-[1100px]:items-center">
+          <div className="mb-3 grid grid-cols-2 gap-3 rounded-[12px] border border-line bg-card-alt px-4 py-3 min-[1100px]:grid-cols-[minmax(0,1fr)_repeat(4,auto)] min-[1100px]:items-center">
             <div className="col-span-2 min-w-0 min-[1100px]:col-span-1">
               <div className="text-[13px] leading-6">
                 这个班 <b className="tnum">{pct(classOverall, 1)}</b>
@@ -606,7 +642,7 @@ export default function LearnPage({
                   "，暂无足够的能力域数据"
                 )}
               </div>
-              <div className="mt-0.5 text-[11.5px] text-ink-sub">
+              <div className="mt-0.5 text-[12px] text-ink-sub">
                 {totalStudents} 人 · {lessonCount} 堂课 · {domains.length} 个能力域 · {priorityHotspots.length} 个热点优先处理
                 {headlineDomain && lowInWorst > 0 ? `；${lowInWorst} 人 ${shortDomain(headlineDomain.name)} 低于 70%` : ""}
                 ；综合＝学生 overall 均值
@@ -662,11 +698,11 @@ export default function LearnPage({
               />
             </div>
 
-            <div className="min-w-0 rounded-[10px] border border-line bg-card">
+            <div className="min-w-0 rounded-[12px] border border-line bg-card">
               <div className="border-b border-line px-3 py-2.5">
                 <div className="flex items-center gap-2">
                   <span className="text-[12px] font-semibold">先处理这 3 个</span>
-                  <span className="text-[10.5px] text-ink-faint">按影响人数</span>
+                  <span className="text-[11px] text-ink-faint">按影响人数</span>
                 </div>
                 {priorityHotspots.length === 0 ? (
                   <div className="mt-2 text-[11px] leading-5 text-ink-faint">本班暂无低于 80% 的热点，先保持当前节奏。</div>
@@ -678,16 +714,16 @@ export default function LearnPage({
                       onClick={() => onOpenWrong(h.label)}
                       className="flex w-full items-start gap-2 border-b border-dashed border-line py-2 text-left last:border-b-0 hover:bg-card-alt"
                     >
-                      <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-danger-soft text-[10px] font-semibold text-danger">
+                      <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-danger-soft text-[11px] font-semibold text-danger">
                         {i + 1}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[11.5px] font-semibold">{h.label}</span>
-                        <span className="mt-0.5 block truncate text-[10.5px] text-ink-sub">
+                        <span className="block truncate text-[12px] font-semibold">{h.label}</span>
+                        <span className="mt-0.5 block truncate text-[11px] text-ink-sub">
                           {h.coverage} 人练过 · {h.below70} 人低于 70%
                         </span>
                       </span>
-                      <span className="shrink-0 pt-0.5 text-[10.5px] text-brand-dark">看错题 →</span>
+                      <span className="shrink-0 pt-0.5 text-[11px] text-brand-dark">看错题 →</span>
                     </button>
                   ))
                 )}
@@ -695,7 +731,7 @@ export default function LearnPage({
 
               <BubbleChart rows={domainRows} totalStudents={totalStudents} />
 
-              <div className="border-t border-line px-3 py-2 text-[10.5px] leading-5 text-ink-faint">
+              <div className="border-t border-line px-3 py-2 text-[11px] leading-5 text-ink-faint">
                 综合＝学生 overall 均值；域掌握度＝该域全部计分点的加权均值；样本不足的域不判班级短板。
               </div>
             </div>
@@ -744,7 +780,7 @@ function Stat({
   return (
     <div className="min-w-[74px] border-line pl-3 text-center min-[1100px]:border-l">
       <div className={cn("tnum text-[20px] font-semibold leading-tight", color)}>{n}</div>
-      <div className="text-[10.5px] text-ink-faint">{label}</div>
+      <div className="text-[11px] text-ink-faint">{label}</div>
     </div>
   );
 }
@@ -767,23 +803,23 @@ function SupportBand({
   onOpenStudent: (klass: string, student: string) => void;
 }) {
   return (
-    <div className="mb-3 overflow-hidden rounded-[10px] border border-line bg-card">
+    <div className="mb-3 overflow-hidden rounded-[12px] border border-line bg-card">
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-card-alt px-3.5 py-2.5">
-        <b className="text-[12.5px] font-semibold">{klassLabel(klass)} · 帮扶名单</b>
-        <span className="text-[10.5px] text-ink-sub">红层 {redCount} · 临界 {amberCount} · 每班独立</span>
+        <b className="text-[13px] font-semibold">{klassLabel(klass)} · 帮扶名单</b>
+        <span className="text-[11px] text-ink-sub">红层 {redCount} · 临界 {amberCount} · 每班独立</span>
         {redCount > 0 ? (
-          <span className="rounded-[6px] border border-warn/20 bg-warn-soft px-1.5 py-0.5 text-[10px] text-warn">
+          <span className="rounded-[8px] border border-warn/20 bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn">
             红层优先；先看带「顽固」标记的
           </span>
         ) : (
-          <span className="rounded-[6px] border border-ok/20 bg-ok-soft px-1.5 py-0.5 text-[10px] text-ok">
+          <span className="rounded-[8px] border border-ok/20 bg-ok-soft px-1.5 py-0.5 text-[11px] text-ok">
             本班暂无红层，以下为临界关注，按掌握度升序
           </span>
         )}
         <button
           type="button"
           onClick={onExport}
-          className="ml-auto text-[10.5px] text-brand-dark underline-offset-2 hover:underline disabled:opacity-50"
+          className="ml-auto text-[11px] text-brand-dark underline-offset-2 hover:underline disabled:opacity-50"
           disabled={total === 0}
         >
           导出名单
@@ -807,9 +843,9 @@ function SupportBand({
                   className="h-1.5 w-1.5 shrink-0 rounded-full"
                   style={{ background: LEVEL_COLOR[p.level] ?? VIZ.faint }}
                 />
-                <span className="truncate text-[10.5px] font-semibold">{p.student}</span>
+                <span className="truncate text-[11px] font-semibold">{p.student}</span>
               </span>
-              <span className="mt-1 block truncate text-[9.5px] text-ink-sub">
+              <span className="mt-1 block truncate text-[11px] text-ink-sub">
                 {/* 最差域也 >=85% 时不再硬说它“弱”，改显示分层用的综合值，
                     避免出现「临界关注 · Excel 96%」这种自相矛盾的卡片。 */}
                 {p.weak && p.weak.rate < 0.85
@@ -821,17 +857,17 @@ function SupportBand({
               </span>
               <span className="mt-1 flex flex-wrap gap-1">
                 {p.recent_below > 0 ? (
-                  <span className="rounded-[3px] bg-warn-soft px-1 py-[1px] text-[8.5px] text-warn">
+                  <span className="rounded-[8px] bg-warn-soft px-1 py-[1px] text-[11px] text-warn">
                     低分 {p.recent_below} 次
                   </span>
                 ) : null}
                 {p.stubborn_count > 0 ? (
-                  <span className="rounded-[3px] bg-danger-soft px-1 py-[1px] text-[8.5px] text-danger">
+                  <span className="rounded-[8px] bg-danger-soft px-1 py-[1px] text-[11px] text-danger">
                     顽固 {p.stubborn_count}
                   </span>
                 ) : null}
               </span>
-              <span className="mt-1 block text-[9.5px] text-brand-dark">看学情 →</span>
+              <span className="mt-1 block text-[11px] text-brand-dark">看学情 →</span>
             </button>
           ))}
         </div>
@@ -842,11 +878,11 @@ function SupportBand({
 
 function DomainHealth({ rows }: { rows: DomainRow[] }) {
   return (
-    <div className="mb-3 overflow-hidden rounded-[10px] border border-line bg-card">
+    <div className="mb-3 overflow-hidden rounded-[12px] border border-line bg-card">
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-card-alt px-3.5 py-2.5">
-        <b className="text-[12.5px] font-semibold">能力域健康</b>
-        <span className="text-[10.5px] text-ink-faint">6 个域固定，不随热点数增长</span>
-        <span className="ml-auto text-[10.5px] text-ink-faint">固定域顺序 · 状态标出优先级</span>
+        <b className="text-[13px] font-semibold">能力域健康</b>
+        <span className="text-[11px] text-ink-faint">6 个域固定，不随热点数增长</span>
+        <span className="ml-auto text-[11px] text-ink-faint">固定域顺序 · 状态标出优先级</span>
       </div>
       <div className="px-3.5">
         {rows.length === 0 ? (
@@ -868,7 +904,7 @@ function DomainHealth({ rows }: { rows: DomainRow[] }) {
                 </div>
               </div>
               <div className="min-w-0">
-                <div className="text-[10.5px] text-ink-faint">{r.hotspotCount} 个热点</div>
+                <div className="text-[11px] text-ink-faint">{r.hotspotCount} 个热点</div>
                 <div className="mt-1 h-[7px] overflow-hidden rounded-full bg-viz-0">
                   <i
                     className="block h-full rounded-full transition-[width] duration-300"
@@ -881,12 +917,12 @@ function DomainHealth({ rows }: { rows: DomainRow[] }) {
               </div>
               <div className="text-right text-[12px] font-semibold tabular-nums">
                 {pct(r.rate, 1)}
-                <span className="ml-1 text-[10px] font-normal text-ink-faint">/ {r.coverage}人</span>
+                <span className="ml-1 text-[11px] font-normal text-ink-faint">/ {r.coverage}人</span>
               </div>
-              <div className={cn("rounded-[5px] border px-1.5 py-1 text-center text-[10px] whitespace-nowrap", domainStatusClass(r.status))}>
+              <div className={cn("rounded-[8px] border px-1.5 py-1 text-center text-[11px] whitespace-nowrap", domainStatusClass(r.status))}>
                 {domainStatusText(r.status)}
               </div>
-              <div className="text-right text-[10.5px] text-ink-sub">
+              <div className="text-right text-[11px] text-ink-sub">
                 {r.below70 > 0 ? `${r.below70} 人 <70%` : "—"}
               </div>
             </div>
@@ -933,13 +969,13 @@ function HotspotTable({
   cardRef: React.RefObject<HTMLDivElement | null>;
 }) {
   return (
-    <div ref={cardRef} className="overflow-hidden rounded-[10px] border border-line bg-card">
+    <div ref={cardRef} className="overflow-hidden rounded-[12px] border border-line bg-card">
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-card-alt px-3.5 py-2.5">
-        <b className="text-[12.5px] font-semibold">薄弱热点排行</b>
-        <span className="text-[10.5px] text-ink-faint">默认 12 条，这里预览 {Math.min(12, total)} 条；不铺 151 列</span>
+        <b className="text-[13px] font-semibold">薄弱热点排行</b>
+        <span className="text-[11px] text-ink-faint">默认 12 条，这里预览 {Math.min(12, total)} 条；不铺 151 列</span>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-card-alt px-3.5 py-2">
-        <div className="flex gap-0.5 rounded-[7px] border border-line bg-card p-0.5">
+        <div className="flex gap-0.5 rounded-[8px] border border-line bg-card p-0.5">
           {([
             ["priority", "按优先级"],
             ["mastery", "按掌握度"],
@@ -950,7 +986,7 @@ function HotspotTable({
               type="button"
               onClick={() => setSortKey(key)}
               className={cn(
-                "rounded-[5px] px-2 py-1 text-[10.5px] transition-colors",
+                "rounded-[8px] px-2 py-1 text-[11px] transition-colors",
                 sortKey === key ? "bg-brand font-semibold text-white" : "text-ink-sub hover:text-ink",
               )}
             >
@@ -975,15 +1011,15 @@ function HotspotTable({
             value={query}
             onChange={setQuery}
             placeholder="搜索热点 / 考点"
-            className="h-7 rounded-[7px] px-2 text-[11px]"
+            className="h-7 rounded-[8px] px-2 text-[11px]"
           />
         </span>
-        <span className="ml-auto text-[10.5px] text-ink-faint">已选 {selected.length} / 最多 {MATRIX_LIMIT} 个</span>
+        <span className="ml-auto text-[11px] text-ink-faint">已选 {selected.length} / 最多 {MATRIX_LIMIT} 个</span>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] border-collapse text-[11px]">
           <thead>
-            <tr className="bg-card-alt text-left text-[10px] text-ink-faint">
+            <tr className="bg-card-alt text-left text-[11px] text-ink-faint">
               <th className="w-6 px-2 py-2 font-medium" />
               <th className="px-2 py-2 font-medium">热点</th>
               <th className="px-2 py-2 font-medium">所属域</th>
@@ -1020,14 +1056,14 @@ function HotspotTable({
                   </td>
                   <td className="px-2 py-1.5">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[5px] bg-card-alt text-[9.5px] font-semibold text-ink-faint">
+                      <span className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[8px] bg-card-alt text-[11px] font-semibold text-ink-faint">
                         {i + 1}
                       </span>
                       <span className="max-w-[160px] truncate font-semibold" title={h.label}>{h.label}</span>
                     </div>
                   </td>
                   <td className="px-2 py-1.5">
-                    <span className={cn("rounded-[4px] border px-1.5 py-0.5 text-[9.5px] whitespace-nowrap", domainBadgeClass(h.domain))}>
+                    <span className={cn("rounded-[8px] border px-1.5 py-0.5 text-[11px] whitespace-nowrap", domainBadgeClass(h.domain))}>
                       {shortDomain(h.domain)}
                     </span>
                   </td>
@@ -1037,25 +1073,25 @@ function HotspotTable({
                       <span className="h-[6px] w-[48px] shrink-0 overflow-hidden rounded-full bg-viz-0">
                         <i className="block h-full rounded-full" style={{ width: `${Math.max(0, Math.min(1, h.rate)) * 100}%`, background: st.background }} />
                       </span>
-                      <b className="w-8 text-right text-[10.5px] tabular-nums">{pct(h.rate)}</b>
+                      <b className="w-8 text-right text-[11px] tabular-nums">{pct(h.rate)}</b>
                     </div>
                   </td>
                   <td className={cn("px-2 py-1.5 text-right font-semibold tabular-nums", h.below70 === 0 ? "text-ok" : "text-danger")}>
                     {h.below70}
                   </td>
-                  <td className="max-w-[130px] truncate px-2 py-1.5 text-[10.5px] text-ink-sub" title={h.topError}>
+                  <td className="max-w-[130px] truncate px-2 py-1.5 text-[11px] text-ink-sub" title={h.topError}>
                     {h.topError}
                   </td>
                   <td className="px-2 py-1.5">
                     <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-                      <button type="button" onClick={() => onOpenWrong(h.label)} className="text-[10.5px] text-brand-dark hover:underline">
+                      <button type="button" onClick={() => onOpenWrong(h.label)} className="text-[11px] text-brand-dark hover:underline">
                         看错题
                       </button>
                       <button
                         type="button"
                         onClick={() => toggleSelected(h.label)}
                         className={cn(
-                          "rounded-[5px] border px-1.5 py-0.5 text-[10px] transition-colors",
+                          "rounded-[8px] border px-1.5 py-0.5 text-[11px] transition-colors",
                           on ? "border-brand bg-brand-soft font-semibold text-brand-dark" : "border-line-strong text-ink-sub hover:border-brand/40",
                         )}
                       >
@@ -1069,7 +1105,7 @@ function HotspotTable({
           </tbody>
         </table>
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t border-line px-3.5 py-1.5 text-[10.5px] text-ink-faint">
+      <div className="flex flex-wrap items-center gap-2 border-t border-line px-3.5 py-1.5 text-[11px] text-ink-faint">
         <span>默认按低掌握度 × 覆盖人数 × 低于 70% 人数排序；共 {total} 个符合条件的热点。</span>
         <button type="button" onClick={onOpenMap} className="text-brand-dark hover:underline">
           考点映射
@@ -1087,7 +1123,7 @@ function BubbleChart({ rows, totalStudents }: { rows: DomainRow[]; totalStudents
     <div className="px-3 py-2">
       <div className="flex items-center gap-2">
         <span className="text-[12px] font-semibold">覆盖度 × 掌握度</span>
-        <span className="text-[10px] text-ink-faint">先看证据够不够</span>
+        <span className="text-[11px] text-ink-faint">先看证据够不够</span>
       </div>
       <div
         className="relative mt-2 h-[190px] overflow-hidden rounded-[8px] border border-dashed border-line-strong"
@@ -1096,10 +1132,10 @@ function BubbleChart({ rows, totalStudents }: { rows: DomainRow[]; totalStudents
             "linear-gradient(to right, rgba(59,130,246,.04), transparent 50%, rgba(59,130,246,.04)), linear-gradient(to bottom, rgba(59,130,246,.04), transparent 50%, rgba(59,130,246,.04))",
         }}
       >
-        <span className="absolute left-1.5 top-1.5 text-[9px] leading-4 text-ink-faint">低覆盖 / 高掌握<br />先观察</span>
-        <span className="absolute right-1.5 top-1.5 text-right text-[9px] leading-4 text-ink-faint">高覆盖 / 高掌握<br />保持</span>
-        <span className="absolute bottom-1.5 left-1.5 text-[9px] leading-4 text-ink-faint">低覆盖 / 低掌握<br />样本不足</span>
-        <span className="absolute bottom-1.5 right-1.5 text-right text-[9px] leading-4 text-ink-faint">高覆盖 / 低掌握<br />优先讲</span>
+        <span className="absolute left-1.5 top-1.5 text-[11px] leading-4 text-ink-faint">低覆盖 / 高掌握<br />先观察</span>
+        <span className="absolute right-1.5 top-1.5 text-right text-[11px] leading-4 text-ink-faint">高覆盖 / 高掌握<br />保持</span>
+        <span className="absolute bottom-1.5 left-1.5 text-[11px] leading-4 text-ink-faint">低覆盖 / 低掌握<br />样本不足</span>
+        <span className="absolute bottom-1.5 right-1.5 text-right text-[11px] leading-4 text-ink-faint">高覆盖 / 低掌握<br />优先讲</span>
         <span className="absolute left-1/2 top-0 bottom-0 w-px bg-line" />
         <span className="absolute left-0 right-0 top-1/2 h-px bg-line" />
         {points.map((r) => {
@@ -1111,7 +1147,7 @@ function BubbleChart({ rows, totalStudents }: { rows: DomainRow[]; totalStudents
             <span
               key={r.name}
               title={`${r.name}：${r.coverage} 人练过，掌握度 ${pct(r.rate, 1)}，${r.below70} 人低于 70%`}
-              className="absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-[9px] font-semibold text-white shadow-[0_2px_6px_rgba(20,30,50,.15)] transition-transform duration-150 hover:scale-110"
+              className="absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-[11px] font-semibold text-white shadow-[0_2px_6px_rgba(20,30,50,.15)] transition-transform duration-150 hover:scale-110"
               style={{
                 left: `${left}%`,
                 top: `${top}%`,
@@ -1125,8 +1161,8 @@ function BubbleChart({ rows, totalStudents }: { rows: DomainRow[]; totalStudents
           );
         })}
       </div>
-      <div className="mt-1.5 text-[9.5px] text-ink-faint">横轴：练过人数；纵轴：掌握度；气泡大小：低于 70% 人数。</div>
-      <div className="mt-0.5 text-[9.5px] text-ink-faint">样本不足的域只做位置提示，不判班级短板。</div>
+      <div className="mt-1.5 text-[11px] text-ink-faint">横轴：练过人数；纵轴：掌握度；气泡大小：低于 70% 人数。</div>
+      <div className="mt-0.5 text-[11px] text-ink-faint">样本不足的域只做位置提示，不判班级短板。</div>
     </div>
   );
 }
@@ -1149,23 +1185,23 @@ function MatrixCard({
   onScrollToRanking: () => void;
 }) {
   return (
-    <div className="mt-3 overflow-hidden rounded-[10px] border border-line bg-card">
+    <div className="mt-3 overflow-hidden rounded-[12px] border border-line bg-card">
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-card-alt px-3.5 py-2.5">
-        <b className="text-[12.5px] font-semibold">对比矩阵</b>
-        <span className="text-[10.5px] text-ink-faint">只显示老师勾选的热点，最多 {MATRIX_LIMIT} 列</span>
-        <span className="ml-auto text-[10.5px] text-ink-faint">已选 {selected.length} 个热点 · {students.length} 名学生</span>
+        <b className="text-[13px] font-semibold">对比矩阵</b>
+        <span className="text-[11px] text-ink-faint">只显示老师勾选的热点，最多 {MATRIX_LIMIT} 列</span>
+        <span className="ml-auto text-[11px] text-ink-faint">已选 {selected.length} 个热点 · {students.length} 名学生</span>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-card-alt px-3.5 py-2">
         {selected.map((h) => (
-          <span key={h.label} className="inline-flex items-center gap-1 rounded-full border border-brand/25 bg-brand-soft px-2 py-0.5 text-[10.5px] text-brand-dark">
+          <span key={h.label} className="inline-flex items-center gap-1 rounded-full border border-brand/25 bg-brand-soft px-2 py-0.5 text-[11px] text-brand-dark">
             {h.label}
-            <button type="button" onClick={() => onRemove(h.label)} aria-label={`移除${h.label}`} className="text-[10px] opacity-65 hover:opacity-100">×</button>
+            <button type="button" onClick={() => onRemove(h.label)} aria-label={`移除${h.label}`} className="text-[11px] opacity-65 hover:opacity-100">×</button>
           </span>
         ))}
-        <button type="button" onClick={onScrollToRanking} className="rounded-[5px] border border-line-strong bg-card px-1.5 py-0.5 text-[10px] text-ink-sub hover:border-brand/40">
+        <button type="button" onClick={onScrollToRanking} className="rounded-[8px] border border-line-strong bg-card px-1.5 py-0.5 text-[11px] text-ink-sub hover:border-brand/40">
           从排行继续添加
         </button>
-        <span className="ml-auto text-[10px] text-ink-faint">点单元格查看该生该热点的学情</span>
+        <span className="ml-auto text-[11px] text-ink-faint">点单元格查看该生该热点的学情</span>
       </div>
       {selected.length === 0 ? (
         <div className="px-3.5 py-8 text-center text-[11px] text-ink-faint">先在「薄弱热点排行」里勾选 1–8 个热点。</div>
@@ -1173,7 +1209,7 @@ function MatrixCard({
         <div className="max-h-[300px] overflow-auto">
           <table className="w-full border-collapse text-[11px]">
             <thead>
-              <tr className="bg-card-alt text-left text-[10px] text-ink-faint">
+              <tr className="bg-card-alt text-left text-[11px] text-ink-faint">
                 <th className="sticky left-0 top-0 z-30 min-w-[98px] bg-card-alt px-2.5 py-2 font-medium">学生</th>
                 {selected.map((h) => (
                   <th key={h.label} className="sticky top-0 z-20 min-w-[96px] whitespace-nowrap bg-card-alt px-2 py-2 text-center font-medium" title={h.label}>
@@ -1192,7 +1228,7 @@ function MatrixCard({
                       <span className="flex items-center gap-1.5">
                         <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: LEVEL_COLOR[level] ?? VIZ.faint }} />
                         <span className="max-w-[74px] truncate font-medium" title={s.student}>{s.student}</span>
-                        <span className="text-[9.5px] text-ink-faint">{LEVEL_TEXT[level] ?? ""}</span>
+                        <span className="text-[11px] text-ink-faint">{LEVEL_TEXT[level] ?? ""}</span>
                       </span>
                     </td>
                     {selected.map((h) => {
@@ -1204,7 +1240,7 @@ function MatrixCard({
                             type="button"
                             onClick={() => onOpenStudent(klass, s.student)}
                             title={`${s.student} · ${h.label}：${pct(v, 1)}`}
-                            className="inline-block min-w-[39px] rounded-[4px] px-1.5 py-1 text-[10.5px] font-semibold transition-transform duration-[120ms] hover:scale-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+                            className="inline-block min-w-[39px] rounded-[8px] px-1.5 py-1 text-[11px] font-semibold transition-transform duration-[120ms] hover:scale-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
                             style={st}
                           >
                             {v == null ? "—" : Math.round(v * 100)}
@@ -1213,7 +1249,7 @@ function MatrixCard({
                       );
                     })}
                     <td className="sticky right-0 z-10 bg-card px-1 py-1 text-center">
-                      <span className="inline-block min-w-[39px] rounded-[4px] px-1.5 py-1 text-[10.5px] font-semibold" style={cellStyle(s.overall)}>
+                      <span className="inline-block min-w-[39px] rounded-[8px] px-1.5 py-1 text-[11px] font-semibold" style={cellStyle(s.overall)}>
                         {s.overall == null ? "—" : Math.round(s.overall * 100)}
                       </span>
                     </td>
@@ -1224,7 +1260,7 @@ function MatrixCard({
           </table>
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-3 border-t border-line px-3.5 py-2 text-[10px] text-ink-faint">
+      <div className="flex flex-wrap items-center gap-3 border-t border-line px-3.5 py-2 text-[11px] text-ink-faint">
         <Legend color={VIZ.red} label="薄弱 <50" />
         <Legend color={VIZ.amber} label="临界 50–79" />
         <Legend color={VIZ.green} label="达标 ≥80" />
@@ -1238,7 +1274,7 @@ function MatrixCard({
 function Legend({ color, label }: { color: string; label: string }) {
   return (
     <span className="flex items-center gap-1">
-      <i className="h-[9px] w-[9px] rounded-[3px]" style={{ background: color }} />
+      <i className="h-[9px] w-[9px] rounded-[8px]" style={{ background: color }} />
       {label}
     </span>
   );
@@ -1251,14 +1287,14 @@ function LearnSkeleton() {
         <div className="h-5 w-12 animate-pulse rounded bg-card-alt" />
         <div className="ml-auto h-5 w-24 animate-pulse rounded-full bg-card-alt" />
       </div>
-      <div className="h-[82px] animate-pulse rounded-[10px] border border-line bg-card" />
-      <div className="h-[110px] animate-pulse rounded-[10px] border border-line bg-card" />
+      <div className="h-[82px] animate-pulse rounded-[12px] border border-line bg-card" />
+      <div className="h-[110px] animate-pulse rounded-[12px] border border-line bg-card" />
       <div className="grid grid-cols-1 gap-3 min-[1501px]:grid-cols-[minmax(0,1fr)_300px]">
         <div className="space-y-3">
-          <div className="h-[260px] animate-pulse rounded-[10px] border border-line bg-card" />
-          <div className="h-[360px] animate-pulse rounded-[10px] border border-line bg-card" />
+          <div className="h-[260px] animate-pulse rounded-[12px] border border-line bg-card" />
+          <div className="h-[360px] animate-pulse rounded-[12px] border border-line bg-card" />
         </div>
-        <div className="h-[360px] animate-pulse rounded-[10px] border border-line bg-card" />
+        <div className="h-[360px] animate-pulse rounded-[12px] border border-line bg-card" />
       </div>
     </div>
   );

@@ -59,7 +59,9 @@ def main():
     assert d.task_list("26", True)["items"] == []
     assert len(d.task_list("26", False)["items"]) == 3
 
-    # ---------- B. 碎片商店：余额不足 → 购买 → 限购 ----------
+    # ---------- B. 碎片商店：余额不足 → 购买 → 使用 → 限购 ----------
+    # ★ 5.8.0 起商店改成「先买进背包、点使用才发货」：
+    #   shop_buy 只扣碎片并记一条 used=0 的兑换单，发货在 shop_use。
     s = d.shop_set([{"sku": "draw-1", "name": "抽卡券", "kind": "draw_ticket",
                      "priceShards": 5, "limitPer": "1/day", "stock": 3,
                      "payload": {"count": 2}}])
@@ -68,9 +70,19 @@ def main():
     assert d.shop_buy("26", "乙", "draw-1")["error"] == "NOT_ENOUGH"
     d.pet_grant("26", "乙", "shards", 20, "", "test")
     b = d.shop_buy("26", "乙", "draw-1")
-    assert b["ok"] and b["granted"]["drawCount"] == 2
-    assert d.pet_wallet("26", "乙")["shards"] == 15
-    assert d.pet_wallet("26", "乙")["drawCount"] == 2
+    assert b["ok"], "购买应成功：%r" % (b,)
+    assert d.pet_wallet("26", "乙")["shards"] == 15, "应扣 5 碎片"
+    assert d.pet_wallet("26", "乙")["drawCount"] == 0, "未使用前不应发货"
+    # 待使用列表里能拿到兑换单
+    pend = d.shop_pending("26", "乙")
+    items = pend.get("items") or []
+    assert len(items) == 1, "应有一条待使用兑换单：%r" % (items,)
+    u = d.shop_use("26", "乙", items[0]["id"])
+    assert u["ok"], "使用应成功：%r" % (u,)
+    assert d.pet_wallet("26", "乙")["drawCount"] == 2, "使用后才发 2 张券"
+    # 重复使用只发一次
+    again = d.shop_use("26", "乙", items[0]["id"])
+    assert again.get("ok") and d.pet_wallet("26", "乙")["drawCount"] == 2
     assert d.shop_buy("26", "乙", "draw-1")["error"] == "LIMIT"
     led = d.pet_ledger("26", "乙", limit=100)
     assert sum(1 for x in led if x["kind"] == "shop_buy") == 1

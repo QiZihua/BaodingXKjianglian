@@ -64,14 +64,20 @@ def main():
     shop = db.shop_list()
     must(any(x.get("sku") == "egg-1" for x in shop.get("items", [])), "shop_list 找不到商品")
 
-    # 先给够碎片，再购买
+    # 先给够碎片，再购买（★ 5.8.0：买完进背包，点「使用」才发货）
     db.pet_grant(K, S, "shards", 100)
     before = db.pet_wallet(K, S)
     buy = db.shop_buy(K, S, "egg-1")
     must(buy.get("ok"), "shop_buy 失败: %r" % buy)
     after = db.pet_wallet(K, S)
     must(after["shards"] == before["shards"] - 48, "碎片未扣减")
-    must(after["eggs"] == before["eggs"] + 1, "蛋未入账")
+    must(after["eggs"] == before["eggs"], "未使用前不该发蛋")
+    pend = db.shop_pending(K, S)
+    pitems = pend.get("items") or []
+    must(len(pitems) == 1, "兑换单未进背包: %r" % (pitems,))
+    use = db.shop_use(K, S, pitems[0]["id"])
+    must(use.get("ok"), "使用兑换单失败: %r" % use)
+    must(db.pet_wallet(K, S)["eggs"] == before["eggs"] + 1, "使用后蛋未入账")
 
     # 余额不足必须拒绝
     poor = "乙"

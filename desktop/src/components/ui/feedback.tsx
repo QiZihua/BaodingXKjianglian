@@ -360,7 +360,7 @@ export function Popconfirm({
             setOpen(false);
           }
         }}
-        className="inline-flex cursor-pointer rounded-[4px] outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+        className="inline-flex cursor-pointer rounded-[8px] outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
       >
         {children}
       </span>

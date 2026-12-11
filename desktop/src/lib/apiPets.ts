@@ -101,6 +101,16 @@ export type PetBond = {
 export type PetTasksData = { items: PetTask[] };
 export type PetShopData = { items: PetShopItem[] };
 export type PetBondsData = { items: PetBond[] };
+/** ★ 5.8.1：已兑换未使用 —— 学生在商店页「我的兑换」里点「使用」才到账 */
+export type PetPendingItem = {
+  id: number;
+  sku: string;
+  name: string;
+  kind: string;
+  ts: number;
+  /** 使用后将到账的内容 */
+  granted: { points?: number; eggs?: number; drawCount?: number; petId?: string };
+};
 export type PetOpResult = PetResult & { message?: string };
 
 type RawRec = Record<string, unknown>;
@@ -230,22 +240,27 @@ function normalizeShopItem(v: unknown, i: number): PetShopItem {
   };
 }
 
+/* ★ 5.8.1：教师端发来的 requirement.pets 是**字符串数组**
+   （["animal_02","animal_03"]，见 src/teacher/db_parts/features.py 的
+   DEFAULT_BONDS），旧代码一律当对象取 .petId → 全部丢掉 →
+   学生端显示"已收集 0/0 · 还差 0 只 · slot-0 占位"。这里统一兼容两种形态。 */
+const idListOf = (v: unknown): string[] =>
+  rawArray(v)
+    .map((x) => typeof x === "string"
+      ? x
+      : rawText(pick(rawObject(x), ["petId", "id", "code"])))
+    .map((s) => s.trim())
+    .filter(Boolean);
+
 function normalizeBond(v: unknown, i: number): PetBond {
   const o = rawObject(v);
   const req = rawObject(pick(o, ["requirement"]));
   const eff = rawObject(pick(o, ["effect"]));
-  const reqPets = rawArray(pick(req, ["pets", "petIds"])).map((x) => rawObject(x))
-    .map((x) => rawText(pick(x, ["petId", "id", "code"]), rawText(x.petId, "")))
-    .filter(Boolean);
-  const requiredIds = rawArray(pick(o, ["requiredPetIds", "requiredPets", "petIds", "needs"]))
-    .map((x) => rawObject(x))
-    .map((x) => rawText(pick(x, ["petId", "id", "code"]), rawText(x.petId, "")))
-    .filter(Boolean)
-    .concat(reqPets);
-  const ownedIds = rawArray(pick(o, ["ownedPetIds", "ownedPets", "hasPets"]))
-    .map((x) => rawObject(x))
-    .map((x) => rawText(pick(x, ["petId", "id", "code"]), rawText(x.petId, "")))
-    .filter(Boolean);
+  const reqPets = idListOf(pick(req, ["pets", "petIds"]));
+  const requiredIds = idListOf(
+    pick(o, ["requiredPetIds", "requiredPets", "petIds", "needs"]),
+  ).concat(reqPets);
+  const ownedIds = idListOf(pick(o, ["ownedPetIds", "ownedPets", "hasPets"]));
   const reqRarity = rawText(pick(req, ["rarity", "tier"])).toLowerCase();
   const anyShine = pick(o, ["anyShine", "shineOnly", "needShine"]) === true || reqRarity === "shine";
   const petsRaw = rawArray(pick(o, ["pets", "dots", "members"]));
@@ -294,6 +309,24 @@ function normalizeBond(v: unknown, i: number): PetBond {
   };
 }
 
+const normalizePending = (v: unknown, i: number): PetPendingItem => {
+  const o = rawObject(v);
+  const g = rawObject(pick(o, ["granted"]));
+  return {
+    id: Math.max(0, Math.round(rawNum(pick(o, ["id", "purchaseId"]), 0))),
+    sku: rawText(pick(o, ["sku"])),
+    name: rawText(pick(o, ["name"]), rawText(pick(o, ["sku"]), "兑换商品")),
+    kind: rawText(pick(o, ["kind"])),
+    ts: Math.max(0, Math.round(rawNum(pick(o, ["ts", "createdAt"]), 0))),
+    granted: {
+      points: Math.max(0, Math.round(rawNum(pick(g, ["points"]), 0))),
+      eggs: Math.max(0, Math.round(rawNum(pick(g, ["eggs"]), 0))),
+      drawCount: Math.max(0, Math.round(rawNum(pick(g, ["drawCount"]), 0))),
+      petId: rawText(pick(g, ["petId"])),
+    },
+  };
+};
+
 const normalizeTaskList = (v: unknown): PetTasksData => ({
   items: rawItems(v).map(normalizeTask),
 });
@@ -331,16 +364,25 @@ export const petApi = {
   /** 领取走幂等 pet_grant；重复点击只发一次 */
   claimTask: (taskId: string) =>
     post<PetOpResult>("/api/student/pet/op", { action: "claim_task", taskId }),
-  /** sku 为教师端商品配置里的唯一标识 */
+  /** sku 为教师端商品配置里的唯一标识；兑换后进「我的兑换」，不直接到账 */
   buy: (sku: string) =>
     post<PetOpResult>("/api/student/pet/op", { action: "buy", sku }),
+  /** ★ 5.8.1：已兑换未使用的物品（应用户要求：看得见才不像吞积分） */
+  pending: async () => ({
+    items: (await request<unknown>("/api/student/pending") as { items?: unknown[] })
+      .items?.map(normalizePending) ?? [],
+  }),
+  /** ★ 5.8.1：点「使用」才真正把奖励发到钱包，重复点只发一次 */
+  useItem: (purchaseId: number) =>
+    post<PetOpResult>("/api/student/pet/op", { action: "shop_use", purchaseId }),
 
   overview: (klass: string) =>
     request<{ items: PetOverviewRow[] }>(
       `/api/teacher/pet/overview?klass=${encodeURIComponent(klass)}`),
-  ledger: (klass: string, student = "") =>
+  ledger: (klass: string, student = "", limit = 100) =>
     request<{ items: Record<string, unknown>[] }>(
-      `/api/teacher/pet/ledger?klass=${encodeURIComponent(klass)}&student=${encodeURIComponent(student)}`),
+      `/api/teacher/pet/ledger?klass=${encodeURIComponent(klass)}`
+      + `&student=${encodeURIComponent(student)}&limit=${limit}`),
   config: () => request<Record<string, unknown>>("/api/teacher/pet/config"),
   setConfig: (values: Record<string, unknown>) =>
     request<Record<string, unknown>>("/api/teacher/pet/config", {
@@ -360,11 +402,11 @@ export const petApi = {
 export const PET_DEFAULTS = {
   points_per_question: 1,
   box_cost_stars: 4,
-  box_egg_rate: 0.5,
+  box_egg_rate: 0.6,
   box_shard_min: 4,
   box_shard_max: 8,
   box_shard_cost: 16,
-  pity_draws: 4,
+  pity_draws: 2,
   train_cost_specific: 3,
   train_cost_random: 1,
   train_random_rate: 0.2,

@@ -63,7 +63,7 @@ export default function PetDrawPage({ state, busy, result, access, onDraw, onOpe
   return (
     <div>
       <div className="grid grid-cols-[1fr_300px] gap-3">
-        <div className="pet2-stage relative flex min-h-[320px] items-center justify-center rounded-[14px] border border-line bg-card-alt">
+        <div className="pet2-stage relative flex min-h-[320px] items-center justify-center rounded-[12px] border border-line bg-card-alt">
           <div className="pet-stage-ring" aria-hidden />
           {!hasResult ? (
             <div className={`pet-box ${phase === "charge" ? "pet2-charge" : phase === "shake" ? "pet2-shake" : ""}`} aria-hidden>
@@ -84,7 +84,7 @@ export default function PetDrawPage({ state, busy, result, access, onDraw, onOpe
               ) : showEgg ? (
                 <div className="pet2-egg">宠物蛋</div>
               ) : (
-                <div className="rounded-[12px] border-2 border-warn bg-warn-soft px-5 py-4 text-[14px] font-semibold text-warn">
+                <div className="rounded-[12px] border-2 border-warn bg-warn-soft px-5 py-4 text-[15px] font-semibold text-warn">
                   碎片 +{result?.shards ?? 0}
                 </div>
               )}
@@ -111,7 +111,7 @@ export default function PetDrawPage({ state, busy, result, access, onDraw, onOpe
         </div>
 
         <div>
-          <div className="rounded-[10px] border border-line bg-card-alt p-3">
+          <div className="rounded-[12px] border border-line bg-card-alt p-3">
             <div className="flex items-center gap-2">
               <b className="text-[13px]">召集新伙伴</b>
               <Badge tone="brand">{`蛋 ${Math.round(eggRate * 100)}% / 碎片 ${Math.round((1 - eggRate) * 100)}%`}</Badge>
@@ -139,7 +139,7 @@ export default function PetDrawPage({ state, busy, result, access, onDraw, onOpe
             </div>
           </div>
 
-          <div className="mt-3 rounded-[10px] border border-line bg-card-alt p-3">
+          <div className="mt-3 rounded-[12px] border border-line bg-card-alt p-3">
             <div className="flex items-center gap-2">
               <b className="text-[12px]">保底进度</b>
               <span className="ml-auto text-[11px] text-ink-sub">{pityCount}/{pity}</span>
@@ -153,13 +153,13 @@ export default function PetDrawPage({ state, busy, result, access, onDraw, onOpe
         </div>
       </div>
 
-      <div className="mt-3 rounded-[10px] border border-line bg-card-alt p-3">
+      <div className="mt-3 rounded-[12px] border border-line bg-card-alt p-3">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <b className="text-[13px]">图鉴</b>
           <span className="text-[11px] text-ink-sub">{state?.owned.length ?? 0}/{state?.catalog.length ?? 0}</span>
           {/* ★ 5.5.3：按稀有度分组计数 —— 只给总分的话，学生不知道"还差几只闪光"，
               收集就没有目标感。数字用各自稀有度的颜色，扫一眼就知道缺哪档。 */}
-          <span className="flex items-center gap-2 text-[10.5px]">
+          <span className="flex items-center gap-2 text-[11px]">
             {(["normal", "rare", "shine"] as const).map((r) => {
               const meta = rarityMeta(r);
               const all = (state?.catalog || []).filter((x) => (x.rarity || "normal") === r);
@@ -193,14 +193,14 @@ export default function PetDrawPage({ state, busy, result, access, onDraw, onOpe
                   >
                     {/* 稀有度角标：让"这只不一样"在一眼扫过时就成立 */}
                     {own && p.rarity !== "normal" ? (
-                      <span className={`absolute right-0.5 top-0.5 rounded-[3px] px-1 text-[9px] leading-[14px] ${meta.soft} ${meta.text}`}>
+                      <span className={`absolute right-0.5 top-0.5 rounded-[8px] px-1 text-[11px] leading-[14px] ${meta.soft} ${meta.text}`}>
                         {meta.label}
                       </span>
                     ) : null}
                     <span className="mx-auto block h-11 w-11">
                       <img src={`/pets/${p.id}.png`} alt="" className="h-full w-full object-contain" />
                     </span>
-                    <span className={`block truncate text-[10px] ${own ? meta.text : ""}`}>{p.name}</span>
+                    <span className={`block truncate text-[11px] ${own ? meta.text : ""}`}>{p.name}</span>
                   </button>
                 );
               })()

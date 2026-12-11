@@ -207,25 +207,40 @@ def reward_send(body: dict) -> dict:
         if not wanted:
             return _fail("NO_TARGET", "没找到要接收礼包的学生，请重新选人。")
 
+    # ★ 5.8.0：宠物名查一次就够了，放进 payload 让学生端 Toast 显示
+    #   "收到 宠物：小火龙"，而不只是一个内部 id。
+    pet_name = ""
+    if kind == "pet" and pet_id:
+        try:
+            from src.pet_catalog import CATALOG
+            pet_name = next(
+                (str(x.get("name") or "") for x in CATALOG
+                 if str(x.get("id") or "") == pet_id),
+                "",
+            )
+        except Exception:                            # noqa: BLE001
+            pet_name = ""
+
     batch = _reward_batch_id()
     reward = RewardPayloadData(
         kind=kind, title=title, content=content,
         scope=scope, scopeLabel=scope_label or {
             "students": "部分学生", "groups": "部分小组", "class": "全班",
         }[scope],
+        amount=amount if kind in _REWARD_AMOUNT_KINDS else 1,
+        petName=pet_name,
     )
     payload = json.dumps(reward.model_dump(), ensure_ascii=False,
                          separators=(",", ":"))
     d = db()
     wallet_ok = 0
     wallet_failed = []
+    delivered = 0
     for key in wanted:
         who = candidates[key]
-        d.add_call(who["klass"], who["student"], who["host"],
-                   "reward", payload, batch, "teacher", "pending")
-        # ★ 5.5.3：钱包类奖励直接落服务端账。
-        #   以前这里 `except: pass` —— 发放失败被静默吞掉，老师看到"已发 N 份"
-        #   但学生钱包没变，完全无从查起。现在逐条记账，失败原因一并回给前端。
+        # ★ 5.8.0：钱包类**先落账、成功才投卡**。
+        #   以前先写 calls 再补账，账失败时学生端照样弹"到账"Toast ——
+        #   学生看到提示、钱包却没变，比 5.7.0 的"读不出来"更伤信任。
         if kind in ("points", "pet", "petEgg", "shard"):
             try:
                 wallet_kind = {"petEgg": "eggs", "shard": "shards"}.get(kind, kind)
@@ -236,24 +251,28 @@ def reward_send(body: dict) -> dict:
                         "student": who["student"],
                         "reason": str(r.get("error") or "GRANT_FAILED"),
                     })
-                else:
-                    wallet_ok += 1
+                    continue                         # 没到账 → 不发卡
+                wallet_ok += 1
             except Exception as e:                    # noqa: BLE001
                 wallet_failed.append({"student": who["student"],
                                       "reason": type(e).__name__})
+                continue                             # 同上
+        d.add_call(who["klass"], who["student"], who["host"],
+                   "reward", payload, batch, "teacher", "pending")
+        delivered += 1
     try:
         kevents.emit({"type": "reward", "batch": batch,
-                      "count": len(wanted), "kind": kind})
+                      "count": delivered, "kind": kind})
     except Exception:
         pass
-    msg = "已写入 %d 份礼包，学生端拆开后显示内容。" % len(wanted)
+    msg = "已写入 %d 份礼包，学生端确认后显示内容。" % delivered
     if kind in ("points", "pet", "petEgg", "shard"):
         if wallet_failed:
             msg += " 其中 %d 份钱包发放失败（见 walletFailed）。" % len(wallet_failed)
         else:
             msg += " 钱包已到账 %d 份。" % wallet_ok
     return {"ok": True, "data": {
-        "batch": batch, "sent": len(wanted), "title": title,
+        "batch": batch, "sent": delivered, "title": title,
         "kind": kind,
         "walletOk": wallet_ok,
         "walletFailed": wallet_failed,

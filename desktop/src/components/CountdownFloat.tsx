@@ -179,7 +179,7 @@ export default function CountdownFloat({
       {expired ? (
         <span className="flex items-baseline gap-1 whitespace-nowrap">
           <span className="text-[15px] font-semibold leading-none text-danger">时间截止</span>
-          <span className="text-[10.5px] leading-none text-danger/80">· 可继续作答</span>
+          <span className="text-[11px] leading-none text-danger/80">· 可继续作答</span>
         </span>
       ) : (
         <>

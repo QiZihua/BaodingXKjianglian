@@ -22,7 +22,7 @@ log = logging.getLogger("xk.features")
 __all__ = (
     "task_create", "task_list", "task_progress", "task_claim", "task_report",
     "task_end_class",
-    "shop_list", "shop_set", "shop_buy",
+    "shop_list", "shop_set", "shop_buy", "shop_pending", "shop_use",
     "bond_list", "bond_set", "bond_effective",
     "seed_defaults",
 )
@@ -460,8 +460,56 @@ def shop_set(_db, items) -> dict:
     return {"ok": True, "count": len(clean), "items": shop_list(_db, False)["items"]}
 
 
+def _granted_of(item, klass="", student=""):
+    """按商品配置算出一次兑换"使用时应发什么"；pet 需查重，失败抛错由调用方处理。"""
+    payload = item.get("payload") or {}
+    kind = item.get("kind") or ""
+    granted = {"points": 0, "shards": 0, "eggs": 0, "drawCount": 0, "petId": ""}
+    if kind == "draw_ticket":
+        granted["drawCount"] = max(0, _i(payload.get("count"), 1))
+    elif kind == "stars":
+        granted["points"] = max(0, _i(payload.get("points"), 1))
+    elif kind == "egg":
+        granted["eggs"] = max(0, _i(payload.get("count"), 1))
+    elif kind == "pet":
+        pid = _s(payload.get("petId") or payload.get("pet_id"))
+        if not pid:
+            return None, "BAD_CONFIG"
+        granted["petId"] = pid
+    else:
+        return None, "BAD_CONFIG"
+    return granted, ""
+
+
+def _grant_to_wallet(_db, klass, student, granted, detail, ref):
+    """把一份已算好的奖励真正落到钱包 + 宠物图鉴 + 流水。"""
+    now = _now()
+    _db.con.execute(
+        "UPDATE pet_wallet SET shards=shards+?,points=points+?,eggs=eggs+?,"
+        "draw_count=draw_count+?,updated_at=? WHERE klass=? AND student=?",
+        (granted.get("shards", 0), granted.get("points", 0),
+         granted.get("eggs", 0), granted.get("drawCount", 0),
+         now, _s(klass), student))
+    pid = granted.get("petId") or ""
+    if pid:
+        _db.con.execute(
+            "INSERT INTO pet_owned(klass,student,pet_id,level,attr_int,"
+            "attr_sta,attr_agi,source,obtained_at) VALUES(?,?,?,1,1,1,1,"
+            "'shop',?)", (_s(klass), student, pid, now))
+    _ledger(_db, klass, student, detail.get("kind", "shop_use"),
+            dpts=granted.get("points", 0), dshards=granted.get("shards", 0),
+            deggs=granted.get("eggs", 0), ref_id=ref,
+            detail=detail, operator="system")
+
+
 def shop_buy(_db, klass, student, sku) -> dict:
-    """学生购买：校验库存/限购/余额后扣碎片发货，全程在一把写锁内。"""
+    """学生兑换：校验库存/限购/余额后**只扣碎片并生成待用兑换**，不直接发货。
+
+    ★ 5.8.1：以前这里扣碎片的同时就把星/蛋发到账，学生只看到碎片变少、
+       没看到东西进账，反馈像"吞了碎片"。现在拆成两步：兑换进「我的兑换」，
+       学生自己点「使用」才到账（shop_use），因果链全程可见。
+       限购/库存仍按 purchase 流水统计，兑换即占名额。
+    """
     student, sku = _s(student), _s(sku)
     if not student or not sku:
         return {"ok": False, "error": "EMPTY"}
@@ -493,54 +541,94 @@ def shop_buy(_db, klass, student, sku) -> dict:
                 used = _i(_db.q.execute(sql, args).fetchone()[0])
                 if used >= n:
                     return {"ok": False, "error": "LIMIT"}
+        price = _i(row[4])
         _ensure_wallet(_db, klass, student)
         bal = _db.q.execute(
             "SELECT shards FROM pet_wallet WHERE klass=? AND student=?",
             (_s(klass), student)).fetchone()
-        price = _i(row[4])
         if not bal or _i(bal[0]) < price:
             return {"ok": False, "error": "NOT_ENOUGH", "need": price}
-        payload = item["payload"]
-        granted = {"points": 0, "shards": 0, "eggs": 0, "drawCount": 0, "petId": ""}
-        kind = item["kind"]
-        if kind == "draw_ticket":
-            granted["drawCount"] = max(0, _i(payload.get("count"), 1))
-        elif kind == "stars":
-            granted["points"] = max(0, _i(payload.get("points"), 1))
-        elif kind == "egg":
-            granted["eggs"] = max(0, _i(payload.get("count"), 1))
-        elif kind == "pet":
-            pid = _s(payload.get("petId") or payload.get("pet_id"))
-            if not pid:
-                return {"ok": False, "error": "BAD_CONFIG"}
-            dup = _db.q.execute(
-                "SELECT 1 FROM pet_owned WHERE klass=? AND student=? AND pet_id=?",
-                (_s(klass), student, pid)).fetchone()
-            if dup:
-                return {"ok": False, "error": "ALREADY_OWNED"}
-            granted["petId"] = pid
-        else:
-            return {"ok": False, "error": "BAD_CONFIG"}
+        # 先确认这件商品"能用"（配置坏就别让学生白花碎片）
+        granted, err = _granted_of(item)
+        if err:
+            return {"ok": False, "error": err}
         _db.con.execute(
-            "UPDATE pet_wallet SET shards=shards-?,points=points+?,eggs=eggs+?,"
-            "draw_count=draw_count+?,updated_at=? WHERE klass=? AND student=?",
-            (price, granted["points"], granted["eggs"], granted["drawCount"],
-             now, _s(klass), student))
-        if granted["petId"]:
-            _db.con.execute(
-                "INSERT INTO pet_owned(klass,student,pet_id,level,attr_int,"
-                "attr_sta,attr_agi,source,obtained_at) VALUES(?,?,?,1,1,1,1,"
-                "'shop',?)", (_s(klass), student, granted["petId"], now))
+            "UPDATE pet_wallet SET shards=shards-?,updated_at=? WHERE klass=? AND student=?",
+            (price, now, _s(klass), student))
         _ledger(_db, klass, student, "shop_buy",
-                dpts=-granted["points"], dshards=-price, deggs=granted["eggs"],
-                ref_id=("shop:" + uuid.uuid4().hex),
-                detail={"sku": sku, "kind": kind, "granted": granted},
+                dpts=0, dshards=-price, deggs=0,
+                ref_id=("shopbuy:" + uuid.uuid4().hex),
+                detail={"sku": sku, "kind": item.get("kind")},
                 operator="system")
         _db.con.execute(
-            "INSERT INTO shop_purchase(sku,klass,student,created_at)"
-            " VALUES(?,?,?,?)", (sku, _s(klass), student, now))
+            "INSERT INTO shop_purchase(sku,klass,student,created_at,used)"
+            " VALUES(?,?,?,?,0)", (sku, _s(klass), student, now))
         _db.con.commit()
-    return {"ok": True, "sku": sku, "kind": kind, "granted": granted,
+    return {"ok": True, "sku": sku, "kind": item.get("kind"),
+            "message": "兑换成功，到「我的兑换」点「使用」领取",
+            "wallet": pet_wallet(_db, klass, student)}
+
+
+def shop_pending(_db, klass, student, limit=30) -> dict:
+    """该学生"已兑换未使用"的清单，学生端「我的兑换」区展示。"""
+    student = _s(student)
+    if not student:
+        return {"items": []}
+    rows = _db.q.execute(
+        "SELECT p.id,p.sku,p.created_at,i.name,i.kind,i.payload"
+        " FROM shop_purchase p LEFT JOIN shop_item i ON i.sku=p.sku"
+        " WHERE p.klass=? AND p.student=? AND COALESCE(p.used,1)=0"
+        " ORDER BY p.id DESC LIMIT ?",
+        (_s(klass), student, max(1, min(100, int(limit or 30))))).fetchall()
+    items = []
+    for r in rows:
+        item = {"sku": _s(r[1]), "name": _s(r[3]) or _s(r[1]),
+                "kind": _s(r[4]), "payload": _loads(r[5], {})}
+        granted, _ = _granted_of(item)
+        items.append({
+            "id": _i(r[0]), "sku": _s(r[1]), "name": item["name"],
+            "kind": item["kind"], "payload": item["payload"],
+            "granted": granted or {}, "ts": _i(r[2]),
+        })
+    return {"items": items}
+
+
+def shop_use(_db, klass, student, purchase_id) -> dict:
+    """学生使用一件已兑换商品：发货 + 标记 used=1，重复点只发一次。"""
+    student = _s(student)
+    try:
+        pid = int(purchase_id)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "BAD_ID"}
+    if not student or not pid:
+        return {"ok": False, "error": "EMPTY"}
+    with _db._lock:
+        row = _db.q.execute(
+            "SELECT p.id,p.sku,p.used,i.name,i.kind,i.payload"
+            " FROM shop_purchase p LEFT JOIN shop_item i ON i.sku=p.sku"
+            " WHERE p.id=? AND p.klass=? AND p.student=?",
+            (pid, _s(klass), student)).fetchone()
+        if not row:
+            return {"ok": False, "error": "NOT_FOUND"}
+        if _i(row[2]) == 1:
+            return {"ok": True, "already": True, "message": "这件已经领取过了"}
+        item = {"sku": _s(row[1]), "name": _s(row[3]),
+                "kind": _s(row[4]), "payload": _loads(row[5], {})}
+        granted, err = _granted_of(item, _s(klass), student)
+        if err:
+            return {"ok": False, "error": err}
+        if granted.get("petId") and _db.q.execute(
+                "SELECT 1 FROM pet_owned WHERE klass=? AND student=? AND pet_id=?",
+                (_s(klass), student, granted["petId"])).fetchone():
+            return {"ok": False, "error": "ALREADY_OWNED"}
+        _grant_to_wallet(
+            _db, klass, student, granted,
+            {"sku": item["sku"], "kind": "shop_use", "granted": granted},
+            ("shopuse:" + uuid.uuid4().hex))
+        _db.con.execute("UPDATE shop_purchase SET used=1 WHERE id=?", (pid,))
+        _db.con.commit()
+    return {"ok": True, "granted": granted,
+            "message": "已到账",
             "wallet": pet_wallet(_db, klass, student)}
 
 

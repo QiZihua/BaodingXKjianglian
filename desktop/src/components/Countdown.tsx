@@ -124,7 +124,7 @@ export default function Countdown({
             />
           </span>
         ) : null}
-        <span className="ml-auto shrink-0 text-[10.5px] text-ink-faint">
+        <span className="ml-auto shrink-0 text-[11px] text-ink-faint">
           {expired ? "计时已停止，可以继续做完再提交" : "到点只提醒，不自动收卷"}
         </span>
       </div>
@@ -148,7 +148,7 @@ export default function Countdown({
     >
       {/* 定宽：10:00 → 9:59 时不会把顶栏其它元素挤来挤去 */}
       <span style={{ minWidth: "5ch", textAlign: "right" }}>{clock}</span>
-      {expired ? <span className="text-[10px] font-normal">时间到</span> : null}
+      {expired ? <span className="text-[11px] font-normal">时间到</span> : null}
     </span>
   );
 }

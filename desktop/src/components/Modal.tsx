@@ -29,7 +29,8 @@ export default function Modal({
   footer?: ReactNode;
   /** 关闭按钮回调；点蒙层与 ESC 一律不触发它 */
   onClose?: () => void;
-  width?: number;
+  /** 数字 = px；字符串 = 任意 CSS 宽度（如 "min(1180px, 92vw)"） */
+  width?: number | string;
   /** false = 连头部关闭按钮也隐藏（身份登记等不可跳过场景） */
   dismissible?: boolean;
 }) {

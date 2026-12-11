@@ -341,7 +341,7 @@ export default function OverviewPage({
                     </span>
                     <span
                       className={cn(
-                        "tnum w-[56px] shrink-0 rounded-[5px] px-1.5 text-center text-[11px]",
+                        "tnum w-[56px] shrink-0 rounded-[8px] px-1.5 text-center text-[11px]",
                         q.n > 0 && q.full === q.n
                           ? "bg-ok-soft text-ok"
                           : "bg-card-alt text-ink-faint",
@@ -375,7 +375,7 @@ export default function OverviewPage({
                     </div>
                     <div className="flex flex-wrap gap-1.5 text-ink-sub">
                       {stat.timedOut.slice(0, 8).map((n) => (
-                        <span key={n} className="rounded-[4px] bg-card-alt px-1.5 py-0.5">
+                        <span key={n} className="rounded-[8px] bg-card-alt px-1.5 py-0.5">
                           {n}
                         </span>
                       ))}
@@ -397,7 +397,7 @@ export default function OverviewPage({
                             <button type="button"
                               key={q.qid}
                               onClick={() => onGoTeach(q.qid)}
-                              className="rounded-[4px] bg-warn-soft px-1.5 py-0.5 text-warn hover:opacity-80"
+                              className="rounded-[8px] bg-warn-soft px-1.5 py-0.5 text-warn hover:opacity-80"
                               title="去讲这题"
                             >
                               {q.qid} {Math.round(q.rate * 100)}%
@@ -707,7 +707,7 @@ function Compare({
       <span className="tnum text-[12px] font-semibold">{fmt(now)}</span>
       <span
         className={cn(
-          "tnum ml-auto rounded-[4px] px-1.5 py-0.5 text-[11px]",
+          "tnum ml-auto rounded-[8px] px-1.5 py-0.5 text-[11px]",
           d > 0
             ? "bg-ok-soft text-ok"
             : d < 0

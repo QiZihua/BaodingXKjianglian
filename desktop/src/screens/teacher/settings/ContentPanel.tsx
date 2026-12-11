@@ -84,7 +84,7 @@ export default function ContentPanel() {
             {loaded ? `已就绪 · ${total} 题` : "未加载"}
           </Badge>
         </div>
-        <p className="mb-3 text-[11.5px] leading-[1.7] text-ink-faint">
+        <p className="mb-3 text-[12px] leading-[1.7] text-ink-faint">
           学生端安装包自带题库与判分规则；这里显示的是教师机自己这份。
         </p>
 
@@ -96,7 +96,7 @@ export default function ContentPanel() {
 
         <div className="mt-3 rounded-[8px] border border-line bg-card-alt px-3 py-2.5">
           <div className="text-[11px] text-ink-faint">题库位置</div>
-          <div className="mt-1 break-all font-mono text-[11.5px] text-ink-sub">
+          <div className="mt-1 break-all font-mono text-[12px] text-ink-sub">
             {bank?.path || "—"}
           </div>
         </div>
@@ -121,7 +121,7 @@ export default function ContentPanel() {
             })}
           </div>
         ) : (
-          <div className="mt-3 rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[11.5px] leading-[1.7] text-warn">
+          <div className="mt-3 rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[12px] leading-[1.7] text-warn">
             {bank?.message ||
               "题库目录里没找到 question.mdb。请检查安装目录下的「题库」文件夹是否完整。"}
           </div>
@@ -139,7 +139,7 @@ export default function ContentPanel() {
 
       <Card className="px-4 py-3.5">
         <h3 className="mb-1 text-[13px] font-semibold">判分在哪台机器上算</h3>
-        <p className="mb-2.5 text-[11.5px] text-ink-faint">这决定了换题库时要不要动学生端</p>
+        <p className="mb-2.5 text-[12px] text-ink-faint">这决定了换题库时要不要动学生端</p>
         <div className="flex flex-col gap-2 text-[12px] leading-[1.75] text-ink-sub">
           <p>
             <b className="text-ink">判分在学生机上完成。</b>

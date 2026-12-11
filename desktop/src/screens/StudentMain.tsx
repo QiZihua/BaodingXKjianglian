@@ -497,9 +497,11 @@ export default function StudentMain({ mode = "student", offline = false, progres
       }
       if (hasNew) {
         if (isShell()) {
-          invoke("call_show").catch(() => {});
+          // ★ 5.8.0：呼叫/指导/奖励统一唤起屏幕正中的通知窗，
+          //   一次一条、必须处理；call 窗退居多消息回溯，不再自动弹出。
+          invoke("notice_show").catch(() => {});
         } else {
-          flash("老师发来消息（桌面版里会弹出置顶小窗）");
+          flash("老师发来消息（桌面版里会弹出屏幕正中的通知窗）");
         }
       }
     } catch {
@@ -1213,14 +1215,14 @@ export default function StudentMain({ mode = "student", offline = false, progres
         </div>
 
         <div className="ml-auto flex items-center gap-2">
-          {/* 有老师的呼叫时给个显眼的提示（点一下直接弹消息窗） */}
+          {/* 有老师的呼叫时给个显眼的提示（点一下直接弹屏幕正中的通知窗） */}
           {!isTeach && !isOffline && callCount > 0 && (
             <button type="button"
               onClick={() => {
                 if (isShell()) {
-                  invoke("call_show").catch(() => {});
+                  invoke("notice_show").catch(() => {});
                 } else {
-                  flash("老师发来消息（桌面版里会弹出置顶小窗）");
+                  flash("老师发来消息（桌面版里会弹出屏幕正中的通知窗）");
                 }
               }}
               title="老师发来消息，点这里打开"

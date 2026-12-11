@@ -37,9 +37,8 @@ type Props = {
   onGoTeach: (klass: string, qid?: number) => void;
   inClass: boolean;
   sessionKlass: string;
-  students: string[];
-  /** ★ 5.5.3：统一到发礼包抽屉（原宠物补偿弹窗已合并） */
-  onOpenPetGrant: (names: string[] | null) => void;
+  /** ★ 2026-12-11：学情空态里选班 → 切顶栏班级 */
+  onPickKlass?: (klass: string) => void;
 };
 
 function readTab(): string {
@@ -76,6 +75,7 @@ export default function LearnShell(props: Props) {
             filter={props.filter}
             onOpenStudent={props.onOpenStudent}
             onOpenWrong={props.onOpenWrong}
+            onPickKlass={props.onPickKlass}
           />
         ) : null}
 
@@ -88,11 +88,7 @@ export default function LearnShell(props: Props) {
         ) : null}
 
         {tab === "pet" ? (
-          <PetPage
-            klass={props.sessionKlass || props.klass}
-            students={props.students}
-            onOpenGrant={(s) => props.onOpenPetGrant(s ? [s] : [])}
-          />
+          <PetPage klass={props.sessionKlass || props.klass} filter={props.filter} inClass={props.inClass} />
         ) : null}
       </div>
     </div>

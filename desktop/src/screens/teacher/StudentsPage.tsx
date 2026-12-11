@@ -889,7 +889,7 @@ export default function StudentsPage({
                 invalid={!!reviewError}
                 ariaDescribedBy={reviewError ? "group-review-error" : undefined}
               />
-              <div className="mt-1 text-right text-[10.5px] text-ink-faint">{reviewText.length}/500</div>
+              <div className="mt-1 text-right text-[11px] text-ink-faint">{reviewText.length}/500</div>
             </div>
             {reviewError ? (
               <div id="group-review-error" role="alert" className="text-[11px] text-danger">
@@ -1021,7 +1021,7 @@ export default function StudentsPage({
         ) : (
           <>
             <span
-              className="shrink-0 rounded-[6px] border border-line bg-card-alt px-2 py-1 text-[11px] text-ink-faint"
+              className="shrink-0 rounded-[8px] border border-line bg-card-alt px-2 py-1 text-[11px] text-ink-faint"
               title="网格按机号固定定位，不受排序影响"
             >
               机号固定 · 9 列
@@ -1126,7 +1126,7 @@ export default function StudentsPage({
               </span>
             }
           >
-            <span className="grid h-6 w-6 cursor-help place-items-center rounded-[7px] border border-line bg-card text-[11px] text-ink-faint hover:text-ink">
+            <span className="grid h-6 w-6 cursor-help place-items-center rounded-[8px] border border-line bg-card text-[11px] text-ink-faint hover:text-ink">
               ?
             </span>
           </Tooltip>
@@ -1178,12 +1178,12 @@ export default function StudentsPage({
             <button
               type="button"
               onClick={() => setAssignFilter("all")}
-              className="h-6 shrink-0 rounded-full px-1.5 text-[10.5px] text-ink-faint hover:text-brand-dark"
+              className="h-6 shrink-0 rounded-full px-1.5 text-[11px] text-ink-faint hover:text-brand-dark"
             >
               清除筛选
             </button>
           ) : null}
-          <span className="ml-auto hidden text-[10px] text-ink-faint/80 sm:inline">
+          <span className="ml-auto hidden text-[11px] text-ink-faint/80 sm:inline">
             再点一次取消
           </span>
         </div>

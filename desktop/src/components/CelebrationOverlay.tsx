@@ -131,7 +131,7 @@ export default function CelebrationOverlay({
         </div>
 
         <div
-          className="anim-egg-rise mt-3 text-[40px] font-bold tracking-[3px]"
+          className="anim-egg-rise mt-3 text-[28px] font-bold tracking-[3px]"
           style={{ animationDelay: "220ms" }}
         >
           {report.result?.title || "精准且优雅"}

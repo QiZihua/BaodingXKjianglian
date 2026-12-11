@@ -46,20 +46,38 @@ function reportMounted() {
   }
 }
 
-/** 呼叫类型 → 卡片配色与标题（与 3.x callwin._KIND 一一对应） */
+/** 呼叫类型 → 卡片配色与标题（与 3.x callwin._KIND 一一对应）
+ *
+ *  ★ 2026-12-11 视觉审查：原来这里是一整套 Google Material 旧色板
+ *    （#1a73e8 / #137333 / #0b8a63 / #5f6368 / #e8710a / #2563eb），
+ *    与 tokens.css 的语义色**完全是两套语言** —— 同为品牌蓝，这里是 #1a73e8，
+ *    token 是 #3b82f6；同为成功绿，这里是 #137333，token 是 #0f8f6b。
+ *    现在全部改引用 token：色值统一、深浅主题自动跟随。
+ */
+const C = {
+  brand: "var(--color-brand-dark)",
+  brandSoft: "var(--color-brand-soft)",
+  ok: "var(--color-ok)",
+  okSoft: "var(--color-ok-soft)",
+  warn: "var(--color-warn)",
+  warnSoft: "var(--color-warn-soft)",
+  inkSub: "var(--color-ink-sub)",
+  soft: "var(--color-card-alt)",
+};
+
 const KIND_META: Record<
   string,
   { title: string; fg: string; bg: string }
 > = {
-  ask: { title: "老师请你回答问题", fg: "#1a73e8", bg: "#e8f0fe" },
-  note: { title: "老师的指导", fg: "#137333", bg: "#e6f4ea" },
-  reply: { title: "老师的回复", fg: "#0b8a63", bg: "#e6f7f1" },
-  close: { title: "这次呼叫已结束", fg: "#5f6368", bg: "#f1f3f4" },
-  help: { title: "求助已登记", fg: "#e8710a", bg: "#fff3e0" },
-  reward: { title: "老师送来一份奖励", fg: "#2563eb", bg: "#e8f0fe" },
+  ask: { title: "老师请你回答问题", fg: C.brand, bg: C.brandSoft },
+  note: { title: "老师的指导", fg: C.ok, bg: C.okSoft },
+  reply: { title: "老师的回复", fg: C.ok, bg: C.okSoft },
+  close: { title: "这次呼叫已结束", fg: C.inkSub, bg: C.soft },
+  help: { title: "求助已登记", fg: C.warn, bg: C.warnSoft },
+  reward: { title: "老师送来一份奖励", fg: C.brand, bg: C.brandSoft },
 };
 
-const DEFAULT_META = { title: "老师的消息", fg: "#1a73e8", bg: "#e8f0fe" };
+const DEFAULT_META = { title: "老师的消息", fg: C.brand, bg: C.brandSoft };
 
 /** 奖励礼包载荷：教师端把 JSON 放在 CallItem.text 里，qid 是批次号。 */
 type RewardPayload = {
@@ -370,7 +388,7 @@ export default function CallWindow() {
                   <div className="flex items-baseline gap-2">
                     <span
                       className="text-[13px] font-semibold"
-                      style={{ color: it.acked ? "#10b981" : meta.fg }}
+                      style={{ color: it.acked ? "var(--color-ok)" : meta.fg }}
                     >
                       {it.acked
                         ? it.done

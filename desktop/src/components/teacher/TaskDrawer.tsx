@@ -285,14 +285,14 @@ export default function TaskDrawer({
           </Field>
 
           {formError ? (
-            <div role="alert" className="rounded-[8px] border border-danger/25 bg-danger-soft/50 px-3 py-2 text-[11.5px] text-danger">
+            <div role="alert" className="rounded-[8px] border border-danger/25 bg-danger-soft/50 px-3 py-2 text-[12px] text-danger">
               {formError}
             </div>
           ) : null}
         </div>
 
         {/* 右侧：本堂课任务与完成度 */}
-        <aside className="min-w-0 rounded-[10px] border border-line bg-card-alt p-2.5">
+        <aside className="min-w-0 rounded-[12px] border border-line bg-card-alt p-2.5">
           <div className="mb-2 flex items-center gap-1.5">
             <MiniIcon name="list" className="h-4 w-4 text-ink-sub" />
             <span className="text-[12px] font-semibold">本堂课任务</span>
@@ -316,18 +316,18 @@ export default function TaskDrawer({
                 const pct = total ? Math.round((done / total) * 100) : 0;
                 const rw = rewardOf(t);
                 return (
-                  <div key={String(t.taskId)} className="rounded-[9px] border border-line bg-card p-2.5">
+                  <div key={String(t.taskId)} className="rounded-[12px] border border-line bg-card p-2.5">
                     <div className="flex items-start gap-1.5">
                       <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink" title={t.name}>
                         {t.name || "未命名任务"}
                       </span>
                       {t.active === false ? <Badge tone="muted">已结束</Badge> : null}
                     </div>
-                    <div className="mt-1 text-[10.5px] text-ink-faint">
+                    <div className="mt-1 text-[11px] text-ink-faint">
                       {TEMPLATES.find((x) => x.key === t.template)?.label || "课堂任务"}
                       {" · 目标 "}{t.target}
                     </div>
-                    <div className="mt-1 flex gap-1 text-[10px]">
+                    <div className="mt-1 flex gap-1 text-[11px]">
                       {rw.points ? <Badge tone="warn">星 ×{rw.points}</Badge> : null}
                       {rw.shards ? <Badge tone="brand">碎片 ×{rw.shards}</Badge> : null}
                       {rw.eggs ? <Badge tone="ok">蛋 ×{rw.eggs}</Badge> : null}
@@ -344,7 +344,7 @@ export default function TaskDrawer({
           )}
 
           {error ? (
-            <div className="mt-2 rounded-[8px] border border-danger/25 bg-danger-soft/40 px-2 py-1.5 text-[10.5px] leading-4 text-danger">
+            <div className="mt-2 rounded-[8px] border border-danger/25 bg-danger-soft/40 px-2 py-1.5 text-[11px] leading-4 text-danger">
               <span className="block">{error}</span>
               <button type="button" className="mt-1 text-brand-dark underline" onClick={() => void load()}>
                 重试
@@ -369,7 +369,7 @@ export default function TaskDrawer({
               </Button>
             </Popconfirm>
           ) : null}
-          <div className="mt-2 text-[10px] leading-4 text-ink-faint">
+          <div className="mt-2 text-[11px] leading-4 text-ink-faint">
             完成度来自内核上报，每次交卷增量刷新；不额外轮询。
           </div>
         </aside>

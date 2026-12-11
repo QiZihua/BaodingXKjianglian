@@ -297,7 +297,7 @@ export function Switch({
       disabled={disabled || loading}
       onClick={() => onChange(!on)}
       className={cn(
-        "group inline-flex items-center gap-2 rounded-[6px] text-left outline-none transition-opacity",
+        "group inline-flex items-center gap-2 rounded-[8px] text-left outline-none transition-opacity",
         "focus-visible:ring-2 focus-visible:ring-brand/35 focus-visible:ring-offset-2 focus-visible:ring-offset-card",
         disabled || loading ? "cursor-not-allowed opacity-55" : "cursor-pointer",
         className,
@@ -307,7 +307,7 @@ export function Switch({
       {label ? (
         <span className="min-w-0">
           <span className="block text-[12px] leading-4 text-ink-sub group-hover:text-ink">{label}</span>
-          {description ? <span className="mt-0.5 block text-[10.5px] leading-4 text-ink-faint">{description}</span> : null}
+          {description ? <span className="mt-0.5 block text-[11px] leading-4 text-ink-faint">{description}</span> : null}
         </span>
       ) : null}
     </button>
@@ -345,7 +345,7 @@ export function Field({
         {required ? (
           <span className="text-danger" aria-hidden>*</span>
         ) : optional ? (
-          <span className="text-[10.5px] text-ink-faint">（可选）</span>
+          <span className="text-[11px] text-ink-faint">（可选）</span>
         ) : null}
       </label>
       {children}
@@ -384,9 +384,9 @@ export function Checkbox({
   return (
     <label
       className={cn(
-        "group inline-flex items-start gap-2 rounded-[5px] outline-none",
+        "group inline-flex items-start gap-2 rounded-[8px] outline-none",
         disabled ? "cursor-not-allowed opacity-55" : "cursor-pointer",
-        compact ? "text-[10.5px]" : "text-[12px]",
+        compact ? "text-[11px]" : "text-[12px]",
         className,
       )}
     >
@@ -402,7 +402,7 @@ export function Checkbox({
         <span
           aria-hidden
           className={cn(
-            "absolute inset-0 rounded-[4px] border bg-card transition-[background-color,border-color,box-shadow,transform] duration-150",
+            "absolute inset-0 rounded-[8px] border bg-card transition-[background-color,border-color,box-shadow,transform] duration-150",
             "border-line-strong group-hover:border-brand/55",
             "peer-checked:border-brand peer-checked:bg-brand",
             "peer-focus-visible:ring-2 peer-focus-visible:ring-brand/35 peer-focus-visible:ring-offset-1",
@@ -426,7 +426,7 @@ export function Checkbox({
       {label || description ? (
         <span className="min-w-0">
           {label ? <span className="block leading-4 text-ink-sub group-hover:text-ink">{label}</span> : null}
-          {description ? <span className="mt-0.5 block text-[10px] leading-4 text-ink-faint">{description}</span> : null}
+          {description ? <span className="mt-0.5 block text-[11px] leading-4 text-ink-faint">{description}</span> : null}
         </span>
       ) : null}
     </label>
@@ -780,7 +780,7 @@ export function Skeleton({
       {Array.from({ length: Math.max(1, lines) }, (_, i) => (
         <div
           key={i}
-          className="h-[11px] animate-pulse rounded-[6px] bg-line/70"
+          className="h-[11px] animate-pulse rounded-[8px] bg-line/70"
           style={{ width: widths[i % widths.length] }}
         />
       ))}

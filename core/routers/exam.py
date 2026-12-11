@@ -51,7 +51,7 @@ def open_question(body: QidBody) -> dict:
 @router.post("/exam/reset", response_model=ApiOk)
 def reset_question(body: QidBody) -> dict:
     try:
-        return {"ok": True, "data": _svc().reset_question(body.qid)}
+        return {"ok": True, "data": svc.reset_question(body.qid)}
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:  # noqa: BLE001

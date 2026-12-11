@@ -41,7 +41,7 @@ export default function RosterDrawer({
         <header className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-3">
           <div className="min-w-0 flex-1">
             <div className="text-[15px] font-semibold">名单管理</div>
-            <div className="text-[11.5px] text-ink-faint">
+            <div className="text-[12px] text-ink-faint">
               导入花名册、改姓名与机位；改完关掉即可，学生卡片会跟着刷新
             </div>
           </div>

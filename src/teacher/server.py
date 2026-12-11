@@ -580,7 +580,7 @@ class TeacherServer:
         教师机算好一切，学生端只做展示；任一块失败不影响其它块
         （返回空列表而不是整体报错，避免一个功能坏掉拖垮整个宠物面板）。
         """
-        out = {"ok": True, "tasks": [], "shop": [], "bonds": []}
+        out = {"ok": True, "tasks": [], "shop": [], "bonds": [], "pending": []}
         try:
             tasks = self.db.task_list(klass, True).get("items", [])
             prog = {p["taskId"]: p for p in
@@ -603,6 +603,11 @@ class TeacherServer:
             out["shop"] = self.db.shop_list(True).get("items", [])
         except Exception as e:  # noqa: BLE001
             diaglog.log("feature_shop_error", "%r" % (e,))
+        try:
+            # ★ 5.8.1：已兑换未使用的清单，学生端「我的兑换」区据此显示
+            out["pending"] = self.db.shop_pending(klass, student).get("items", [])
+        except Exception as e:  # noqa: BLE001
+            diaglog.log("feature_pending_error", "%r" % (e,))
         try:
             rules = self.db.bond_list(True).get("items", [])
             eff = self.db.bond_effective(klass, student) or {}
@@ -682,9 +687,15 @@ class TeacherServer:
                     str(msg.get("taskId") or ""))
             elif action == "buy":
                 # ★ 5.6.0 碎片商店兑换（价格/库存/限购校验都在数据层一把锁内）
+                #   5.8.1 起只扣碎片+生成待用兑换，不直接发货
                 result = await asyncio.to_thread(
                     self.db.shop_buy, klass, student,
                     str(msg.get("sku") or msg.get("itemId") or ""))
+            elif action == "shop_use":
+                # ★ 5.8.1：「我的兑换」里点使用才真正到账，重复点只发一次
+                result = await asyncio.to_thread(
+                    self.db.shop_use, klass, student,
+                    msg.get("purchaseId") or msg.get("id") or 0)
             elif action == "feature_state":
                 # ★ 5.6.0 学生端只读三块：任务（含本人进度）、商店、羁绊（含激活态）
                 result = await asyncio.to_thread(

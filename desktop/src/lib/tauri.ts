@@ -29,6 +29,8 @@ declare global {
     __XK_FLOAT_Q__?: FloatQuestion | null;
     /** 「老师的消息」窗页面标记（壳用 initialization_script 打上） */
     __XK_CALL__?: boolean;
+    /** 屏幕正中「通知窗」页面标记（5.8.0，承载必须立即处理的一条消息） */
+    __XK_NOTICE__?: boolean;
     /** 讲题窗口页面标记（壳用 initialization_script 打上）。
      *  ★ 4.0 起讲题是**教师端里的第二个原生窗口**（同一进程、同一内核），
      *   不再是独立 exe —— 老师在一个程序里既看全班成绩、又打开素材讲题。 */
@@ -48,6 +50,11 @@ export function isFloatWindow(): boolean {
 /** 是否跑在「老师的消息」窗里（壳开的第三个窗口，置顶） */
 export function isCallWindow(): boolean {
   return typeof window !== "undefined" && !!window.__XK_CALL__;
+}
+
+/** 是否跑在屏幕正中「通知窗」里（5.8.0，独立置顶窗） */
+export function isNoticeWindow(): boolean {
+  return typeof window !== "undefined" && !!window.__XK_NOTICE__;
 }
 
 /** 是否跑在「讲题窗口」里（教师端里的第二个原生窗口）。

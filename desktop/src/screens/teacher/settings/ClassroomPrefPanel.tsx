@@ -100,7 +100,7 @@ export default function ClassroomPrefPanel() {
           <span className="flex-1" />
           {saved ? <Badge tone="ok">已保存</Badge> : null}
         </div>
-        <p className="mb-3 text-[11.5px] leading-[1.7] text-ink-faint">
+        <p className="mb-3 text-[12px] leading-[1.7] text-ink-faint">
           设一次就一直生效，下课、关软件都不会重置。上课时临时切换只影响当堂，不改这里的默认。
         </p>
         <div className="grid grid-cols-2 gap-2">
@@ -113,7 +113,7 @@ export default function ClassroomPrefPanel() {
                 disabled={busy}
                 onClick={() => pickView(o.key)}
                 className={cn(
-                  "rounded-[10px] border px-3 py-2.5 text-left transition-colors dur-fast",
+                  "rounded-[12px] border px-3 py-2.5 text-left transition-colors dur-fast",
                   on
                     ? "border-brand/50 bg-brand-soft"
                     : "border-line bg-card hover:border-brand/30",
@@ -126,7 +126,7 @@ export default function ClassroomPrefPanel() {
                   </span>
                   {on ? <Badge tone="brand">当前</Badge> : null}
                 </div>
-                <div className="mt-0.5 text-[11.5px] text-ink-faint">{o.hint}</div>
+                <div className="mt-0.5 text-[12px] text-ink-faint">{o.hint}</div>
               </button>
             );
           })}
@@ -135,7 +135,7 @@ export default function ClassroomPrefPanel() {
 
       <Card className="px-4 py-3.5">
         <h3 className="mb-1 text-[13px] font-semibold">上课自动开启小组竞赛</h3>
-        <p className="mb-3 text-[11.5px] leading-[1.7] text-ink-faint">
+        <p className="mb-3 text-[12px] leading-[1.7] text-ink-faint">
           打开后，每次开始上课自动把学生端右栏的实时榜打开。下课时榜数据仍会清空 ——
           新的一班进来看到的是「竞赛进行中、等待作答」，不会看到上一堂的排名。
         </p>
@@ -145,7 +145,7 @@ export default function ClassroomPrefPanel() {
           onClick={toggleRace}
           aria-pressed={autoRace}
           className={cn(
-            "flex w-full items-center gap-3 rounded-[10px] border px-3 py-2.5 text-left transition-colors dur-fast",
+            "flex w-full items-center gap-3 rounded-[12px] border px-3 py-2.5 text-left transition-colors dur-fast",
             autoRace
               ? "border-brand/50 bg-brand-soft"
               : "border-line bg-card hover:border-brand/30",
@@ -168,14 +168,14 @@ export default function ClassroomPrefPanel() {
             <span className={cn("text-[13px] font-medium", autoRace && "text-brand-dark")}>
               {autoRace ? "已开启" : "已关闭"}
             </span>
-            <span className="ml-2 text-[11.5px] text-ink-faint">
+            <span className="ml-2 text-[12px] text-ink-faint">
               {autoRace ? "每堂课开始就进竞赛状态" : "每堂课默认不竞赛，需要时手动开"}
             </span>
           </span>
         </button>
       </Card>
 
-      <p className="text-[11.5px] leading-[1.75] text-ink-faint">
+      <p className="text-[12px] leading-[1.75] text-ink-faint">
         说明：这两个偏好存在教师机本地（`students_layout`），不上云；换一台教师机要重新设一次。
         学生页的分组名单、卡片顺序属于「本堂数据」，下课时会清空 —— 上一班的分组对新班本来也无效。
       </p>

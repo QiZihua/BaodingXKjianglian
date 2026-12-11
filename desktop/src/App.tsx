@@ -8,9 +8,10 @@ const TeacherStudents = lazy(() => import("@/screens/TeacherStudents"));
 const DesignSystem = lazy(() => import("@/screens/DesignSystem"));
 import FloatWindow from "@/components/FloatWindow";
 import CallWindow from "@/components/CallWindow";
+import NoticeWindow from "@/components/NoticeWindow";
 import BootIntro from "@/components/BootIntro";
 import { cn } from "@/lib/cn";
-import { isCallWindow, isFloatWindow, isTeachWindow } from "@/lib/tauri";
+import { isCallWindow, isFloatWindow, isNoticeWindow, isTeachWindow } from "@/lib/tauri";
 import { Entry } from "@/app/Entry";
 
 type BoardDef = {
@@ -224,6 +225,12 @@ export default function App() {
      浏览器里调试用 ?call=1。 */
   if (isCallWindow() || params.get("call") === "1") {
     return <CallWindow />;
+  }
+  /* 屏幕正中的「通知窗」：5.8.0 起呼叫/指导/奖励都走这个独立置顶窗，
+     一次一条、必须处理，和 call 窗的多消息列表语义分开。
+     浏览器里调试用 ?notice=1。 */
+  if (isNoticeWindow() || params.get("notice") === "1") {
+    return <NoticeWindow />;
   }
   /* 讲题窗口：教师端里的**第二个原生窗口**（同一进程、同一内核）。
      界面复用学生端的练习界面，但走讲题模式（不登记身份、不联网报成绩、

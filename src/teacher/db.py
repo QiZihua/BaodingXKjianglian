@@ -129,6 +129,13 @@ class TeacherDB:
                 self.con.execute(_sql)
             except Exception:
                 pass
+        # ★ 5.8.1：商店兑换改为"先入袋、再使用"，老库补 used 列：
+        #   默认 1 = 历史购买都已即时到账，不能当成待用再发一次。
+        try:
+            self.con.execute(
+                "ALTER TABLE shop_purchase ADD COLUMN used INTEGER DEFAULT 1")
+        except Exception:
+            pass
         # ★ 5.6.0：shop_purchase 早期版本带了 UNIQUE(sku,klass,student,created_at)，
         #   同一秒买两次就撞约束（实测第 2 次购买报 SERVER 错误）。这里检测到旧约束
         #   就重建表去掉它 —— 该表只记限购流水、无业务数据需要保留，重建安全。
@@ -140,9 +147,11 @@ class TeacherDB:
                 self.con.executescript(
                     "CREATE TABLE IF NOT EXISTS shop_purchase_new("
                     " id INTEGER PRIMARY KEY AUTOINCREMENT, sku TEXT NOT NULL,"
-                    " klass TEXT, student TEXT, created_at INTEGER NOT NULL);"
-                    " INSERT INTO shop_purchase_new(sku,klass,student,created_at)"
-                    " SELECT sku,klass,student,created_at FROM shop_purchase;"
+                    " klass TEXT, student TEXT, created_at INTEGER NOT NULL,"
+                    " used INTEGER DEFAULT 1);"
+                    " INSERT INTO shop_purchase_new(sku,klass,student,created_at,used)"
+                    " SELECT sku,klass,student,created_at,"
+                    " COALESCE(used,1) FROM shop_purchase;"
                     " DROP TABLE shop_purchase;"
                     " ALTER TABLE shop_purchase_new RENAME TO shop_purchase;")
         except Exception:
