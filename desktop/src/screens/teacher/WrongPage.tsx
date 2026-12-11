@@ -522,7 +522,9 @@ export default function WrongPage({
                       </span>
                     ))}
                     {detail.names.filter((n) => !n.fixed).length > 18 ? (
-                      <span className="px-1 py-0.5 text-[11px] text-ink-faint">…</span>
+                      <span className="px-1 py-0.5 text-[11px] text-ink-faint">
+                        还有 {detail.names.filter((n) => !n.fixed).length - 18} 人
+                      </span>
                     ) : null}
                   </div>
 
@@ -540,6 +542,11 @@ export default function WrongPage({
                             {n.student}
                           </span>
                         ))}
+                        {detail.names.filter((n) => n.fixed).length > 12 ? (
+                          <span className="px-1 py-0.5 text-[11px] text-ink-faint">
+                            还有 {detail.names.filter((n) => n.fixed).length - 12} 人
+                          </span>
+                        ) : null}
                       </div>
                     </>
                   ) : null}
@@ -653,6 +660,9 @@ export default function WrongPage({
                   {String(n).padStart(2, "0")} 号机
                 </span>
               ))}
+              {scope.unsigned.length > 30 ? (
+                <span className="text-[11px] text-ink-faint">还有 {scope.unsigned.length - 30} 个</span>
+              ) : null}
               <span>学生端没开 / 没登记 / 断网，不计入未达标人数。</span>
             </div>
           ) : null}

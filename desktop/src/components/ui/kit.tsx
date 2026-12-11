@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { Tooltip } from "@/components/ui/feedback";
+import { ChevronIcon } from "@/components/icons";
 
 /* ------------------------------------------------------------------
    设计稿用的极简组件层（对齐 shadcn/ui 的 API，后续可原样替换成官方实现）
@@ -182,12 +183,12 @@ export function PointsBadge({
     <Tooltip text={title ?? `本堂积分：${n} 轮下发题全部满分`}>
       <span
         className={cn(
-        "inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-[#FBCFE8] bg-[#FDF2F8] font-semibold text-[#DB2777]",
+        "inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border border-star-line bg-star-soft font-semibold text-star",
         compact ? "px-1 py-[1px] text-[11px]" : "px-2 py-0.5 text-[12px]",
         className,
       )}
     >
-      <span aria-hidden className="text-[1.1em] leading-none text-[#EC4899]">
+      <span aria-hidden className="text-[1.1em] leading-none text-star-strong">
         ★
       </span>
         <span className="tnum">{n}</span>
@@ -619,18 +620,23 @@ export function Select({
           </option>
         ))}
       </select>
-      <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-ink-faint">
+      <span className="pointer-events-none absolute right-2.5 top-1/2 flex -translate-y-1/2 items-center text-ink-faint">
         {loading ? (
           <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-brand/30 border-t-brand" />
         ) : (
-          "▼"
+          /* ★ 5.8.3：原为文字字符 "▼"，与全项目的 SVG 图标体系不一致；换成 ChevronIcon */
+          <ChevronIcon open={false} className="h-3 w-3" />
         )}
       </span>
     </span>
   );
 }
 
-/** 分页签（教师端设置页 7 个分页用） */
+/** 分页签（教师端设置页 7 个分页用）
+ *
+ *  ★ 5.8.3 审查修复：改用标准 ARIA 标签页语义（tablist / tab / aria-selected），
+ *    并支持左右方向键切换 —— 原先只有 aria-pressed，读屏会读成"一组切换按钮"
+ *    而不是标签页，键盘也要逐个 Tab 才能挪动。 */
 export function Tabs({
   tabs,
   active,
@@ -642,24 +648,51 @@ export function Tabs({
   onChange: (key: string) => void;
   className?: string;
 }) {
+  const onKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    const i = tabs.findIndex((t) => t.key === active);
+    if (i < 0) return;
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      const next = e.key === "ArrowRight"
+        ? (i + 1) % tabs.length
+        : (i - 1 + tabs.length) % tabs.length;
+      onChange(tabs[next].key);
+      // 焦点跟着选中项走（roving tabindex 的标准行为）
+      const btn = e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="tab"]')[next];
+      btn?.focus();
+    } else if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      const next = e.key === "Home" ? 0 : tabs.length - 1;
+      onChange(tabs[next].key);
+      const btn = e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="tab"]')[next];
+      btn?.focus();
+    }
+  };
   return (
-    <div className={cn("flex items-center gap-1 border-b border-line", className)}>
-      {tabs.map((t) => (
-        <button
-          key={t.key}
-          type="button"
-          aria-pressed={t.key === active}
-          onClick={() => onChange(t.key)}
-          className={cn(
-            "-mb-px border-b-2 px-3 py-2 text-[13px] transition-colors",
-            t.key === active
-              ? "border-brand font-medium text-brand-dark"
-              : "border-transparent text-ink-sub hover:text-ink",
-          )}
-        >
-          {t.label}
-        </button>
-      ))}
+    <div role="tablist" className={cn("flex items-center gap-1 border-b border-line", className)}>
+      {tabs.map((t) => {
+        const isActive = t.key === active;
+        return (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            tabIndex={isActive ? 0 : -1}
+            onClick={() => onChange(t.key)}
+            onKeyDown={onKeyDown}
+            className={cn(
+              "-mb-px border-b-2 px-3 py-2 text-[13px] transition-colors outline-none",
+              "focus-visible:ring-2 focus-visible:ring-brand/35 focus-visible:ring-offset-1",
+              isActive
+                ? "border-brand font-medium text-brand-dark"
+                : "border-transparent text-ink-sub hover:text-ink",
+            )}
+          >
+            {t.label}
+          </button>
+        );
+      })}
     </div>
   );
 }

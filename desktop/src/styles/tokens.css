@@ -41,6 +41,13 @@
   --color-rarity-shine: #a16207;
   --color-rarity-shine-soft: #fdf3d7;
 
+  /* ★ 5.8.3：本堂积分星（PointsBadge）的粉色，从组件里的硬编码 hex 收进 token。
+     深色主题下如需调整，只改这里一处即可。 */
+  --color-star: #db2777;
+  --color-star-soft: #fdf2f8;
+  --color-star-line: #fbcfe8;
+  --color-star-strong: #ec4899;
+
   /* 数据可视化专用 5 档（热力图 / 薄弱条）—— 与上面三个语义色同族，
      只是取不同明度，避免"同屏两种红"。用法：bg-viz-1 … bg-viz-4 */
   --color-viz-1: #dc2626; /* 深红   <40%  */

@@ -42,7 +42,7 @@ export default function Modal({
   const titleId = useId();
   const dialogRef = useFocusTrap<HTMLDivElement>(true);
   return (
-    <div className="anim-fade-in absolute inset-0 z-30 flex items-center justify-center bg-overlay/35 p-6">
+    <div className="anim-fade-in absolute inset-0 z-30 flex items-center justify-center bg-overlay/40 p-6">
       <div
         ref={dialogRef}
         role="dialog"
