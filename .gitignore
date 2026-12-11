@@ -28,6 +28,10 @@ data/default_bank.zip
 data/content/
 data/xkpack/
 data/ops_audit/
+# 原始题库素材副本：题库整套按约定不入库（正本在根 题库/，已被忽略），
+# data/ 下这些都是重复解压产物（mdb/docx/pptx/jpg/mp3 等二进制，8MB+）。
+# 打包取题库走 题库/ → make_bank_zip.py / pack-conf.cjs，不从 data/ 取。
+data/*题库*/
 
 # 打包工具链：第三方运行时与内嵌依赖，体积大且与源码无关
 tools/pylibs/
