@@ -7,13 +7,16 @@ import { rarityMeta } from "@/lib/petRare";
 import PetRulesDrawer from "@/components/teacher/pet/PetRulesDrawer";
 import PetAccessDrawer from "@/components/teacher/pet/PetAccessDrawer";
 import {
-  petApi, type PetCatalogItem, type PetOverviewRow, distanceToBox, formatLedgerKind, petNum,
+  petApi, isPetOfflineError, type PetCatalogItem, type PetOverviewRow, distanceToBox, formatLedgerKind, petNum,
 } from "@/lib/apiPets";
 import { teacherApi, type TeacherFilter } from "@/lib/teacherApi";
 import type { TeacherStudent } from "@/lib/apiTeacher";
 
 type Config = Record<string, unknown>;
 type LedgerRow = Record<string, unknown>;
+
+/** 与学情页其它标签一致：15 秒一轮，课中上报后余额/流水能自己跟上。 */
+const REFRESH_GAP = 15000;
 
 /** 快照指标：同一行内等宽、等间距，靠分隔线分区而不是卡片套卡片。 */
 function SnapshotCell({ label, value, hint, compact }: {
@@ -46,21 +49,43 @@ export default function PetPage({ klass, filter, inClass }: {
 
   /* ★ 名单口径：课中后端 _filter 会强制本堂班级 + 上课后的时间，
      前端照常传 filter 即可；下课则拿到全部学生。名单与钱包同源，
-     搜索才能按机号定位。 */
+     搜索才能按机号定位。
+
+     ★ 5.8.3 修复（真机上课中宠物页全空 + "内核未连接"红条）：
+       旧实现用 Promise.all，五个请求里只要有一次 fetch 失败（内核重启换端口、
+       课中上报高峰的瞬时抖动），整体 reject → 一个 setXxx 都不执行 → 整页清空，
+       还把 OFFLINE 文案当错误弹出来。改为 allSettled 逐项落地：
+       · 每项成功只更新自己的区块，互不拖累；
+       · OFFLINE 按项目 5.5.2 统一口径静默跳过，保留上一次的数据等下次轮询；
+       · 只有真实业务错误（非 OFFLINE）才汇总一条简短提示。 */
   const load = useCallback(async (student = "") => {
-    try {
-      const [c, o, l, cat, stu] = await Promise.all([
-        petApi.config(), petApi.overview(klass),
-        petApi.ledger(klass, student, student ? 200 : 100),
-        petApi.catalog(), teacherApi.students(filter),
-      ]);
-      setConfig(c); setRows(o.items); setLedger(l.items); setCatalog(cat.items || []);
-      setStudents(stu.items || []);
-      setMsg("");
-    } catch (e) { setMsg((e as Error).message); }
+    const [c, o, l, cat, stu] = await Promise.allSettled([
+      petApi.config(), petApi.overview(klass),
+      petApi.ledger(klass, student, student ? 200 : 100),
+      petApi.catalog(), teacherApi.students(filter),
+    ]);
+    const errs: string[] = [];
+    const keep = (r: PromiseSettledResult<unknown>, apply: (v: any) => void) => {
+      if (r.status === "fulfilled") apply(r.value);
+      else if (!isPetOfflineError(r.reason)) errs.push((r.reason as Error)?.message || "读取失败");
+    };
+    keep(c, (v) => setConfig(v));
+    keep(o, (v) => setRows(v.items || []));
+    keep(l, (v) => setLedger(v.items || []));
+    keep(cat, (v) => setCatalog(v.items || []));
+    keep(stu, (v) => setStudents(v.items || []));
+    /* 全部 OFFLINE 时不清空、不弹打扰提示，静默等下一次轮询恢复 */
+    setMsg(errs.length ? `部分数据暂不可用：${errs[0]}` : "");
   }, [klass, filter]);
 
-  useEffect(() => { void load(picked); }, [load, picked]);
+  /* ★ 5.8.3：加上 15 秒轮询（与学情页其它标签一致）。
+     旧实现只加载一次，课中首次请求若撞上内核重启/上报高峰导致 fetch 失败，
+     就永久停在空态 —— 老师切来切去也不会重拉，只能重启软件。 */
+  useEffect(() => {
+    void load(picked);
+    const t = window.setInterval(() => void load(picked), REFRESH_GAP);
+    return () => window.clearInterval(t);
+  }, [load, picked]);
 
   /* 搜索：姓名 / 机号（host）/ 班级，大小写无关 */
   const found = useMemo(() => {
@@ -291,8 +316,12 @@ export default function PetPage({ klass, filter, inClass }: {
       </section>
 
       {msg ? (
-        <div className="rounded-[8px] border border-danger/25 bg-danger-soft/50 px-3 py-2 text-[12px] leading-4 text-danger">
-          {msg}
+        <div className="flex items-center gap-3 rounded-[8px] border border-danger/25 bg-danger-soft/50 px-3 py-2 text-[12px] leading-4 text-danger">
+          <span className="min-w-0 flex-1">{msg}</span>
+          <button type="button" onClick={() => void load(picked)}
+            className="shrink-0 rounded border border-danger/40 px-2 py-0.5 text-[11px] hover:bg-danger/10">
+            立即重试
+          </button>
         </div>
       ) : null}
 
