@@ -573,7 +573,7 @@ def _grant_to_wallet(_db, klass, student, granted, detail, ref):
             detail=detail, operator="system")
 
 
-def shop_buy(_db, klass, student, sku) -> dict:
+def shop_buy(_db, klass, student, sku, ref="") -> dict:
     """学生兑换：校验库存/限购/余额后**只扣碎片并生成待用兑换**，不直接发货。
 
     ★ 5.8.1：以前这里扣碎片的同时就把星/蛋发到账，学生只看到碎片变少、
@@ -585,7 +585,14 @@ def shop_buy(_db, klass, student, sku) -> dict:
     if not student or not sku:
         return {"ok": False, "error": "EMPTY"}
     now = _now()
+    # ★ 5.8.4 修复（S9）：带 reqId 的兑换幂等，超时重试不会扣两次碎片
+    ref = "shopbuy:%s:%s" % (ref or uuid.uuid4().hex, student)
     with _db._lock:
+        if _db.q.execute("SELECT 1 FROM pet_ledger WHERE kind='shop_buy'"
+                         " AND ref_id=?", (ref,)).fetchone():
+            return {"ok": True, "duplicate": True, "sku": sku,
+                    "message": "这笔兑换已经进「我的兑换」了，去点使用即可",
+                    "wallet": pet_wallet(_db, klass, student)}
         row = _db.q.execute(
             "SELECT " + _SHOP_COLS + " FROM shop_item WHERE sku=?",
             (sku,)).fetchone()
@@ -628,7 +635,7 @@ def shop_buy(_db, klass, student, sku) -> dict:
             (price, now, _s(klass), student))
         _ledger(_db, klass, student, "shop_buy",
                 dpts=0, dshards=-price, deggs=0,
-                ref_id=("shopbuy:" + uuid.uuid4().hex),
+                ref_id=ref,
                 detail={"sku": sku, "kind": item.get("kind"), "price": price},
                 operator="system")
         _db.con.execute(

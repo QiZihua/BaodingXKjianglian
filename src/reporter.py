@@ -53,6 +53,8 @@ _points = 0              # 本堂积分：每轮下发题全部满分 +1（4.3.1
 _pet = {}                # 5.3.1 宠物钱包（poll_ack 带回）
 _pet_celebrations = []   # 5.3.1 最近全班祝贺
 _pet_seen = 0            # 已消费的祝贺最大 id
+_feature_cache = {}      # ★ 5.8.4：任务/商店/羁绊只读快照（2 秒 TTL，见 feature_info）
+_feature_ts = 0.0
 _last_poll = 0.0         # 最近一次成功轮询的时间（诊断用）
 _last_help_sent = 0.0    # 最近一次发出求助的时间（诊断用）
 
@@ -764,19 +766,52 @@ def pet_op(action, **kwargs):
             if v is not None:
                 payload[k] = v
         _attach_auth(payload, auth_session.pet_fields)
-        rep = netproto.send_report(t[0], payload, port=t[1], timeout=2.0)
+        # ★ 5.8.4（S9）：扣费类操作给更长超时。教师机在写库（一把锁）时 2 秒
+        # 很容易不够——回包丢了学生会看到失败、再点一次就扣两次。读操作仍 2 秒，
+        # 保证不在线时界面不被拖住。
+        slow = ("draw", "buy", "shop_use", "train", "upgrade", "open_egg", "inherit")
+        rep = netproto.send_report(t[0], payload, port=t[1],
+                                   timeout=(6.0 if action in slow else 2.0))
         if isinstance(rep, dict) and rep.get("type") == "pet_ack":
             result = rep.get("result") or {}
             pv = rep.get("pet")
             if isinstance(pv, dict):
                 global _pet
                 _pet = pv
+            # 写操作成功 → 作废只读快照（商品剩余次数 / 待用清单都变了）
+            if isinstance(result, dict) and result.get("ok") \
+                    and action != "feature_state":
+                global _feature_ts
+                _feature_ts = 0.0
             return result if isinstance(result, dict) else {"ok": True}
         if isinstance(rep, dict) and rep.get("type") == "error":
             return {"ok": False, "error": rep.get("reason") or "REMOTE"}
     except Exception:
         pass
     return {"ok": False, "error": "OFFLINE"}
+
+
+def feature_info(ttl=2.0):
+    """任务 / 商店 / 羁绊只读快照（★ 5.8.4 修复 S12）。
+
+    以前 ``core/routers/pets.py::_feature_state`` 里 ``getattr(reporter,
+    "feature_info")`` 永远取不到东西，于是每次 GET 商店 / 任务 / 羁绊都同步
+    走一趟 TCP（超时 2 秒）—— 学生连点几个页签就把做题界面卡住。
+    这里做 2 秒 TTL 的进程内缓存：一次页面渲染只发一次请求；
+    兑换 / 使用 / 领奖后清缓存（见 :func:`pet_op`），不会读到过期余额。
+    """
+    global _feature_cache, _feature_ts
+    now = time.time()
+    if _feature_cache and now - _feature_ts < ttl:
+        return dict(_feature_cache)
+    res = pet_op("feature_state")
+    if isinstance(res, dict) and res.get("ok"):
+        data = res.get("data") or res.get("features") or res
+        if isinstance(data, dict):
+            _feature_cache = data
+            _feature_ts = now
+            return dict(data)
+    return dict(_feature_cache) if _feature_cache else {}
 
 
 def ban_help():

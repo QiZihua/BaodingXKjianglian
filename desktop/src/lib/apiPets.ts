@@ -1,6 +1,10 @@
 /* 宠物功能 API（5.3.1）：学生端钱包/操作 + 教师端配置与统计。 */
 import { ApiError, post, request } from "./api";
 
+/** ★ 5.8.4（S9）：一次点击一个请求号。教师端按 ref 幂等，同号重发不再重复扣星/碎片。 */
+const rid = () =>
+  (globalThis.crypto?.randomUUID?.() ?? `r${Date.now()}${Math.random().toString(16).slice(2)}`);
+
 export type PetWallet = {
   points: number; shards: number; eggs: number; drawCount: number;
   pityCount: number; equippedPetId: string; updatedAt?: number;
@@ -376,7 +380,7 @@ export const petApi = {
   state: () => request<PetState>("/api/student/pet"),
   catalog: () => request<{ items: PetCatalogItem[] }>("/api/student/pet/catalog"),
   draw: (pay: "stars" | "shards" = "stars") =>
-    post<PetResult>("/api/student/pet/draw", { pay }),
+    post<PetResult>("/api/student/pet/draw", { pay, reqId: rid() }),
   openEgg: () => post<PetResult>("/api/student/pet/open-egg", {}),
   train: (petId: string, mode: "specific" | "random", attr = "attr_int") =>
     post<PetResult>("/api/student/pet/train", { petId, mode, attr }),
@@ -396,7 +400,7 @@ export const petApi = {
     post<PetOpResult>("/api/student/pet/op", { action: "claim_task", taskId }),
   /** sku 为教师端商品配置里的唯一标识；兑换后进「我的兑换」，不直接到账 */
   buy: (sku: string) =>
-    post<PetOpResult>("/api/student/pet/op", { action: "buy", sku }),
+    post<PetOpResult>("/api/student/pet/op", { action: "buy", sku, reqId: rid() }),
   /** ★ 5.8.1：已兑换未使用的物品（应用户要求：看得见才不像吞积分） */
   pending: async () => ({
     items: (await request<unknown>("/api/student/pending") as { items?: unknown[] })

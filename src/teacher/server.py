@@ -794,9 +794,12 @@ class TeacherServer:
         seat_no = int(seat_no or 0)
         try:
             if action == "draw":
+                # ★ 5.8.4 修复（S9）：带 reqId 的抽奖是幂等的 —— 学生端一次点击
+                #   超时重发不会再扣一次星（教师机锁竞争下 2 秒超时很常见）。
                 result = await asyncio.to_thread(
                     self.db.pet_draw, klass, student,
-                    str(msg.get("pay") or "stars"))
+                    str(msg.get("pay") or "stars"),
+                    str(msg.get("reqId") or ""))
             elif action == "open_egg":
                 result = await asyncio.to_thread(
                     self.db.pet_open_egg, klass, student, seat_no)
@@ -830,7 +833,8 @@ class TeacherServer:
                 #   5.8.1 起只扣碎片+生成待用兑换，不直接发货
                 result = await asyncio.to_thread(
                     self.db.shop_buy, klass, student,
-                    str(msg.get("sku") or msg.get("itemId") or ""))
+                    str(msg.get("sku") or msg.get("itemId") or ""),
+                    str(msg.get("reqId") or ""))
             elif action == "shop_use":
                 # ★ 5.8.1：「我的兑换」里点使用才真正到账，重复点只发一次
                 result = await asyncio.to_thread(

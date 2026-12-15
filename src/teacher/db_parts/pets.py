@@ -14,7 +14,7 @@ import sqlite3
 import time
 import uuid
 
-from src.pet_catalog import BY_RARITY, name_of, rarity_of
+from src.pet_catalog import BY_RARITY, CATALOG, name_of, rarity_of
 
 log = logging.getLogger("xk.pet")
 
@@ -22,7 +22,7 @@ __all__ = (
     "pet_wallet", "pet_owned", "pet_ledger", "pet_config",
     "pet_set_config", "pet_config_log", "pet_award_points", "pet_draw",
     "pet_draw_free", "pet_open_egg",
-    "pet_train", "pet_upgrade", "pet_equip", "pet_exchange", "pet_inherit",
+    "pet_train", "pet_upgrade", "pet_equip", "pet_inherit",
     "pet_grant", "pet_access_state", "pet_overview", "pet_recent_celebrations",
     "pet_dashboard", "pet_student", "pet_highlights",
 )
@@ -434,21 +434,28 @@ def _draw_once(_db, klass, student, cost=0, field="", pay_label="stars", ref="")
     return {"egg": egg, "forced": forced, "shards": shards, "pityCount": pity}
 
 
-def pet_draw(_db, klass, student, pay="stars") -> dict:
+def pet_draw(_db, klass, student, pay="stars", ref="") -> dict:
     """盲盒抽奖：4 星或 16 碎片一次；每 2 抽保底必蛋。
 
-    ``pay`` 学生端只发 ``stars`` / ``shards``，其它值按碎片扣（旧客户端兼容）。
-    兑换券不在这里扣：由 ``shop_use`` 调 ``pet_draw_free`` 兑现。
+    ``pay`` 只接受 ``stars`` / ``shards``（其它值以前会被当成扣碎片，实测传错
+    支付方式会静默扣碎片，现直接拒）；``ref`` 是学生端一次点击的请求号，
+    同一请求重发只会扣一次 —— 教师机锁竞争下 2 秒超时重试很常见。
     """
     student = str(student or "").strip()
     if not student:
         return {"ok": False, "error": "EMPTY"}
+    if pay not in ("stars", "shards"):
+        return {"ok": False, "error": "BAD_PAY"}
     cfg = pet_config(_db)
     is_stars = pay == "stars"
     cost = int(cfg["box_cost_stars"]) if is_stars else int(cfg["box_shard_cost"])
     field = "points" if is_stars else "shards"
-    ref = "draw:%s:%s" % (uuid.uuid4().hex, student)
+    ref = "draw:%s:%s" % (ref or uuid.uuid4().hex, student)
     with _db._lock:
+        if _db.q.execute("SELECT 1 FROM pet_ledger"
+                         " WHERE kind='draw' AND ref_id=?", (ref,)).fetchone():
+            return {"ok": True, "duplicate": True, "cost": 0,
+                    "wallet": pet_wallet(_db, klass, student)}
         _ensure_wallet(_db, klass, student)
         row = _db.con.execute(
             "SELECT points,shards,eggs,draw_count,pity_count FROM pet_wallet"
@@ -657,39 +664,10 @@ def pet_equip(_db, klass, student, pet_id) -> dict:
     return {"ok": True, "wallet": pet_wallet(_db, klass, student)}
 
 
-def pet_exchange(_db, klass, student, target) -> dict:
-    """碎片兑换：box=68 碎片换一次盲盒；petId=指定宠物。"""
-    student = str(student or "").strip()
-    target = str(target or "").strip()
-    cfg = pet_config(_db)
-    if target == "box":
-        return pet_draw(_db, klass, student, pay="shards")
-    if not target or target not in BY_RARITY.get("normal", []) + \
-            BY_RARITY.get("rare", []) + BY_RARITY.get("shine", []):
-        return {"ok": False, "error": "BAD_TARGET"}
-    price = int(cfg["duplicate_shards"].get(rarity_of(target), 8))
-    ref = "exchange:%s" % uuid.uuid4().hex
-    with _db._lock:
-        _ensure_wallet(_db, klass, student)
-        w = _db.con.execute(
-            "SELECT shards FROM pet_wallet WHERE klass=? AND student=?",
-            (klass or "", student)).fetchone()
-        if not w or int(w[0] or 0) < price:
-            return {"ok": False, "error": "NOT_ENOUGH", "need": price}
-        if _pet_row(_db, klass, student, target):
-            return {"ok": False, "error": "ALREADY"}
-        _db.con.execute(
-            "UPDATE pet_wallet SET shards=shards-?,updated_at=? WHERE klass=? AND student=?",
-            (price, int(time.time()), klass or "", student))
-        _db.con.execute(
-            "INSERT INTO pet_owned(klass,student,pet_id,level,attr_int,attr_sta,attr_agi,"
-            "source,obtained_at) VALUES(?,?,?,?,?,?,?,?,?)",
-            (klass or "", student, target, 1, 1, 1, 1, "exchange", int(time.time())))
-        _ledger(_db, klass, student, "exchange", dshards=-price, ref_id=ref,
-                detail={"petId": target})
-        _db.con.commit()
-    return {"ok": True, "pet": _pet_info(_db, klass, student, target),
-            "wallet": pet_wallet(_db, klass, student)}
+# ★ 5.8.4 修复（S13）：删除死接口 pet_exchange。
+#   它把 duplicate_shards（重复宠物折算价，闪光 32）当"购买价"用，和商店
+#   （pet_pick 120 碎片）定价互相打架；而学生端从 5.8.1 起只走"商店兑换 →
+#   我的兑换 → 使用"，没有任何路由/界面调用它。留着只会让人以为还有两条定价。
 
 
 # ---------------------------------------------------------------------------
@@ -965,7 +943,7 @@ def pet_dashboard(_db, klass=None, since=0, limit=200) -> dict:
         "highlights": highlights,
         "config": cfg,
         "updatedAt": int(time.time()),
-        "catalogVersion": len(cfg),
+        "catalogVersion": len(CATALOG),   # 图鉴条数（原来写 len(cfg)=恒定 17 个配置键）
     }
 
 
@@ -995,7 +973,11 @@ def pet_student(_db, klass, student, since=0, limit=20) -> dict:
 
 
 def pet_highlights(_db, klass=None, since=0, limit=3) -> list:
-    """课堂高光：把 pet_celebrate 里已记录的稀有孵化/进化/羁绊露出来。"""
+    """课堂高光：把 pet_celebrate 里已记录的事件（开蛋出稀有宠 / 升级 / 培育成功）露出来。
+
+    ★ 5.8.4 修正：原注释写"羁绊"，但羁绊激活从来不写 pet_celebrate（它是
+      抽奖加成，不是事件），前端也没有对应文案 —— 改成实际记录的三类。
+    """
     w, args = [], []
     if klass:
         w.append("klass=?"); args.append(klass)

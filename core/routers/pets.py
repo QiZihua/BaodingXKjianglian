@@ -72,7 +72,8 @@ def student_pet_catalog():
 
 @router.post("/student/pet/draw")
 def student_pet_draw(body: dict):
-    return _op("draw", pay=str(body.get("pay") or "stars"))
+    return _op("draw", pay=str(body.get("pay") or "stars"),
+               reqId=str(body.get("reqId") or ""))
 
 
 @router.post("/student/pet/open-egg")

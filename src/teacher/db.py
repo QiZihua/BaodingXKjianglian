@@ -821,7 +821,7 @@ _WRITE_FALLBACK = frozenset({
     "roster_delete", "roster_undo", "klass_book", "seat_set", "seat_clear",
     "seat_clear_all", "add_call", "close_help", "set_call_state", "take_calls",
     "rename_student", "pet_award_points", "pet_draw", "pet_draw_free", "pet_equip",
-    "pet_exchange", "pet_grant", "pet_inherit", "pet_open_egg",
+    "pet_grant", "pet_inherit", "pet_open_egg",
     "pet_set_config", "pet_train", "pet_upgrade", "teach_progress_set",
     # 5.6.0 写方法（冻结版无源码，必须显式登记，否则写守卫不会生效）
     "task_create", "task_claim", "task_report", "task_end_class",

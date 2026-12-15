@@ -262,6 +262,30 @@ def main():
     items = {x["sku"]: x for x in d.shop_list(True, KL, "王五")["items"]}
     assert items["r1"]["remaining"] == 0, items
     assert d.shop_buy(KL, "王五", "r1")["error"] == "LIMIT"
+    # S9：同一次点击重发（超时重试）不再重复扣费
+    d.pet_grant(KL, "王五", "points", 20, "", "test")
+    p0 = d.pet_wallet(KL, "王五")["points"]
+    a1 = d.pet_draw(KL, "王五", "stars", "req-1")
+    a2 = d.pet_draw(KL, "王五", "stars", "req-1")
+    assert a1["ok"] and not a1.get("duplicate")
+    assert a2.get("duplicate") and a2["cost"] == 0
+    assert d.pet_wallet(KL, "王五")["points"] == p0 - 4
+    # S16：支付方式非法直接拒，不能"悄悄按碎片扣"
+    assert d.pet_draw(KL, "王五", "gift")["error"] == "BAD_PAY"
+    # S9（兑换）：同一 reqId 只扣一次碎片、只生成一张券
+    d.shop_set([{"sku": "b9", "name": "星尘", "kind": "stars",
+                 "priceShards": 2, "limitPer": "", "stock": -1,
+                 "enabled": True, "payload": {"points": 1}}])
+    sh2 = d.pet_wallet(KL, "王五")["shards"]
+    b1 = d.shop_buy(KL, "王五", "b9", "buy-1")
+    b2 = d.shop_buy(KL, "王五", "b9", "buy-1")
+    assert b1["ok"] and b2.get("duplicate"), (b1, b2)
+    assert d.pet_wallet(KL, "王五")["shards"] == sh2 - 2
+    assert len([x for x in d.shop_pending(KL, "王五")["items"]
+                if x["sku"] == "b9"]) == 1
+    # S17：catalogVersion 是图鉴条数，不再是"配置键个数"
+    from src.pet_catalog import CATALOG as _CAT
+    assert d.pet_dashboard(KL, 0)["catalogVersion"] == len(_CAT)
     # S3：商品被老师删掉 → 券不再变废纸，按实付原价退碎片并清券
     d.shop_set([{"sku": "gone", "name": "旧券", "kind": "draw_ticket",
                  "priceShards": 12, "limitPer": "", "stock": -1,
