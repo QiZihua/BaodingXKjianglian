@@ -337,7 +337,10 @@ CREATE TABLE IF NOT EXISTS shop_purchase(
     klass TEXT, student TEXT, created_at INTEGER NOT NULL,
     -- ★ 5.8.1：0=已兑换未使用（在"我的兑换"里）；1=已使用/历史已到账。
     --   老库补列默认 1，避免历史购买记录被当成待领再次发货。
-    used INTEGER DEFAULT 1);
+    used INTEGER DEFAULT 1,
+    -- ★ 5.8.4：兑换时实付碎片。商品下架/已拥有宠物要退碎片时，
+    --   没有这一列就只能按"当前标价"猜，改了价或删了 SKU 就退错。
+    paid INTEGER DEFAULT 0);
 -- ★ 5.6.0 修复：这里**不能**加 UNIQUE(sku,klass,student,created_at) ——
 --   created_at 是秒级时间戳，同一秒内买两次同一商品就会撞唯一约束报
 --   IntegrityError（实测第 2 次购买直接 SERVER 错误）。限购靠 shop_buy 里

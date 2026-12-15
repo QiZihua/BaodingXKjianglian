@@ -387,25 +387,88 @@ def task_end_class(_db, klass) -> dict:
 
 
 # ------------------------------------------------------------------ 碎片商店
+_KIND_DESC = {
+    "draw_ticket": "使用后当场抽一次盲盒（出蛋或补碎片）",
+    "stars": "使用后立刻加星（积分）",
+    "egg": "使用后立刻获得宠物蛋，去「抽奖」页开蛋",
+    "pet": "使用后宠物直接进入图鉴",
+}
+
+
 def _shop_dict(r):
+    payload = _loads(r[8], {})
+    kind = _s(r[3])
+    desc = _KIND_DESC.get(kind, "使用后按商品配置发放")
+    if kind == "stars":
+        desc = "使用后立刻 +%d 星（积分）" % max(0, _i(payload.get("points"), 1))
+    elif kind == "egg":
+        desc = "使用后立刻获得 %d 枚宠物蛋" % max(0, _i(payload.get("count"), 1))
+    elif kind == "draw_ticket":
+        desc = "使用后当场抽 %d 次盲盒（出蛋或补碎片）" % max(0, _i(payload.get("count"), 1))
     return {
-        "id": _i(r[0]), "sku": _s(r[1]), "name": _s(r[2]), "kind": _s(r[3]),
+        "id": _i(r[0]), "sku": _s(r[1]), "name": _s(r[2]), "kind": kind,
         "priceShards": _i(r[4]), "price_shards": _i(r[4]),
         "limitPer": _s(r[5]), "limit_per": _s(r[5]),
         "stock": _i(r[6]), "enabled": _i(r[7]) == 1,
-        "payload": _loads(r[8], {}),
+        "payload": payload, "desc": desc,
     }
 
 
 _SHOP_COLS = ("id,sku,name,kind,price_shards,limit_per,stock,enabled,payload")
 
 
-def shop_list(_db, enabled_only=True) -> dict:
+def _purchase_counts(_db, klass, student, now=None):
+    """算 remaining 用的两套计数：各 SKU 总销量 + 该学生在各窗口内的已购数。"""
+    now = int(now or time.time())
+    sold = {_s(r[0]): _i(r[1]) for r in _db.q.execute(
+        "SELECT sku,COUNT(*) FROM shop_purchase GROUP BY sku").fetchall()}
+    mine = {"day": {}, "week": {}, "user": {}}
+    if student:
+        for unit, since in (("day", now - _DAY), ("week", now - _WEEK),
+                            ("user", 0)):
+            sql = ("SELECT sku,COUNT(*) FROM shop_purchase"
+                   " WHERE klass=? AND student=?")
+            args = [_s(klass), student]
+            if since:
+                sql += " AND created_at>=?"
+                args.append(since)
+            for sku, n in _db.q.execute(sql + " GROUP BY sku", args).fetchall():
+                mine[unit][_s(sku)] = _i(n)
+    return sold, mine
+
+
+def _remaining_of(item, sold, mine):
+    """该学生还能兑几次：限购与库存取小；``None`` = 不限。"""
+    left = None
+    m = _LIMIT_RE.match(_s(item.get("limitPer")))
+    if m:
+        n, unit = _i(m.group(1)), m.group(2)
+        used = (mine.get(unit) or {}).get(_s(item.get("sku")), 0)
+        left = max(0, n - used)
+    stock = _i(item.get("stock"))
+    if stock >= 0:
+        s_left = max(0, stock - _i(sold.get(_s(item.get("sku")))))
+        left = s_left if left is None else min(left, s_left)
+    return left
+
+
+def shop_list(_db, enabled_only=True, klass="", student="") -> dict:
+    """商品列表；带 ``klass/student`` 时每件附 ``remaining``（还能兑几次）。
+
+    ★ 5.8.4 修复（S10）：以前后端不下发剩余次数，限购用完了按钮照样能点，
+      点下去只得到一句"教师端暂时不可用：LIMIT"。现在剩余次数随列表下发，
+      前端据此置灰，接口错误码也有对应中文。
+    """
     where = "enabled=1" if enabled_only else "1=1"
     rows = _db.q.execute(
         "SELECT " + _SHOP_COLS + " FROM shop_item WHERE " + where +
         " ORDER BY id ASC").fetchall()
-    return {"items": [_shop_dict(r) for r in rows]}
+    items = [_shop_dict(r) for r in rows]
+    if student:
+        sold, mine = _purchase_counts(_db, klass, student)
+        for it in items:
+            it["remaining"] = _remaining_of(it, sold, mine)
+    return {"items": items}
 
 
 def shop_set(_db, items) -> dict:
@@ -566,11 +629,11 @@ def shop_buy(_db, klass, student, sku) -> dict:
         _ledger(_db, klass, student, "shop_buy",
                 dpts=0, dshards=-price, deggs=0,
                 ref_id=("shopbuy:" + uuid.uuid4().hex),
-                detail={"sku": sku, "kind": item.get("kind")},
+                detail={"sku": sku, "kind": item.get("kind"), "price": price},
                 operator="system")
         _db.con.execute(
-            "INSERT INTO shop_purchase(sku,klass,student,created_at,used)"
-            " VALUES(?,?,?,?,0)", (sku, _s(klass), student, now))
+            "INSERT INTO shop_purchase(sku,klass,student,created_at,used,paid)"
+            " VALUES(?,?,?,?,0,?)", (sku, _s(klass), student, now, price))
         _db.con.commit()
     return {"ok": True, "sku": sku, "kind": item.get("kind"),
             "message": "兑换成功，到「我的兑换」点「使用」领取",
@@ -601,6 +664,29 @@ def shop_pending(_db, klass, student, limit=30) -> dict:
     return {"items": items}
 
 
+def _refund_purchase(_db, klass, student, pid, sku, paid, reason) -> int:
+    """把一件"发不出去"的兑换原价退成碎片并清券（调用方已持锁）。
+
+    ★ 5.8.4 修复（S3/S4）：商品被老师删掉、或学生已经拥有指定宠物时，
+      以前直接返回 BAD_CONFIG / ALREADY_OWNED —— 券永远卡在「我的兑换」，
+      碎片也拿不回来。现在统一折算成碎片退回，并把券标记为已处理。
+    """
+    paid = max(0, _i(paid))
+    now = _now()
+    if paid:
+        _ensure_wallet(_db, klass, student)
+        _db.con.execute(
+            "UPDATE pet_wallet SET shards=shards+?,updated_at=?"
+            " WHERE klass=? AND student=?", (paid, now, _s(klass), student))
+        _ledger(_db, klass, student, "shop_refund", dpts=0, dshards=paid,
+                deggs=0, ref_id=("shoprefund:%s" % pid),
+                detail={"sku": sku, "reason": reason, "refund": paid},
+                operator="system")
+    _db.con.execute("UPDATE shop_purchase SET used=1 WHERE id=?", (pid,))
+    _db.con.commit()
+    return paid
+
+
 def shop_use(_db, klass, student, purchase_id) -> dict:
     """学生使用一件已兑换商品：发货 + 标记 used=1，重复点只发一次。"""
     student = _s(student)
@@ -612,7 +698,7 @@ def shop_use(_db, klass, student, purchase_id) -> dict:
         return {"ok": False, "error": "EMPTY"}
     with _db._lock:
         row = _db.q.execute(
-            "SELECT p.id,p.sku,p.used,i.name,i.kind,i.payload"
+            "SELECT p.id,p.sku,p.used,i.name,i.kind,i.payload,p.paid"
             " FROM shop_purchase p LEFT JOIN shop_item i ON i.sku=p.sku"
             " WHERE p.id=? AND p.klass=? AND p.student=?",
             (pid, _s(klass), student)).fetchone()
@@ -620,15 +706,33 @@ def shop_use(_db, klass, student, purchase_id) -> dict:
             return {"ok": False, "error": "NOT_FOUND"}
         if _i(row[2]) == 1:
             return {"ok": True, "already": True, "message": "这件已经领取过了"}
-        item = {"sku": _s(row[1]), "name": _s(row[3]),
+        sku = _s(row[1])
+        paid = _i(row[6])
+        if not paid:
+            # 5.8.4 之前的老兑换没有 paid 列，按当前标价兜底
+            cur = _db.q.execute(
+                "SELECT price_shards FROM shop_item WHERE sku=?", (sku,)).fetchone()
+            paid = _i(cur[0]) if cur else 0
+        item = {"sku": sku, "name": _s(row[3]),
                 "kind": _s(row[4]), "payload": _loads(row[5], {})}
         granted, err = _granted_of(item, _s(klass), student)
         if err:
-            return {"ok": False, "error": err}
+            # 商品被删/下架/配置残缺：券不可能再发得出去，原价退碎片
+            back = _refund_purchase(_db, klass, student, pid, sku, paid,
+                                    "sku_gone")
+            return {"ok": False, "error": "SKU_GONE", "refunded": back,
+                    "message": ("该商品已下架，已把 %d 碎片退回" % back) if back
+                    else "该商品已下架，请联系老师补回碎片",
+                    "wallet": pet_wallet(_db, klass, student)}
         if granted.get("petId") and _db.q.execute(
                 "SELECT 1 FROM pet_owned WHERE klass=? AND student=? AND pet_id=?",
                 (_s(klass), student, granted["petId"])).fetchone():
-            return {"ok": False, "error": "ALREADY_OWNED"}
+            back = _refund_purchase(_db, klass, student, pid, sku, paid,
+                                    "already_owned")
+            return {"ok": False, "error": "ALREADY_OWNED", "refunded": back,
+                    "message": ("你已经有这只宠物了，已把 %d 碎片退回" % back) if back
+                    else "你已经有这只宠物了",
+                    "wallet": pet_wallet(_db, klass, student)}
         # ★ 5.8.4：盲盒兑换券当场兑现一次免费抽奖（不再发"抽奖次数"空字段）
         if item["kind"] == "draw_ticket":
             times = max(1, int(granted.get("draws") or 1))

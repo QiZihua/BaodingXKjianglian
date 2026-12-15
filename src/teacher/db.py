@@ -156,6 +156,13 @@ class TeacherDB:
                     " ALTER TABLE shop_purchase_new RENAME TO shop_purchase;")
         except Exception:
             pass
+        # ★ 5.8.4：兑换实付金额，用于"商品下架 / 已拥有宠物"时原价退碎片。
+        #   必须放在上面"重建表去 UNIQUE"之后 —— 重建时不会带 paid 列。
+        try:
+            self.con.execute(
+                "ALTER TABLE shop_purchase ADD COLUMN paid INTEGER DEFAULT 0")
+        except Exception:
+            pass
         self.con.commit()
         # ★ 索引必须在补完缺列之后再建（见 INDEXES 上的说明）。
         #   首次升级老库时这一句要建 6 条索引、扫一遍全表，10 万行约 1 秒 ——
@@ -321,6 +328,12 @@ class TeacherDB:
         # ★ 5.3.11 服务端认人：上课班级 + 名单机号优先，客户端自报姓名兜底。
         klass, reported_student = self.canonical_student(
             klass, msg.get("student"), ip)
+        # ★ 5.8.4 修复（S1）：规范身份回写给调用方。
+        #   以前 add 只在函数内部改写 klass/student 再入库，msg 里仍是客户端
+        #   自报的原名；server 紧接着用 msg 调 task_report，就出现"钱包加星用
+        #   规范名、任务进度写自报名"，名单里的学生永远领不到任务奖励。
+        msg["_c_klass"] = klass or ""
+        msg["_c_student"] = reported_student or ""
         client_ts = int(msg.get("ts") or 0)   # 学生端时钟，仅用于诊断
         ts = int(time.time())                  # 教师端时钟，参与所有统计口径
         rid = str(msg.get("rid") or "").strip()[:80]

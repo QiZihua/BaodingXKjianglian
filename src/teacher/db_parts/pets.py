@@ -374,26 +374,41 @@ def _draw_once(_db, klass, student, cost=0, field="", pay_label="stars", ref="")
     """
     cfg = pet_config(_db)
     _ensure_wallet(_db, klass, student)
+    # ★ 5.8.4 修复（S8）：羁绊效果以前只在展示层统计，抽奖结算从不叠加 ——
+    #   实测挂 egg_rate 羁绊、蛋率设 0，3 抽仍只出保底那一颗。
+    #   现在真正参与结算，并按默认规则夹上限（碎片 ≤+3 / 蛋率 ≤+15%）。
+    bond = {}
+    try:
+        from .features import bond_effective as _bond_eff
+        bond = _bond_eff(_db, klass, student) or {}
+    except Exception:  # noqa: BLE001  羁绊只是加成，绝不能拖垮抽奖
+        bond = {}
+    shard_bonus = max(0, min(3, int(bond.get("shards") or 0)))
+    egg_bonus = max(0.0, min(0.15, float(bond.get("egg_rate") or 0)))
+    pity_adj = int(bond.get("pity") or 0)
     row = _db.con.execute(
         "SELECT points,shards,eggs,draw_count,pity_count FROM pet_wallet"
         " WHERE klass=? AND student=?", (klass or "", student)).fetchone()
     pity = int(row[4] or 0) + 1
-    limit = max(1, int(cfg["pity_draws"] or 10))
+    limit = max(2, int(cfg["pity_draws"] or 10) + pity_adj)
     forced = pity >= limit
-    egg = forced or random.random() < float(cfg["box_egg_rate"])
+    rate = min(1.0, max(0.0, float(cfg["box_egg_rate"]) + egg_bonus))
+    egg = forced or random.random() < rate
     shards = 0
     if egg:
         pity = 0
     else:
         lo = max(0, int(cfg["box_shard_min"]))
         hi = max(lo, int(cfg["box_shard_max"]))
-        shards = random.randint(lo, hi)
+        shards = random.randint(lo, hi) + shard_bonus
     _ledger(_db, klass, student, "draw",
             dpts=(-cost if field == "points" else 0),
             dshards=((shards - cost) if field == "shards" else shards),
             deggs=(1 if egg else 0), ref_id=ref,
             detail={"pay": pay_label, "egg": egg, "forced": forced,
-                    "shards": shards, "cost": cost})
+                    "shards": shards, "cost": cost,
+                    "bond": {"shards": shard_bonus, "eggRate": egg_bonus,
+                             "pity": pity_adj} if bond.get("active") else {}})
     if field == "points":
         _db.con.execute(
             "UPDATE pet_wallet SET points=points-?,shards=shards+?,"
@@ -854,13 +869,23 @@ def pet_dashboard(_db, klass=None, since=0, limit=200) -> dict:
     sw_points = (" WHERE " + " AND ".join(scope + ["delta_points>0"])) if scope \
         else " WHERE delta_points>0"
 
-    # ① 本堂发出星 + 获得人数 + 人均
+    # ① 本堂答题所得星 + 获得人数 + 人均
+    #    ★ 5.8.4 修复（S5）：获得人数以前用 SUM(delta_points>0) 数的是流水条数，
+    #      3 个人的班能显示"5/3 人获得"；发出星还混进了补发和商店兑换。
+    #      现在只认"答题所得"（kind=points_in 且 detail 带 qid），人数按人去重。
+    ans = scope + ["kind='points_in'", "detail LIKE '%\"qid\":%'"]
+    sw_ans = " WHERE " + " AND ".join(ans)
     r = _db.q.execute(
-        "SELECT COALESCE(SUM(delta_points),0),"
-        " COALESCE(SUM(CASE WHEN delta_points>0 THEN 1 ELSE 0 END),0)"
-        " FROM pet_ledger" + sw_points, scope_args).fetchone()
+        "SELECT COALESCE(SUM(delta_points),0),COUNT(DISTINCT student)"
+        " FROM pet_ledger" + sw_ans, scope_args).fetchone()
     points_out = int(r[0] or 0) if r else 0
     receivers = int(r[1] or 0) if r and len(r) > 1 else 0
+    # 非答题入账（补发 / 商店兑换 / 任务奖励）单独统计，副行可解释
+    r2 = _db.q.execute(
+        "SELECT COALESCE(SUM(delta_points),0) FROM pet_ledger" + sw_points +
+        " AND NOT (kind='points_in' AND detail LIKE '%\"qid\":%')",
+        scope_args).fetchone()
+    points_other = int(r2[0] or 0) if r2 else 0
     # ② 班级图鉴：distinct + 稀有度分布 + 本周新增（按宠物首次获得时间）
     week = int(time.time()) - 7 * 86400
     k_args = ([klass] if klass else [])
@@ -898,23 +923,38 @@ def pet_dashboard(_db, klass=None, since=0, limit=200) -> dict:
         pending = 0
 
     overview = pet_overview(_db, klass, limit)["items"]
-    # 未参与 = 本堂没有任何 points_in 流水的学生（名单内 + 0 星）
-    got_ids = set()
-    if since or klass:
-        q = "SELECT DISTINCT student FROM pet_ledger WHERE 1=1"
+    # ★ 5.8.4 修复（S6/S7）：本堂口径统一 ——
+    #   · 未参与 = 本堂没有任何流水（旧口径混了"当前星数 0"，与后端不一致）；
+    #   · 本堂作用域下队列按"本堂获得星"排序（旧版复用累计 points 排序，
+    #     本堂刚加的星排在最后，老师读起来像没生效）。
+    session_pts, got_ids = {}, set()
+    if klass or since:
+        q = ("SELECT student,COALESCE(SUM(delta_points),0),COUNT(*)"
+             " FROM pet_ledger WHERE 1=1")
         qa = []
         if klass:
             q += " AND klass=?"; qa.append(klass)
         if since:
             q += " AND created_at>=?"; qa.append(since)
-        got_ids = {str(x[0]) for x in _db.q.execute(q, qa).fetchall()}
-    idle = [x for x in overview if x["student"] not in got_ids and x["points"] == 0]
+        q += " GROUP BY student"
+        for sname, pts, n in _db.q.execute(q, qa).fetchall():
+            session_pts[str(sname)] = int(pts or 0)
+            if int(n or 0):
+                got_ids.add(str(sname))
+    for it in overview:
+        it["sessionPoints"] = session_pts.get(it["student"], 0)
+    if since:
+        overview.sort(key=lambda x: (-x["sessionPoints"], x["student"]))
+        idle = [x for x in overview if x["student"] not in got_ids]
+    else:
+        idle = []
 
     highlights = pet_highlights(_db, klass, since=since, limit=3)
     cfg = pet_config(_db)
     return {
         "metrics": {
-            "pointsOut": points_out, "receivers": receivers,
+            "pointsOut": points_out, "pointsOther": points_other,
+            "receivers": receivers,
             "perCapita": round(points_out / receivers, 1) if receivers else 0,
             "rosterTotal": len(overview),
             "idle": len(idle),

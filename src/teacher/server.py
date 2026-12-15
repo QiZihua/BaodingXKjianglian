@@ -482,10 +482,14 @@ class TeacherServer:
                         try:
                             total = float(msg.get("total") or 0)
                             score = float(msg.get("score") or 0)
+                            # ★ 5.8.4 修复（S1）：任务进度必须用 db.add 认过的
+                            #   规范身份（名单原名，机号优先），不能用客户端
+                            #   自报姓名 —— 否则星加在"张三丰"、任务进度记在
+                            #   "张三"，领奖时又按规范名查到"未达成"。
                             await asyncio.to_thread(
                                 self.db.task_report,
-                                str(msg.get("klass") or ""),
-                                str(msg.get("student") or ""),
+                                str(msg.get("_c_klass") or msg.get("klass") or ""),
+                                str(msg.get("_c_student") or msg.get("student") or ""),
                                 str(msg.get("qid") or ""),
                                 bool(total > 0 and score >= total),
                                 0,  # streak 由内部从 reports 计算
@@ -728,7 +732,7 @@ class TeacherServer:
         except Exception as e:  # noqa: BLE001
             diaglog.log("feature_tasks_error", "%r" % (e,))
         try:
-            out["shop"] = self.db.shop_list(True).get("items", [])
+            out["shop"] = self.db.shop_list(True, klass, student).get("items", [])
         except Exception as e:  # noqa: BLE001
             diaglog.log("feature_shop_error", "%r" % (e,))
         try:

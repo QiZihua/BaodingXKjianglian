@@ -205,7 +205,90 @@ def main():
     assert d.shop_use("26", "己", eid2)["ok"]
     assert d.pet_wallet("26", "己")["eggs"] == 1
 
-    print("OK pets: award/draw/pity/egg/train/upgrade/tcp/access/dashboard/shop-use")
+    # ★ 5.8.4 修复（S1~S10）：学生反映的"宠物/积分/道具"二次缺陷回归
+    # —— 每个断言对应一条实测 bug，旧代码必然挂在这里。
+    KL = "28"
+    d.roster_add(KL, "张三丰", "12")
+    d.roster_add(KL, "李四", "13")
+    d.roster_add(KL, "王五", "14")
+    d.session_start(KL)
+    # S1：客户端自报"张三"、12 号机名单是"张三丰" → 认人必须落到名单名，
+    #     且回写给 task_report（否则星到账、任务进度写丢、领奖 NOT_ACHIEVED）
+    msg2 = {"klass": KL, "student": "张三", "qid": 7, "score": 10,
+            "total": 10, "rid": "s1-report"}
+    assert d.add(msg2, "192.168.5.12") is True
+    assert msg2["_c_student"] == "张三丰", msg2
+    assert d.pet_wallet(KL, "张三丰")["points"] == 1
+    assert d.pet_wallet(KL, "张三")["points"] == 0
+    # S1 的另一半：任务进度必须记在规范名下，否则"星到账、任务永远未达成"
+    d.task_create(KL, "correct_n", "全对 1 题", 1, 5)
+    d.task_report(KL, msg2["_c_student"], msg2["qid"], True, 0, 100)
+    prog = {p["student"]: p for p in d.task_progress(KL)["items"]}
+    assert prog.get("张三丰", {}).get("progress", 0) >= 1, prog
+    assert "张三" not in prog, prog
+    # S5：获得人数按"人"去重，不按流水条数；非答题入账单独统计
+    d.pet_award_points(KL, "张三丰", 1, "s5-a", {"qid": 11})
+    d.pet_award_points(KL, "李四", 1, "s5-b", {"qid": 12})
+    d.pet_grant(KL, "李四", "points", 5, "", "test")
+    dash = d.pet_dashboard(KL, 0)
+    assert dash["metrics"]["receivers"] == 2, dash["metrics"]
+    assert dash["metrics"]["pointsOut"] == 3, dash["metrics"]
+    assert dash["metrics"]["pointsOther"] == 5, dash["metrics"]
+    # S6/S7：本堂口径 —— 队列按本堂获得星排序，未参与=本堂零流水
+    since = int(d.session()["started_at"]) - 1
+    dash = d.pet_dashboard(KL, since)
+    assert dash["rows"][0]["student"] == "李四", [x["student"] for x in dash["rows"]]
+    assert dash["rows"][0]["sessionPoints"] > dash["rows"][1]["sessionPoints"]
+    assert dash["metrics"]["idle"] == 1, dash["metrics"]      # 只有王五没流水
+    # S8：羁绊效果真正参与抽奖结算（旧版只在展示层算，抽奖从不叠加）
+    d.pet_grant(KL, "王五", "pet", 0, "animal_02", "test")
+    d.bond_set([{"bondId": "b_test", "name": "测试羁绊",
+                 "requirement": {"pets": ["animal_02"]},
+                 "effect": {"shards": 3}, "enabled": True}])
+    d.pet_set_config({"box_egg_rate": 0.0, "box_shard_min": 4,
+                      "box_shard_max": 4, "pity_draws": 99})
+    d.pet_grant(KL, "王五", "points", 40, "", "test")
+    dr = d.pet_draw(KL, "王五")
+    assert dr["ok"] and not dr["egg"] and dr["shards"] == 7, dr   # 4 + 羁绊 3
+    # S10：剩余次数随列表下发（限购用完后按钮能置灰），商品带人话说明
+    d.pet_grant(KL, "王五", "shards", 30, "", "test")
+    d.shop_set([{"sku": "r1", "name": "日限一次", "kind": "stars",
+                 "priceShards": 1, "limitPer": "1/day", "stock": -1,
+                 "enabled": True, "payload": {"points": 1}}])
+    items = {x["sku"]: x for x in d.shop_list(True, KL, "王五")["items"]}
+    assert items["r1"]["remaining"] == 1, items
+    assert items["r1"]["desc"], items
+    assert d.shop_buy(KL, "王五", "r1")["ok"]
+    items = {x["sku"]: x for x in d.shop_list(True, KL, "王五")["items"]}
+    assert items["r1"]["remaining"] == 0, items
+    assert d.shop_buy(KL, "王五", "r1")["error"] == "LIMIT"
+    # S3：商品被老师删掉 → 券不再变废纸，按实付原价退碎片并清券
+    d.shop_set([{"sku": "gone", "name": "旧券", "kind": "draw_ticket",
+                 "priceShards": 12, "limitPer": "", "stock": -1,
+                 "enabled": True, "payload": {"count": 1}}])
+    assert d.shop_buy(KL, "王五", "gone")["ok"]
+    pid_gone = d.shop_pending(KL, "王五")["items"][0]["id"]
+    d.con.execute("DELETE FROM shop_item WHERE sku='gone'")
+    d.con.commit()
+    sh0 = d.pet_wallet(KL, "王五")["shards"]
+    r_gone = d.shop_use(KL, "王五", pid_gone)
+    assert r_gone["error"] == "SKU_GONE" and r_gone["refunded"] == 12, r_gone
+    assert d.pet_wallet(KL, "王五")["shards"] == sh0 + 12
+    # S4：已经拥有该宠物 → 不卡死，同样原价退碎片
+    d.shop_set([{"sku": "pick", "name": "指定宠物", "kind": "pet",
+                 "priceShards": 20, "limitPer": "", "stock": -1,
+                 "enabled": True, "payload": {"petId": "animal_02"}}])
+    assert d.shop_buy(KL, "王五", "pick")["ok"]
+    pid_pick = d.shop_pending(KL, "王五")["items"][0]["id"]
+    sh1 = d.pet_wallet(KL, "王五")["shards"]
+    r_own = d.shop_use(KL, "王五", pid_pick)
+    assert r_own["error"] == "ALREADY_OWNED" and r_own["refunded"] == 20, r_own
+    assert d.pet_wallet(KL, "王五")["shards"] == sh1 + 20
+    assert not [x for x in d.shop_pending(KL, "王五")["items"]
+                if x["sku"] in ("gone", "pick")]
+
+    print("OK pets: award/draw/pity/egg/train/upgrade/tcp/access/dashboard/"
+          "shop-use/fix-5.8.4")
 
 
 if __name__ == "__main__":

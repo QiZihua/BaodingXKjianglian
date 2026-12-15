@@ -22,14 +22,34 @@ def _fail(code: str, message: str, detail: str = "") -> JSONResponse:
     )
 
 
+_CODE_TEXT = {
+    "NOT_ENOUGH": "碎片或星星不够",
+    "LIMIT": "兑换次数已用完（按商品限购：每日 / 每周 / 每人）",
+    "NO_STOCK": "这件商品已经兑完了",
+    "SKU_GONE": "该商品已下架，碎片已退回",
+    "ALREADY_OWNED": "你已经拥有这只宠物，碎片已退回",
+    "BAD_CONFIG": "该商品配置不完整，暂不可用",
+    "EMPTY": "没拿到你的姓名，请先让老师确认名单",
+    "NOT_FOUND": "找不到这件兑换记录",
+    "BAD_ID": "兑换记录编号不对",
+    "NOT_ACHIEVED": "任务还没达成，先完成再来领",
+    "ALREADY_CLAIMED": "这份奖励已经领过了",
+    "OFFLINE": "教师端暂时连不上，稍后再试",
+}
+
+
 def _op(action: str, **kwargs):
     from src import reporter
     result = reporter.pet_op(action, **kwargs)
     if not result.get("ok"):
         code = str(result.get("error") or "PET_OP_FAILED")
         reason = str(result.get("reason") or "").strip()
-        message = reason if reason else "教师端暂时不可用或操作未完成：%s" % code
-        return _fail(code, message, reason if reason and code == "LOCKED" else "")
+        # 业务错误码优先翻成学生看得懂的话（S10：以前一律"教师端暂时不可用：LIMIT"）
+        message = (str(result.get("message") or "").strip()
+                   or _CODE_TEXT.get(code) or reason
+                   or ("教师端暂时不可用或操作未完成：%s" % code))
+        detail = reason if code in ("LOCKED", "OFFLINE") else ""
+        return _fail(code, message, detail)
     return {"ok": True, "data": result}
 
 
