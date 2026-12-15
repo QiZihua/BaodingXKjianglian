@@ -1,4 +1,4 @@
-# 信考讲练 5.7.0（当前版本）
+# 信考讲练 5.8.4（当前版本）
 
 面向中学信息技术**操作题**的练习 + 自动判分 + 课堂讲评软件。
 机房环境：Windows + Microsoft Office 2010（32 位），不用 WPS。
@@ -35,11 +35,16 @@ cd desktop
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
 # 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\5.7.0" -Python "D:\dev\Python314\python.exe"
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\5.8.4" -Python "D:\dev\Python314\python.exe"
 ```
 
-产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_5.7.0_x64-setup.exe`。
+产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_5.8.4_x64-setup.exe`。
 **改过 `core/` 或 `src/` 下任何 .py，打壳之前必须先重打 sidecar**，否则装出来是旧内核。
+
+**5.8 沿革**：5.8.0 版本基线（产物见 `发布/5.8.0/`）；5.8.1 碎片商店改为
+「购买 → 使用」两步兑换；5.8.2 奖励通知链路大修 + 兑换两步化收口 + 真机三问题修复；
+5.8.3 教师端前端全量审查修复（可访问性、布局细节、token/SVG/tab 语义、遮罩与超限提示），
+并修复宠物页课中全空与内核未连接红条；5.8.4 教师端宠物页按设计稿重构（真聚合指标带 / 学生队列 / 学生卡 / 课堂高光 / 规则抽屉三段式），宠物权限简化为单一开关，并收敛 19100 信任模型（会话票据 + HMAC + 合理性校验）、判分金标回归与文档真源校验，另修碎片商店盲盒券"使用后无奖励"。发版哈希见 `发布/5.8.4/SHA256SUMS.txt`（2026-12-15 出包）。
 
 ## 新设备开发环境（2026-11-11 补齐）
 
@@ -65,7 +70,7 @@ powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..
 | `tools/` | 题库打包与转储、判分对比、接口验证、环境自检脚本 |
 | `data/` | 图标 / 题库转储 / 默认题库 zip |
 | `题库/` | 题库源（`question.mdb` + 素材）；**打包脚本按相对路径引用，不能移动** |
-| `发布/` | 各版本交付物（安装包 + `SHA256SUMS.txt`），4.0.1 ~ 5.7.0 统一在此 |
+| `发布/` | 各版本交付物（安装包 + `SHA256SUMS.txt`），4.0.1 ~ 5.8.4 统一在此 |
 | `课堂记录/` | 开发态课堂归档；代码按 `parents[2] / "课堂记录"` 定位，**不能移动** |
 | `docs/` | 开发手册 + 设计稿截图 + 启动动画预览 |
 | `.venv/` | 项目专用虚拟环境（不入库） |

@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>教师端「学情 · 宠物」改造稿 · 5.8.4</title>
+<style>
+  :root{
+    --bg:#f4f6fb; --card:#fff; --card-alt:#f7f9fd; --line:#e6eaf2; --line-strong:#d5dbe8;
+    --ink:#1b2233; --ink-sub:#5b6474; --ink-faint:#8a93a5;
+    --brand:#3b82f6; --brand-dark:#2563eb; --brand-soft:#e8f0fe;
+    --ok:#0f8f6b; --ok-soft:#e6f7f1; --warn:#d97706; --warn-soft:#fef4e3;
+    --danger:#dc2626; --danger-soft:#fdecec;
+    --rarity-normal:#4a5568; --rarity-rare:#7c3aed; --rarity-shine:#a16207;
+    --rarity-shine-soft:#fdf3d7; --rarity-rare-soft:#f2ecfe;
+    --nav:#1b2130; --nav-ink:#c3cad6; --nav-hover:#252c3e; --nav-active:#2a3350;
+    --star:#db2777;
+    --font:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:28px;background:#eaeef6;color:var(--ink);font-family:var(--font);
+       font-size:12px;line-height:1.6;-webkit-font-smoothing:antialiased}
+  .tnum{font-variant-numeric:tabular-nums}
+  .board{width:1440px;margin:0 auto 34px;background:var(--bg);border-radius:14px;overflow:hidden;
+         box-shadow:0 18px 48px rgba(27,34,51,.16),0 1px 2px rgba(27,34,51,.06);display:flex;min-height:960px}
+  /* ---------- 侧栏 ---------- */
+  .nav{width:216px;flex:none;background:var(--nav);color:var(--nav-ink);padding:18px 12px;display:flex;flex-direction:column;gap:4px}
+  .brand{display:flex;align-items:center;gap:9px;padding:4px 8px 18px}
+  .brand i{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#3b82f6,#7c3aed);display:block}
+  .brand b{color:#fff;font-size:13px;font-weight:650;letter-spacing:.2px}
+  .brand span{display:block;color:#7c879b;font-size:10px;letter-spacing:.4px}
+  .navitem{display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;border-radius:8px;font-size:12.5px}
+  .navitem svg{width:15px;height:15px;flex:none;opacity:.85}
+  .navitem.on{background:var(--nav-active);color:#fff}
+  .navitem.soft{color:#9aa5b8}
+  .navgap{height:10px}
+  .navlabel{padding:10px 10px 4px;color:#6b7689;font-size:10px;letter-spacing:1px}
+  .navfoot{margin-top:auto;display:flex;align-items:center;gap:9px;padding:10px;border-top:1px solid #2a3346;color:#9aa5b8;font-size:11px}
+  .avatar{width:26px;height:26px;border-radius:50%;background:#37456b;display:grid;place-items:center;color:#cfd8e8;font-size:11px;flex:none}
+  /* ---------- 主区 ---------- */
+  .main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .topbar{height:52px;flex:none;background:var(--card);border-bottom:1px solid var(--line);
+          display:flex;align-items:center;gap:12px;padding:0 20px}
+  .klass{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600}
+  .klass .chev{color:var(--ink-faint)}
+  .pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;
+        font-size:10.5px;border:1px solid var(--line);background:var(--card-alt);color:var(--ink-sub)}
+  .pill.live{border-color:#f6cfae;background:var(--warn-soft);color:#a35a06;font-weight:600}
+  .dot{width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block}
+  .search{margin-left:auto;display:flex;align-items:center;gap:6px;width:230px;height:30px;padding:0 10px;
+          border:1px solid var(--line);border-radius:8px;background:var(--card-alt);color:var(--ink-faint);font-size:11.5px}
+  .content{flex:1;min-width:0;padding:16px 20px 22px;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+  .pagehead{display:flex;align-items:center;gap:16px}
+  .pagehead h1{margin:0;font-size:16px;font-weight:650;letter-spacing:-.2px}
+  .tabs{display:flex;gap:2px;background:#e9edf5;padding:3px;border-radius:9px}
+  .tabs b{font-weight:500;font-size:12px;color:var(--ink-sub);padding:4px 12px;border-radius:7px}
+  .tabs b.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(27,34,51,.08)}
+  /* 页头状态条 */
+  .pethead{display:flex;align-items:center;gap:10px}
+  .pethead h2{margin:0;font-size:15px;font-weight:650;letter-spacing:-.1px}
+  .pethead .sub{color:var(--ink-sub);font-size:11.5px}
+  .pethead .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .switch{width:34px;height:18px;border-radius:999px;background:var(--ok);position:relative;flex:none}
+  .switch::after{content:"";position:absolute;top:2px;right:2px;width:14px;height:14px;border-radius:50%;background:#fff;
+                 box-shadow:0 1px 2px rgba(0,0,0,.2)}
+  .switch.off{background:#c9d1e0}
+  .switch.off::after{right:auto;left:2px}
+  .btn{height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line-strong);background:var(--card);
+       color:var(--ink);font-size:12px;display:inline-flex;align-items:center;gap:6px;font-family:inherit}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+  .btn.ghost{border-color:transparent;background:transparent;color:var(--ink-sub)}
+  .btn.sm{height:26px;padding:0 9px;font-size:11px}
+  /* KPI */
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
+  .kpi .lab{font-size:11px;color:var(--ink-faint);display:flex;align-items:center;gap:6px}
+  .kpi .val{font-size:22px;font-weight:650;letter-spacing:-.5px;margin-top:3px;line-height:1.25}
+  .kpi .val small{font-size:11px;font-weight:500;color:var(--ink-sub);letter-spacing:0;margin-left:3px}
+  .kpi .hint{font-size:10.5px;color:var(--ink-sub);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kpi.warn .val{color:var(--warn)}
+  .spark{display:flex;align-items:flex-end;gap:2px;height:18px;margin-left:auto}
+  .spark i{width:3px;border-radius:1px;background:#cfe0fd}
+  /* 主分栏 */
+  .split{display:grid;grid-template-columns:1fr 396px;gap:12px;min-height:0;flex:1}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+  .card>header{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);flex:none}
+  .card>header h3{margin:0;font-size:12.5px;font-weight:650}
+  .tools{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--ink-faint);font-size:11px}
+  .chips{display:flex;gap:6px;padding:8px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap;flex:none}
+  .chip{height:24px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);
+        color:var(--ink-sub);font-size:11px;display:inline-flex;align-items:center;gap:5px}
+  .chip b{font-weight:600;color:var(--ink)}
+  .chip.on{border-color:#bcd2fb;background:var(--brand-soft);color:var(--brand-dark);font-weight:600}
+  .chip.on b{color:var(--brand-dark)}
+  .chip .n{font-size:10px;color:var(--ink-faint)}
+  /* 表格 */
+  .tblwrap{overflow:auto;flex:1}
+  table{width:100%;border-collapse:collapse;table-layout:fixed}
+  th{position:sticky;top:0;background:var(--card);z-index:2;text-align:left;font-weight:500;font-size:10.5px;
+     color:var(--ink-faint);padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+  td{padding:8px 10px;border-bottom:1px solid #eef1f7;font-size:12px;vertical-align:middle}
+  tr.row{cursor:pointer}
+  tr.row:hover{background:var(--card-alt)}
+  tr.row.on{background:#f2f7ff;box-shadow:inset 3px 0 0 var(--brand)}
+  .who{display:flex;align-items:center;gap:8px;min-width:0}
+  .who .nm{font-weight:600;white-space:nowrap}
+  .who .meta{color:var(--ink-faint);font-size:10.5px;white-space:nowrap}
+  .badge{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:4px;font-size:10px;font-weight:600}
+  .badge.idle{background:#eef1f6;color:#69748a}
+  .badge.egg{background:var(--warn-soft);color:#a35a06}
+  .badge.rare{background:var(--rarity-rare-soft);color:var(--rarity-rare)}
+  .badge.shine{background:var(--rarity-shine-soft);color:var(--rarity-shine)}
+  .mini{color:var(--ink-sub);font-size:10.5px}
+  .prog{height:5px;border-radius:3px;background:#e9edf5;overflow:hidden;width:54px;flex:none}
+  .prog i{display:block;height:100%;background:var(--brand);border-radius:3px}
+  .petname{display:inline-flex;align-items:center;gap:5px;min-width:0}
+  .petname svg{width:17px;height:17px;flex:none}
+  .petname span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .r-normal{color:var(--rarity-normal)} .r-rare{color:var(--rarity-rare)} .r-shine{color:var(--rarity-shine)}
+  .act{opacity:0;display:flex;gap:4px;justify-content:flex-end}
+  tr.row:hover .act,tr.row.on .act{opacity:1}
+  .iconbtn{width:24px;height:24px;border-radius:6px;border:1px solid var(--line);background:var(--card);
+           display:grid;place-items:center;color:var(--ink-sub)}
+  .tblfoot{padding:6px 14px;border-top:1px solid var(--line);color:var(--ink-faint);font-size:10.5px;display:flex;gap:10px;align-items:center;flex:none}
+  /* 学生详情 */
+  .detail{padding:0}
+  .dhead{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center}
+  .dava{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#e8f0fe,#f2ecfe);display:grid;place-items:center;
+        font-weight:650;color:var(--brand-dark);font-size:13px}
+  .dhead .nm{font-size:13.5px;font-weight:650;display:flex;align-items:center;gap:6px}
+  .dhead .meta{color:var(--ink-faint);font-size:10.5px}
+  .dclose{margin-left:auto;color:var(--ink-faint)}
+  .wallet{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--line)}
+  .wallet div{padding:9px 12px}
+  .wallet div+div{border-left:1px solid var(--line)}
+  .wallet .k{font-size:10.5px;color:var(--ink-faint)}
+  .wallet .v{font-size:15px;font-weight:650;margin-top:1px}
+  .boxline{padding:8px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;font-size:11px;color:var(--ink-sub)}
+  .boxline b{color:var(--ok);font-weight:650}
+  .sec{padding:10px 14px;border-bottom:1px solid var(--line)}
+  .sec h4{margin:0 0 7px;font-size:11px;color:var(--ink-faint);font-weight:500;display:flex;align-items:center;gap:6px}
+  .sec h4 a{margin-left:auto;color:var(--brand-dark);font-size:10.5px;text-decoration:none}
+  .petwall{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+  .slot{border:1px solid var(--line);border-radius:9px;background:var(--card-alt);height:62px;display:flex;flex-direction:column;
+        align-items:center;justify-content:center;gap:2px;position:relative}
+  .slot svg{width:26px;height:26px}
+  .slot .lv{font-size:9.5px;color:var(--ink-faint)}
+  .slot.rare{border-color:#dcccfb;background:var(--rarity-rare-soft)}
+  .slot.shine{border-color:#f0dca5;background:var(--rarity-shine-soft)}
+  .slot.empty{border-style:dashed;background:transparent}
+  .slot .eq{position:absolute;top:3px;right:4px;width:5px;height:5px;border-radius:50%;background:var(--brand)}
+  .bonds{display:flex;flex-direction:column;gap:7px}
+  .bond{display:flex;align-items:center;gap:8px;font-size:11.5px}
+  .bond .dots{display:flex;gap:3px}
+  .bond .dots i{width:12px;height:6px;border-radius:3px;background:#e3e9f3}
+  .bond .dots i.on{background:var(--brand)}
+  .bond .fx{margin-left:auto;color:var(--ink-sub);font-size:10.5px}
+  .feed{display:flex;flex-direction:column}
+  .feed .grp{padding:5px 14px;background:var(--card-alt);color:var(--ink-faint);font-size:10px;border-bottom:1px solid #eef1f7}
+  .frow{display:flex;align-items:center;gap:8px;padding:6px 14px;border-bottom:1px solid #f1f4f9;font-size:11.5px}
+  .frow .tm{color:var(--ink-faint);font-size:10px;width:36px;flex:none}
+  .frow .tx{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .frow .dl{flex:none;font-variant-numeric:tabular-nums;font-size:11px}
+  .dl.pos{color:var(--ok)} .dl.neg{color:var(--danger)} .dl.zero{color:var(--ink-faint)}
+  .quick{display:flex;gap:6px;padding:10px 14px;flex-wrap:wrap}
+  /* 课堂高光 */
+  .highlights{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .hl{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 13px;display:flex;gap:10px;align-items:center;position:relative;overflow:hidden}
+  .hl::after{content:"";position:absolute;right:-28px;top:-28px;width:76px;height:76px;border-radius:50%;background:var(--brand-soft);opacity:.6}
+  .hl .ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--brand-soft);flex:none;z-index:1}
+  .hl .ic svg{width:20px;height:20px;color:var(--brand-dark)}
+  .hl.rare .ic{background:var(--rarity-rare-soft)} .hl.rare .ic svg{color:var(--rarity-rare)}
+  .hl.shine .ic{background:var(--rarity-shine-soft)} .hl.shine .ic svg{color:var(--rarity-shine)}
+  .hl .tx{min-width:0;z-index:1}
+  .hl .t1{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hl .t2{font-size:10.5px;color:var(--ink-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hl .tm{margin-left:auto;font-size:10px;color:var(--ink-faint);z-index:1}
+  /* 图例 */
+  .legend{width:1440px;margin:0 auto 44px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 18px}
+  .legend h5{margin:0 0 8px;font-size:12px;letter-spacing:.3px}
+  .legend ol{margin:0;padding-left:18px;columns:2;column-gap:36px;font-size:11.5px;color:var(--ink-sub);line-height:1.9}
+  .legend b{color:var(--ink)}
+  /* 规则抽屉板 */
+  .b2wrap{position:relative;background:var(--bg);flex:1;padding:20px;display:flex;justify-content:flex-end}
+  .dim{position:absolute;inset:0;background:rgba(27,34,51,.28)}
+  .drawer{position:relative;width:620px;background:var(--card);border-radius:12px 0 0 12px;display:flex;flex-direction:column;
+          box-shadow:-12px 0 40px rgba(27,34,51,.18)}
+  .dtitle{padding:14px 18px;border-bottom:1px solid var(--line)}
+  .dtitle h3{margin:0;font-size:14px;font-weight:650}
+  .dtitle p{margin:2px 0 0;color:var(--ink-sub);font-size:11px}
+  .dbody{padding:14px 18px;overflow:auto;display:flex;flex-direction:column;gap:14px}
+  .block{border:1px solid var(--line);border-radius:12px;padding:11px 13px;background:var(--card-alt)}
+  .block h4{margin:0 0 8px;font-size:12px;font-weight:650;display:flex;align-items:center;gap:8px}
+  .block h4 span{font-weight:500;color:var(--ink-faint);font-size:10.5px}
+  .rowflex{display:flex;align-items:center;gap:10px}
+  .seg{display:flex;gap:2px;background:#e9edf5;padding:2px;border-radius:8px}
+  .seg b{font-size:11px;font-weight:500;padding:3px 12px;border-radius:6px;color:var(--ink-sub)}
+  .seg b.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(27,34,51,.08)}
+  .param{display:grid;grid-template-columns:1fr 96px;gap:10px;align-items:center;padding:6px 0}
+  .param .pl{font-size:11.5px}
+  .param .pl i{display:block;font-style:normal;color:var(--ink-faint);font-size:10px}
+  .num{height:28px;border:1px solid var(--line-strong);border-radius:7px;display:flex;align-items:center;
+       justify-content:flex-end;padding:0 8px;font-size:12px;font-weight:600;background:#fff}
+  .sim{background:#f2f7ff;border:1px solid #cfe0fd;border-radius:10px;padding:9px 12px;font-size:11px;color:#235a9e;line-height:1.75}
+  .sim b{color:#123f72}
+  .diff{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--ink-sub);padding:2px 0}
+  .diff s{color:var(--ink-faint)}
+  .diff b{color:var(--warn)}
+  .listrow{display:flex;align-items:center;gap:8px;font-size:11.5px;padding:4px 0}
+  .listrow .tag{height:17px;padding:0 6px;border-radius:4px;font-size:10px;background:#eef1f6;color:#69748a;display:inline-flex;align-items:center}
+  .dfoot{margin-top:auto;padding:11px 18px;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px}
+  .mono{font-variant-numeric:tabular-nums}
+  .note{font-size:10.5px;color:var(--ink-faint)}
+</style>
+</head>
+<body>
+
+<!-- 共用宠物轮廓 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="p-fox" viewBox="0 0 32 32">
+    <path d="M6 12 9 4l6 5h2l6-5 3 8c2 6-1 15-10 15S4 18 6 12Z" fill="currentColor" opacity=".9"/>
+    <circle cx="12" cy="16" r="1.6" fill="#fff"/><circle cx="20" cy="16" r="1.6" fill="#fff"/>
+    <path d="M15 21h2l-1 2Z" fill="#fff"/>
+  </symbol>
+  <symbol id="p-plant" viewBox="0 0 32 32">
+    <path d="M16 27c-6 0-9-4-9-9 0-6 5-9 9-9s9 3 9 9c0 5-3 9-9 9Z" fill="currentColor" opacity=".9"/>
+    <path d="M16 9c0-4 2-6 5-6 0 4-2 6-5 6Zm0 0c0-4-2-6-5-6 0 4 2 6 5 6Z" fill="currentColor"/>
+    <circle cx="12.5" cy="16" r="1.4" fill="#fff"/><circle cx="19.5" cy="16" r="1.4" fill="#fff"/>
+  </symbol>
+  <symbol id="p-gear" viewBox="0 0 32 32">
+    <circle cx="16" cy="16" r="10" fill="currentColor" opacity=".16"/>
+    <circle cx="16" cy="16" r="5.2" fill="currentColor"/>
+    <g fill="currentColor"><rect x="14.4" y="3" width="3.2" height="4" rx="1"/><rect x="14.4" y="25" width="3.2" height="4" rx="1"/>
+    <rect x="3" y="14.4" width="4" height="3.2" rx="1"/><rect x="25" y="14.4" width="4" height="3.2" rx="1"/></g>
+    <circle cx="14.4" cy="15.4" r="1" fill="#fff"/><circle cx="17.6" cy="15.4" r="1" fill="#fff"/>
+  </symbol>
+  <symbol id="p-pencil" viewBox="0 0 32 32">
+    <path d="M9 25l-2 5 5-2 12-12-3-3L9 25Z" fill="currentColor" opacity=".9"/>
+    <path d="M20 10l2-2 3 3-2 2-3-3Z" fill="currentColor"/>
+    <circle cx="12" cy="20" r="1.2" fill="#fff"/>
+  </symbol>
+  <symbol id="p-sword" viewBox="0 0 32 32">
+    <path d="M24 4l4 4-14 14-4-4L24 4Z" fill="currentColor" opacity=".9"/>
+    <path d="M6 20l6 6-3 3-6-6 3-3Z" fill="currentColor"/>
+  </symbol>
+  <symbol id="p-bunny" viewBox="0 0 32 32">
+    <path d="M11 8c-1-4 0-6 1.6-6 1.8 0 2.4 2.4 2.4 6Zm10 0c1-4 0-6-1.6-6-1.8 0-2.4 2.4-2.4 6Z" fill="currentColor" opacity=".85"/>
+    <path d="M16 27c-6 0-9-4-9-9s4-8 9-8 9 3 9 8-3 9-9 9Z" fill="currentColor" opacity=".95"/>
+    <circle cx="12.6" cy="16" r="1.5" fill="#fff"/><circle cx="19.4" cy="16" r="1.5" fill="#fff"/>
+  </symbol>
+</svg>
+
+<!-- ============================ 板 1：主视图 ============================ -->
+<div class="board">
+  <aside class="nav">
+    <div class="brand">
+      <i></i>
+      <div><b>信考讲练</b><span>TEACHER · 5.8.4</span></div>
+    </div>
+    <div class="navitem on">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 12V6l6-4 6 4v6"/><path d="M6 12V8h4v4"/></svg>
+      学情
+    </div>
+    <div class="navitem">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="5" r="2.4"/><path d="M3 14c.6-2.8 2.6-4 5-4s4.4 1.2 5 4"/></svg>
+      学生
+    </div>
+    <div class="navitem">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="9" rx="1.5"/><path d="M5 14h6"/></svg>
+      讲题
+    </div>
+    <div class="navitem">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4h10M3 8h10M3 12h6"/></svg>
+      错题
+    </div>
+    <div class="navitem">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 11l3-4 2.5 2L11 4l3 2"/><path d="M2 14h12"/></svg>
+      奖励
+    </div>
+    <div class="navgap"></div>
+    <div class="navitem soft">设置</div>
+    <div class="navfoot"><span class="avatar">李</span><div>李老师<small style="display:block;color:#6b7689">八年级 · 信息科技</small></div></div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div class="klass">八年级 (3) 班 <span class="chev">▾</span></div>
+      <span class="pill live"><i class="dot"></i>上课中 00:42:18</span>
+      <span class="pill">本堂：第 3 题 / 共 6 题</span>
+      <div class="search">⌕ 搜学生 / 机号</div>
+      <span class="pill">14:32 更新</span>
+    </div>
+
+    <div class="content">
+      <div class="pagehead">
+        <h1>学情</h1>
+        <div class="tabs">
+          <b>排名</b><b>学情</b><b>进度</b><b class="on">宠物</b>
+        </div>
+      </div>
+
+      <!-- ① 状态条 -->
+      <div class="pethead">
+        <h2>宠物养成</h2>
+        <span class="pill">八年级 (3) 班 · 本堂</span>
+        <span class="sub">星与积分同一余额，学生 8 秒内看到变化</span>
+        <div class="right">
+          <span class="sub">宠物操作</span>
+          <span class="switch" title="一键暂停/恢复"></span>
+          <span class="sub" style="color:var(--ok);font-weight:600">开放中</span>
+          <button class="btn"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2"/></svg>规则</button>
+          <button class="btn ghost">权限与时段</button>
+        </div>
+      </div>
+
+      <!-- ② 班级指标：真聚合，不再是"第一个学生" -->
+      <div class="kpis">
+        <div class="kpi">
+          <div class="lab">本堂发出<span class="spark" aria-hidden="true"><i style="height:6px"></i><i style="height:10px"></i><i style="height:8px"></i><i style="height:14px"></i><i style="height:12px"></i><i style="height:18px"></i></span></div>
+          <div class="val tnum">128<small>★</small></div>
+          <div class="hint">34 / 46 人获得 · 人均 3.8 ★</div>
+        </div>
+        <div class="kpi warn">
+          <div class="lab">还没参与</div>
+          <div class="val tnum">12<small>人</small></div>
+          <div class="hint">其中 5 人连续两堂未动 · 点击筛选</div>
+        </div>
+        <div class="kpi">
+          <div class="lab">班级图鉴</div>
+          <div class="val tnum">37<small>/ 60 只</small></div>
+          <div class="hint">稀有 9 · 闪光 2 · 本周新增 4</div>
+        </div>
+        <div class="kpi">
+          <div class="lab">待处理</div>
+          <div class="val tnum">9<small>蛋</small> · 3<small>件</small></div>
+          <div class="hint">2 名学生兑换后未使用 · 去提醒</div>
+        </div>
+      </div>
+
+      <div class="split">
+        <!-- ③ 学生队列 -->
+        <section class="card">
+          <header>
+            <h3>学生队列</h3>
+            <span class="badge idle">46 人</span>
+            <div class="tools">
+              <span>排序</span>
+              <b style="color:var(--ink);font-weight:600">星数 ↓</b>
+              <span>· 收集 · 最近获得</span>
+            </div>
+          </header>
+          <div class="chips" id="chips">
+            <button class="chip on" data-f="all">全部 <span class="n">46</span></button>
+            <button class="chip" data-f="idle">未参与 <span class="n">12</span></button>
+            <button class="chip" data-f="egg">有蛋未孵 <span class="n">7</span></button>
+            <button class="chip" data-f="behind">星数落后 <span class="n">9</span></button>
+            <button class="chip" data-f="collect">收藏前列 <span class="n">6</span></button>
+          </div>
+          <div class="tblwrap">
+            <table>
+              <colgroup>
+                <col style="width:31%"><col style="width:14%"><col style="width:11%">
+                <col style="width:12%"><col style="width:10%"><col style="width:22%">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">学生</th>
+                  <th scope="col" style="text-align:right">星</th>
+                  <th scope="col" style="text-align:right">蛋</th>
+                  <th scope="col" style="text-align:right">碎片</th>
+                  <th scope="col" style="text-align:right">收集</th>
+                  <th scope="col">展示宠物</th>
+                </tr>
+              </thead>
+              <tbody id="rows">
+                <tr class="row on" data-f="collect" data-name="王雨桐" data-seat="17" data-host="03" data-star="7" data-egg="2" data-shard="23" data-pets="4" data-lv="3" data-pet="星尘狐" data-rarity="rare" data-bond="2">
+                  <td><div class="who"><span class="nm">王雨桐</span><span class="meta">17 号 · 机 03</span></div></td>
+                  <td class="tnum" style="text-align:right;font-weight:600">7</td>
+                  <td class="tnum" style="text-align:right"><span class="badge egg">2</span></td>
+                  <td class="tnum" style="text-align:right">23</td>
+                  <td class="tnum" style="text-align:right">4</td>
+                  <td><span class="petname"><svg class="r-rare"><use href="#p-fox"/></svg><span class="r-rare">星尘狐</span><span class="mini">Lv.3</span></span></td>
+                </tr>
+                <tr class="row" data-f="egg" data-name="张一鸣" data-seat="04" data-host="11" data-star="12" data-egg="1" data-shard="8" data-pets="2" data-lv="4" data-pet="齿轮兽" data-rarity="rare" data-bond="1">
+                  <td><div class="who"><span class="nm">张一鸣</span><span class="meta">04 号 · 机 11</span></div></td>
+                  <td class="tnum" style="text-align:right;font-weight:600">12</td>
+                  <td class="tnum" style="text-align:right"><span class="badge egg">1</span></td>
+                  <td class="tnum" style="text-align:right">8</td>
+                  <td class="tnum" style="text-align:right">2</td>
+                  <td><span class="petname"><svg class="r-rare"><use href="#p-gear"/></svg><span class="r-rare">齿轮兽</span><span class="mini">Lv.4</span></span></td>
+                </tr>
+                <tr class="row" data-f="collect" data-name="陈子豪" data-seat="09" data-host="02" data-star="6" data-egg="0" data-shard="31" data-pets="3" data-lv="2" data-pet="苔苔" data-rarity="normal" data-bond="2">
+                  <td><div class="who"><span class="nm">陈子豪</span><span class="meta">09 号 · 机 02</span></div></td>
+                  <td class="tnum" style="text-align:right;font-weight:600">6</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td class="tnum" style="text-align:right">31</td>
+                  <td class="tnum" style="text-align:right">3</td>
+                  <td><span class="petname"><svg class="r-normal"><use href="#p-plant"/></svg><span>苔苔</span><span class="mini">Lv.2</span></span></td>
+                </tr>
+                <tr class="row" data-f="behind" data-name="李思远" data-seat="21" data-host="07" data-star="9" data-egg="1" data-shard="2" data-pets="1" data-lv="1" data-pet="布丁兔" data-rarity="normal" data-bond="0">
+                  <td><div class="who"><span class="nm">李思远</span><span class="meta">21 号 · 机 07</span></div></td>
+                  <td class="tnum" style="text-align:right;font-weight:600">9</td>
+                  <td class="tnum" style="text-align:right"><span class="badge egg">1</span></td>
+                  <td class="tnum" style="text-align:right">2</td>
+                  <td class="tnum" style="text-align:right">1</td>
+                  <td><span class="petname"><svg class="r-normal"><use href="#p-bunny"/></svg><span>布丁兔</span><span class="mini">Lv.1</span></span></td>
+                </tr>
+                <tr class="row" data-f="collect" data-name="赵可欣" data-seat="12" data-host="05" data-star="5" data-egg="0" data-shard="19" data-pets="3" data-lv="2" data-pet="铁羽" data-rarity="shine" data-bond="1">
+                  <td><div class="who"><span class="nm">赵可欣</span><span class="meta">12 号 · 机 05</span></div></td>
+                  <td class="tnum" style="text-align:right;font-weight:600">5</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td class="tnum" style="text-align:right">19</td>
+                  <td class="tnum" style="text-align:right">3</td>
+                  <td><span class="petname"><svg class="r-shine"><use href="#p-sword"/></svg><span class="r-shine">铁羽</span><span class="mini">Lv.2</span></span></td>
+                </tr>
+                <tr class="row" data-f="egg" data-name="刘博文" data-seat="26" data-host="09" data-star="4" data-egg="3" data-shard="6" data-pets="1" data-lv="1" data-pet="铅笔仔" data-rarity="normal" data-bond="0">
+                  <td><div class="who"><span class="nm">刘博文</span><span class="meta">26 号 · 机 09</span></div></td>
+                  <td class="tnum" style="text-align:right;font-weight:600">4</td>
+                  <td class="tnum" style="text-align:right"><span class="badge egg">3</span></td>
+                  <td class="tnum" style="text-align:right">6</td>
+                  <td class="tnum" style="text-align:right">1</td>
+                  <td><span class="petname"><svg class="r-normal"><use href="#p-pencil"/></svg><span>铅笔仔</span><span class="mini">Lv.1</span></span></td>
+                </tr>
+                <tr class="row" data-f="behind" data-name="孙嘉怡" data-seat="31" data-host="14" data-star="3" data-egg="0" data-shard="4" data-pets="0" data-lv="0" data-pet="" data-rarity="" data-bond="0">
+                  <td><div class="who"><span class="nm">孙嘉怡</span><span class="meta">31 号 · 机 14</span></div></td>
+                  <td class="tnum" style="text-align:right;font-weight:600">3</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td class="tnum" style="text-align:right">4</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td><span class="mini">—</span></td>
+                </tr>
+                <tr class="row" data-f="behind" data-name="周墨" data-seat="35" data-host="16" data-star="2" data-egg="0" data-shard="1" data-pets="0" data-lv="0" data-pet="" data-rarity="" data-bond="0">
+                  <td><div class="who"><span class="nm">周墨</span><span class="meta">35 号 · 机 16</span></div></td>
+                  <td class="tnum" style="text-align:right;font-weight:600">2</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td class="tnum" style="text-align:right">1</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td><span class="mini">—</span></td>
+                </tr>
+                <tr class="row" data-f="idle" data-name="吴桐" data-seat="38" data-host="18" data-star="0" data-egg="0" data-shard="0" data-pets="0" data-lv="0" data-pet="" data-rarity="" data-bond="0">
+                  <td><div class="who"><span class="nm">吴桐</span><span class="meta">38 号 · 机 18</span></div></td>
+                  <td class="tnum" style="text-align:right;font-weight:600">0</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td><span class="badge idle">未参与</span></td>
+                </tr>
+                <tr class="row" data-f="idle" data-name="郑好" data-seat="41" data-host="20" data-star="0" data-egg="0" data-shard="0" data-pets="0" data-lv="0" data-pet="" data-rarity="" data-bond="0">
+                  <td><div class="who"><span class="nm">郑好</span><span class="meta">41 号 · 机 20</span></div></td>
+                  <td class="tnum" style="text-align:right;font-weight:600">0</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td><span class="badge idle">未参与</span></td>
+                </tr>
+                <tr class="row" data-f="idle" data-name="冯乐乐" data-seat="44" data-host="22" data-star="0" data-egg="0" data-shard="0" data-pets="0" data-lv="0" data-pet="" data-rarity="" data-bond="0">
+                  <td><div class="who"><span class="nm">冯乐乐</span><span class="meta">44 号 · 机 22</span></div></td>
+                  <td class="tnum" style="text-align:right;font-weight:600">0</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td><span class="badge idle">未参与</span></td>
+                </tr>
+                <tr class="row" data-f="idle" data-name="许一诺" data-seat="46" data-host="24" data-star="0" data-egg="0" data-shard="0" data-pets="0" data-lv="0" data-pet="" data-rarity="" data-bond="0">
+                  <td><div class="who"><span class="nm">许一诺</span><span class="meta">46 号 · 机 24</span></div></td>
+                  <td class="tnum" style="text-align:right;font-weight:600">0</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td><span class="badge idle">未参与</span></td>
+                </tr>
+                <tr class="row" data-f="collect" data-name="何思琪" data-seat="15" data-host="06" data-star="8" data-egg="0" data-shard="12" data-pets="2" data-lv="2" data-pet="铅笔仔" data-rarity="normal" data-bond="1">
+                  <td><div class="who"><span class="nm">何思琪</span><span class="meta">15 号 · 机 06</span></div></td>
+                  <td class="tnum" style="text-align:right;font-weight:600">8</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td class="tnum" style="text-align:right">12</td>
+                  <td class="tnum" style="text-align:right">2</td>
+                  <td><span class="petname"><svg class="r-normal"><use href="#p-pencil"/></svg><span>铅笔仔</span><span class="mini">Lv.2</span></span></td>
+                </tr>
+                <tr class="row" data-f="egg" data-name="马晨曦" data-seat="28" data-host="10" data-star="5" data-egg="1" data-shard="9" data-pets="1" data-lv="1" data-pet="苔苔" data-rarity="normal" data-bond="0">
+                  <td><div class="who"><span class="nm">马晨曦</span><span class="meta">28 号 · 机 10</span></div></td>
+                  <td class="tnum" style="text-align:right;font-weight:600">5</td>
+                  <td class="tnum" style="text-align:right"><span class="badge egg">1</span></td>
+                  <td class="tnum" style="text-align:right">9</td>
+                  <td class="tnum" style="text-align:right">1</td>
+                  <td><span class="petname"><svg class="r-normal"><use href="#p-plant"/></svg><span>苔苔</span><span class="mini">Lv.1</span></span></td>
+                </tr>
+                <tr class="row" data-f="behind" data-name="高子轩" data-seat="33" data-host="15" data-star="1" data-egg="0" data-shard="0" data-pets="0" data-lv="0" data-pet="" data-rarity="" data-bond="0">
+                  <td><div class="who"><span class="nm">高子轩</span><span class="meta">33 号 · 机 15</span></div></td>
+                  <td class="tnum" style="text-align:right;font-weight:600">1</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td class="tnum" style="text-align:right">0</td>
+                  <td><span class="mini">—</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="tblfoot">
+            <span>已显示 16 / 46（滚动查看全部）</span>
+            <span>·</span>
+            <span>行内「补」= 直接补发，不必跳页</span>
+            <span style="margin-left:auto">名单与钱包同源，0 星也在此出现</span>
+          </div>
+        </section>
+
+        <!-- ④ 学生卡 -->
+        <aside class="card detail" aria-label="学生详情">
+          <div class="dhead">
+            <div class="dava" id="d-ava">王</div>
+            <div style="min-width:0">
+              <div class="nm"><span id="d-name">王雨桐</span><span class="badge rare" id="d-rar">稀有</span></div>
+              <div class="meta" id="d-meta">17 号 · 机 03 · 最近活动 14:32</div>
+            </div>
+            <span class="dclose">✕</span>
+          </div>
+          <div class="wallet">
+            <div><div class="k">星</div><div class="v tnum" id="d-star">7</div></div>
+            <div><div class="k">碎片</div><div class="v tnum" id="d-shard">23</div></div>
+            <div><div class="k">蛋</div><div class="v tnum" id="d-egg">2</div></div>
+          </div>
+          <div class="boxline">
+            <span class="prog"><i id="d-bar" style="width:100%"></i></span>
+            <span id="d-box">已够开 1 次盲盒（4★ / 次）</span>
+            <span style="margin-left:auto" class="note">继续攒 → 保底第 2 抽</span>
+          </div>
+          <div class="sec">
+            <h4>宠物墙 <span id="d-count">4 只 · 最高 Lv.3</span><a href="#">查看全部</a></h4>
+            <div class="petwall" id="d-wall">
+              <div class="slot rare"><span class="eq"></span><svg class="r-rare"><use href="#p-fox"/></svg><span class="lv">Lv.3</span></div>
+              <div class="slot"><svg class="r-normal"><use href="#p-plant"/></svg><span class="lv">Lv.2</span></div>
+              <div class="slot"><svg class="r-normal"><use href="#p-pencil"/></svg><span class="lv">Lv.1</span></div>
+              <div class="slot rare"><svg class="r-rare"><use href="#p-gear"/></svg><span class="lv">Lv.1</span></div>
+              <div class="slot empty"><span class="lv">＋</span></div>
+              <div class="slot empty"><span class="lv">＋</span></div>
+            </div>
+          </div>
+          <div class="sec">
+            <h4>羁绊 <span>2 / 4 已激活</span><a href="#">配置</a></h4>
+            <div class="bonds">
+              <div class="bond"><span>同桌搭档</span><div class="dots"><i class="on"></i><i class="on"></i></div><span class="fx">碎片 +3</span></div>
+              <div class="bond"><span>毛茸茸小队</span><div class="dots"><i class="on"></i><i></i><i></i></div><span class="fx">蛋率 +8%（未达成）</span></div>
+            </div>
+          </div>
+          <div class="sec" style="border-bottom:0;padding-bottom:4px">
+            <h4>个人流水 <span>本堂</span><a href="#">全部</a></h4>
+          </div>
+          <div class="feed" id="d-feed">
+            <div class="grp">本堂 · 12:10 起</div>
+            <div class="frow"><span class="tm tnum">14:32</span><span class="tx">孵化 → <b class="r-rare">稀有 · 星尘狐</b></span><span class="dl zero">蛋 −1</span></div>
+            <div class="frow"><span class="tm tnum">14:29</span><span class="tx">抽奖（4★）→ 碎片 +7</span><span class="dl neg">−4★ +7◆</span></div>
+            <div class="frow"><span class="tm tnum">14:21</span><span class="tx">第 5 题全对</span><span class="dl pos">+1★</span></div>
+            <div class="frow"><span class="tm tnum">14:18</span><span class="tx">领取任务「连续全对 3 题」</span><span class="dl pos">+2★</span></div>
+            <div class="frow"><span class="tm tnum">14:11</span><span class="tx">兑换「星尘狐」</span><span class="dl neg">−40◆</span></div>
+            <div class="frow"><span class="tm tnum">14:05</span><span class="tx">抽奖（4★）→ 宠物蛋</span><span class="dl neg">−4★ 蛋 +1</span></div>
+          </div>
+          <div class="quick">
+            <button class="btn sm primary">＋1 ★</button>
+            <button class="btn sm">＋5 ★</button>
+            <button class="btn sm">发蛋</button>
+            <button class="btn sm">发碎片</button>
+            <button class="btn sm ghost" style="margin-left:auto">打开奖励页 ↗</button>
+          </div>
+        </aside>
+      </div>
+
+      <!-- ⑤ 课堂高光 -->
+      <div class="highlights">
+        <div class="hl rare">
+          <div class="ic"><svg><use href="#p-fox"/></svg></div>
+          <div class="tx"><div class="t1">王雨桐 孵出「星尘狐」</div><div class="t2">稀有 · 全班第 9 只稀有</div></div>
+          <div class="tm tnum">14:32</div>
+        </div>
+        <div class="hl">
+          <div class="ic"><svg><use href="#p-gear"/></svg></div>
+          <div class="tx"><div class="t1">张一鸣 进化成功</div><div class="t2">齿轮兽 Lv.3 → Lv.4</div></div>
+          <div class="tm tnum">14:26</div>
+        </div>
+        <div class="hl shine">
+          <div class="ic"><svg><use href="#p-sword"/></svg></div>
+          <div class="tx"><div class="t1">陈子豪 · 赵可欣 激活羁绊</div><div class="t2">「同桌搭档」碎片 +3 / 次</div></div>
+          <div class="tm tnum">14:20</div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="legend">
+  <h5>板 1 · 改了什么</h5>
+  <ol>
+    <li><b>状态条</b>：宠物总开关从抽屉里提出来，一键暂停；同时标出数据截止时间。</li>
+    <li><b>班级指标</b>：四个都是真聚合（发出星、未参与、图鉴、待处理），替掉"取自某个学生"的伪快照。</li>
+    <li><b>学生队列</b>：以名单为主表，0 星也在；五个筛选对应老师课上的五种疑问；行内可直接补发。</li>
+    <li><b>学生卡</b>：选中即看钱包、宠物墙、羁绊、个人流水，流水按"本堂/更早"分组且写清动作结果。</li>
+    <li><b>课堂高光</b>：把 pet_celebrate 已记录的事件露出来，老师才知道学生在兴奋什么。</li>
+  </ol>
+</div>
+
+<!-- ============================ 板 2：规则抽屉 ============================ -->
+<div class="board" style="min-height:820px">
+  <aside class="nav">
+    <div class="brand"><i></i><div><b>信考讲练</b><span>TEACHER · 5.8.4</span></div></div>
+    <div class="navitem on">学情</div>
+    <div class="navitem">学生</div>
+    <div class="navitem">讲题</div>
+    <div class="navitem">错题</div>
+    <div class="navitem">奖励</div>
+    <div class="navfoot"><span class="avatar">李</span><div>李老师</div></div>
+  </aside>
+  <div class="b2wrap">
+    <div class="dim"></div>
+    <div class="drawer">
+      <div class="dtitle">
+        <h3>宠物规则</h3>
+        <p>改完 8 秒内下发到学生端；保存前会先算一遍"这堂课会发生什么"</p>
+      </div>
+      <div class="dbody">
+        <div class="block">
+          <h4>① 课堂开关 <span>总开关 &gt; 时段 &gt; 单项</span></h4>
+          <div class="rowflex">
+            <div style="flex:1">
+              <div style="font-size:11.5px;font-weight:600">允许学生操作宠物</div>
+              <div class="note">关闭后所有操作立即锁定，已获得的星和宠物不清空</div>
+            </div>
+            <span class="switch"></span>
+          </div>
+          <div class="rowflex" style="margin-top:10px">
+            <span class="note" style="width:56px">开放方式</span>
+            <div class="seg"><b>全天</b><b class="on">仅上课时段</b><b>手动</b></div>
+            <span class="note" style="margin-left:auto">08:00–08:45 · 14:00–14:45</span>
+          </div>
+        </div>
+
+        <div class="block">
+          <h4>② 经济参数 <span>先用预设，再微调</span></h4>
+          <div class="rowflex" style="margin-bottom:6px">
+            <div class="seg"><b>轻</b><b class="on">标准</b><b>严格</b></div>
+            <span class="note" style="margin-left:auto">标准 = 5.5.3 已验证的 6 题/课口径</span>
+          </div>
+          <div class="param">
+            <div class="pl">每题全对得星<i>决定整堂课的星总量</i></div>
+            <div class="num tnum">1 ★</div>
+          </div>
+          <div class="param">
+            <div class="pl">盲盒消耗<i>攒几颗星能抽一次</i></div>
+            <div class="num tnum">4 ★</div>
+          </div>
+          <div class="param">
+            <div class="pl">出蛋概率<i>其余情况给碎片</i></div>
+            <div class="num tnum">45 %</div>
+          </div>
+          <div class="param">
+            <div class="pl">保底抽数<i>连续几次没蛋必出</i></div>
+            <div class="num tnum">2 抽</div>
+          </div>
+          <div class="diff" style="margin-top:6px">本次改动：<s>出蛋率 60%</s> → <b>45%</b>，期望蛋 54 → 41 枚</div>
+          <div style="margin-top:8px"><button class="btn sm">展开高级参数（11 项）</button></div>
+        </div>
+
+        <div class="sim">
+          按本班 <b>46 人 × 6 题</b>、当前参数估算：约 <b>276 ★</b> → <b>69 次</b>抽奖 → 期望 <b>41 枚</b>蛋 →
+          约 <b>33 只</b>普通、<b>8 只</b>稀有；闪光档 10% ÷ 5 只 ≈ 每 50 蛋 1 只指定闪光。
+        </div>
+
+        <div class="block">
+          <h4>③ 商品与羁绊 <span>整表编辑，内核会做护栏</span></h4>
+          <div class="listrow"><span class="tag">券</span>盲盒兑换券 · 16◆ · 3/日 <span style="margin-left:auto" class="note">在售</span></div>
+          <div class="listrow"><span class="tag">星</span>星尘礼包 · 10◆ · 2/日 <span style="margin-left:auto" class="note">在售</span></div>
+          <div class="listrow"><span class="tag">蛋</span>稀有宠物蛋 · 48◆ · 1/周 · 库存 20 <span style="margin-left:auto" class="note">在售</span></div>
+          <div class="listrow"><span class="tag">羁</span>同桌搭档 / 毛茸茸小队 / 机械之心 / 文具四友 <span style="margin-left:auto" class="note">2 启用</span></div>
+          <div style="margin-top:6px"><button class="btn sm">进入商品与羁绊编辑</button></div>
+        </div>
+
+        <div class="block" style="background:transparent">
+          <h4>变更记录 <span>最近 3 次</span></h4>
+          <div class="listrow">14:02　李老师　出蛋率 60% → 45%<span style="margin-left:auto" class="note">今天</span></div>
+          <div class="listrow">12-12 08:05　李老师　盲盒 5★ → 4★<span style="margin-left:auto" class="note">昨天</span></div>
+          <div class="listrow">12-09 09:10　李老师　开放方式改为「仅上课时段」<span style="margin-left:auto" class="note">上周</span></div>
+        </div>
+      </div>
+      <div class="dfoot">
+        <span class="note">保存后学生端会在 8 秒内轮询到新值</span>
+        <button class="btn" style="margin-left:auto">取消</button>
+        <button class="btn primary">保存规则（1 项改动）</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="legend">
+  <h5>板 2 · 规则抽屉从"参数表"改成"课堂决策"</h5>
+  <ol>
+    <li><b>三档预设</b>先给答案，15 个数字退到"高级参数"；老师不必理解"保底抽数"也能用。</li>
+    <li><b>影响推演</b>用本班人数和题量真算，把百分比翻译成"这堂课大概几只蛋"。</li>
+    <li><b>改动 diff</b>在保存前显示，避免"手滑把 60 改成 6"这种不可逆的课堂事故。</li>
+    <li><b>变更记录</b>回答"上周是谁把出蛋率调低了"，也是误配后的回溯依据。</li>
+  </ol>
+</div>
+
+<script>
+  // 筛选
+  var rows = Array.prototype.slice.call(document.querySelectorAll('#rows .row'));
+  document.querySelectorAll('#chips .chip').forEach(function (c) {
+    c.addEventListener('click', function () {
+      document.querySelectorAll('#chips .chip').forEach(function (x) { x.classList.remove('on'); });
+      c.classList.add('on');
+      var f = c.dataset.f;
+      rows.forEach(function (r) {
+        var show = f === 'all' || (r.dataset.f || '').split(' ').indexOf(f) >= 0;
+        r.style.display = show ? '' : 'none';
+      });
+    });
+  });
+  // 选中 → 详情联动（mock 演示）
+  rows.forEach(function (r) {
+    r.addEventListener('click', function () {
+      rows.forEach(function (x) { x.classList.remove('on'); });
+      r.classList.add('on');
+      var d = r.dataset;
+      document.getElementById('d-name').textContent = d.name;
+      document.getElementById('d-ava').textContent = d.name.slice(0, 1);
+      document.getElementById('d-meta').textContent = d.seat + ' 号 · 机 ' + d.host + ' · 最近活动 14:32';
+      document.getElementById('d-star').textContent = d.star;
+      document.getElementById('d-shard').textContent = d.shard;
+      document.getElementById('d-egg').textContent = d.egg;
+      var bar = Math.min(100, Number(d.star) / 4 * 100);
+      document.getElementById('d-bar').style.width = bar + '%';
+      document.getElementById('d-box').textContent = Number(d.star) >= 4
+        ? '已够开 ' + Math.floor(Number(d.star) / 4) + ' 次盲盒（4★ / 次）'
+        : '距盲盒还差 ' + (4 - Number(d.star)) + ' ★';
+      document.getElementById('d-count').textContent = d.pets + ' 只' + (Number(d.lv) ? ' · 最高 Lv.' + d.lv : '');
+      var rar = document.getElementById('d-rar');
+      if (!d.pet) { rar.style.display = 'none'; }
+      else {
+        rar.style.display = '';
+        rar.textContent = d.rarity === 'shine' ? '闪光' : d.rarity === 'rare' ? '稀有' : '普通';
+        rar.className = 'badge ' + (d.rarity === 'shine' ? 'shine' : d.rarity === 'rare' ? 'rare' : 'idle');
+      }
+    });
+  });
+  // 开关
+  document.querySelectorAll('.switch').forEach(function (s) {
+    s.addEventListener('click', function () { s.classList.toggle('off'); });
+  });
+</script>
+</body>
+</html>
