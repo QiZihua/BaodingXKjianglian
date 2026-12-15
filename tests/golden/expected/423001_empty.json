@@ -1,0 +1,49 @@
+{
+  "total": 10.0,
+  "got": 0.0,
+  "error": "",
+  "steps": [
+    {
+      "desc": "字体名称；文字颜色",
+      "score": 6.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "字体名称",
+          "op": "Ppt-对象文字块字体名称",
+          "expect": "楷体",
+          "actual": "0/2 个文字符合；实测 无"
+        },
+        {
+          "ok": false,
+          "label": "字号",
+          "op": "Ppt-对象文字块字号",
+          "expect": "66",
+          "actual": "0/2 个文字符合；实测 None 磅"
+        },
+        {
+          "ok": false,
+          "label": "文字颜色",
+          "op": "Ppt-对象文字块颜色",
+          "expect": "5287936",
+          "actual": "0/2 个文字符合；实测 无"
+        }
+      ]
+    },
+    {
+      "desc": "设置所有幻灯片切换方式",
+      "score": 4.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "设置所有幻灯片切换方式",
+          "op": "Ppt-幻灯片切换动作",
+          "expect": "push/left（全部 4 页）",
+          "actual": "0/4 页符合，实测 无/-"
+        }
+      ]
+    }
+  ]
+}

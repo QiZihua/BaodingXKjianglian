@@ -92,34 +92,31 @@ def main():
     reason_rows = [x for x in d.pet_ledger("26", "丁", 100) if detail_of(x).get("reason")]
     assert reason_rows and detail_of(reason_rows[0])["reason"] == "课堂表现补发"
 
-    # 5.3.10 操作权限：总开关 / 时段 / 单项操作，服务端强制
+    # 5.8.4 权限只剩一个开关：时段 / 单项操作配置全部忽略，服务端强制
     d.pet_set_config({
-        "access_enabled": True, "access_mode": "windows",
-        "access_windows": [{"start": "08:00", "end": "08:45"},
-                           {"start": "10:00", "end": "10:45"}],
-        "access_ops": {"draw": False, "hatch": True, "train": True,
-                       "evolve": True, "inherit": True, "equip": True},
+        "access_enabled": True,
+        # 旧客户端可能仍发这三项 —— 必须被静默忽略，不再产生窗口/单项锁定
+        "access_mode": "windows",
+        "access_windows": [{"start": "08:00", "end": "08:45"}],
+        "access_ops": {"draw": False},
     })
-    import time as _time
-    now9 = _time.mktime(_time.localtime()[:3] + (9, 0, 0, 0, 0, -1))
-    st9 = d.pet_access_state(now9)
-    assert st9["locked"] and st9["nextOpenText"] == "10:00–10:45"
-    now10 = _time.mktime(_time.localtime()[:3] + (10, 10, 0, 0, 0, -1))
-    st10 = d.pet_access_state(now10)
-    assert not st10["locked"]
-    d.pet_set_config({"access_enabled": True, "access_mode": "always"})
+    st = d.pet_access_state()
+    assert not st["locked"] and "nextOpenText" not in st and "ops" not in st
     srv = TeacherServer("", db_obj=d)
     d.pet_grant("26", "甲", "pet", 0, pid, "test")
-    denied = asyncio.run(srv._on_pet_op(
-        {"type": "pet_op", "klass": "26", "student": "甲", "action": "draw",
-         "pay": "stars"}, "172.16.15.3"))
-    assert denied["result"]["error"] == "LOCKED"
+    # 开关开：所有操作放行（旧的单项 draw=False 不再生效）
     allowed = asyncio.run(srv._on_pet_op(
         {"type": "pet_op", "klass": "26", "student": "甲", "action": "equip",
          "petId": pid}, "172.16.15.3"))
     assert allowed["result"]["ok"]
-    d.pet_set_config({"access_ops": {"draw": True, "hatch": True, "train": True,
-                                    "evolve": True, "inherit": True, "equip": True}})
+    # 开关关：任何操作都被服务端拦下，reason 是统一文案
+    d.pet_set_config({"access_enabled": False})
+    denied = asyncio.run(srv._on_pet_op(
+        {"type": "pet_op", "klass": "26", "student": "甲", "action": "draw",
+         "pay": "stars"}, "172.16.15.3"))
+    assert denied["result"]["error"] == "LOCKED"
+    assert denied["result"]["reason"] == "功能未解禁，请在老师指导下使用"
+    d.pet_set_config({"access_enabled": True})
 
     # TCP 小信令路径
     srv = TeacherServer("", db_obj=d)
@@ -139,13 +136,76 @@ def main():
     import src.reporter as reporter_mod
     with patch.object(reporter_mod, "pet_op",
                       return_value={"ok": False, "error": "LOCKED",
-                                    "reason": "老师已暂停宠物操作"}):
+                                    "reason": "功能未解禁，请在老师指导下使用"}):
         resp = pet_router._op("draw")
     body = json.loads(resp.body)
     assert body["error"]["code"] == "LOCKED"
-    assert body["error"]["message"] == "老师已暂停宠物操作"
+    assert body["error"]["message"] == "功能未解禁，请在老师指导下使用"
 
-    print("OK pets: award/draw/pity/egg/train/upgrade/tcp/access")
+    # 5.8.4 真聚合：名单里的 0 星学生也在队列；detail 解析为对象；
+    # 变更记录落库；dashboard 指标按作用域聚合。
+    d.con.execute("INSERT INTO roster(klass,student,seat,updated_at)"
+                  " VALUES('26','戊','05',strftime('%s','now'))")
+    d.con.commit()
+    overview = d.pet_overview("26")["items"]
+    assert any(x["student"] == "戊" and x["points"] == 0 for x in overview)
+    dash = d.pet_dashboard("26", 0)
+    assert dash["metrics"]["rosterTotal"] >= 5
+    assert isinstance(dash["rows"], list) and isinstance(dash["highlights"], list)
+    led = d.pet_ledger("26", "丁", 20)
+    assert led and isinstance(led[0]["detail"], dict) and "detailText" in led[0]
+    logs = d.pet_config_log(5)
+    assert any(x["key"] == "access_enabled" for x in logs)
+
+    # ★ 5.8.4：碎片兑换的道具必须"点使用就真到账"
+    #   旧版盲盒兑换券发的是 draw_count（累计抽奖次数统计），没人消费 →
+    #   学生花 16 碎片买到"什么都没发生"。现在点使用当场兑现一次抽奖。
+    d.shop_set([
+        {"sku": "t", "name": "盲盒兑换券", "kind": "draw_ticket",
+         "priceShards": 10, "limitPer": "", "stock": -1,
+         "enabled": True, "payload": {"count": 1}},
+        {"sku": "s", "name": "星尘礼包", "kind": "stars",
+         "priceShards": 10, "limitPer": "", "stock": -1,
+         "enabled": True, "payload": {"points": 10}},
+        {"sku": "e", "name": "宠物蛋", "kind": "egg",
+         "priceShards": 10, "limitPer": "", "stock": -1,
+         "enabled": True, "payload": {"count": 1}},
+    ])
+    d.pet_set_config({"box_egg_rate": 0.0, "pity_draws": 3})
+    d.pet_grant("26", "戊", "shards", 100, "", "test")
+    assert d.shop_buy("26", "戊", "t")["ok"]
+    pend = [x for x in d.shop_pending("26", "戊")["items"] if x["sku"] == "t"]
+    assert pend and pend[0]["granted"]["draws"] == 1, pend
+    before = d.pet_wallet("26", "戊")
+    used = d.shop_use("26", "戊", pend[0]["id"])
+    after = d.pet_wallet("26", "戊")
+    assert used["ok"] and used["draw"]["egg"] is False
+    assert 4 <= after["shards"] - before["shards"] <= 8   # 只有补偿碎片，没有二次扣费
+    assert not [x for x in d.shop_pending("26", "戊")["items"] if x["sku"] == "t"]
+    assert d.shop_use("26", "戊", pend[0]["id"])["already"] is True
+    ticket_led = [x for x in d.pet_ledger("26", "戊", 20) if x["kind"] == "draw"]
+    assert ticket_led and ticket_led[0]["detail"].get("pay") == "ticket"
+    # 星 / 蛋 两类照常到账
+    assert d.shop_buy("26", "戊", "s")["ok"]
+    sid = [x for x in d.shop_pending("26", "戊")["items"] if x["sku"] == "s"][0]["id"]
+    p0 = d.pet_wallet("26", "戊")["points"]
+    assert d.shop_use("26", "戊", sid)["ok"]
+    assert d.pet_wallet("26", "戊")["points"] == p0 + 10
+    assert d.shop_buy("26", "戊", "e")["ok"]
+    eid = [x for x in d.shop_pending("26", "戊")["items"] if x["sku"] == "e"][0]["id"]
+    g0 = d.pet_wallet("26", "戊")["eggs"]
+    assert d.shop_use("26", "戊", eid)["ok"]
+    assert d.pet_wallet("26", "戊")["eggs"] == g0 + 1
+    # 钱包行被清掉（换班/数据整理）时也不能"提示已到账但没加东西"
+    d.pet_grant("26", "己", "shards", 20, "", "test")
+    assert d.shop_buy("26", "己", "e")["ok"]
+    eid2 = d.shop_pending("26", "己")["items"][0]["id"]
+    d.con.execute("DELETE FROM pet_wallet WHERE klass='26' AND student='己'")
+    d.con.commit()
+    assert d.shop_use("26", "己", eid2)["ok"]
+    assert d.pet_wallet("26", "己")["eggs"] == 1
+
+    print("OK pets: award/draw/pity/egg/train/upgrade/tcp/access/dashboard/shop-use")
 
 
 if __name__ == "__main__":

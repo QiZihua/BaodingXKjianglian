@@ -22,13 +22,14 @@
 QTimer 轮询取走）。任何协程出错只影响它自己那条连接，不影响事件循环。
 """
 import asyncio
+import os
 import socket
 import threading
 import time
 
-from .. import netproto, diaglog
+from .. import auth_session, netproto, diaglog
 from core import events as kevents
-from . import db
+from . import db, paths as teacher_paths
 
 def _own_ips():
     """本机的全部 IP（回环 + 各网卡局域网地址 + 主机名解析结果）。
@@ -76,7 +77,20 @@ class TeacherServer:
         self.stats = {"reports": 0, "pings": 0, "bad": 0, "demo": 0,
                       "discover": 0, "polls": 0, "helps": 0, "byes": 0,
                       # 写库失败 / 补发重复：顶栏对账与诊断脚本要用
-                      "report_errors": 0, "report_duplicates": 0}
+                      "report_errors": 0, "report_duplicates": 0,
+                      # P0-3：鉴权计数。unsigned = 旧版学生端无票据灰度放行，
+                      # auth_reject = 伪造/错票据被拒，auth_ok = 校验通过
+                      "unsigned": 0, "auth_ok": 0, "auth_reject": 0}
+        # 19100 会话票据的私有密钥（只存教师机，不下发）。密钥文件持久化，
+        # 教师端重启后学生端待发队列里的旧报文仍能验签补发。
+        self.auth_secret = auth_session.load_or_create_secret(
+            teacher_paths.user_dir())
+        # 默认灰度：无票据的旧版学生端照常放行并计数；设 XK_AUTH_STRICT=1
+        # 可切到严格模式（只收带有效票据的报文）。机房混版本时别开严格。
+        self.auth_strict = str(os.environ.get("XK_AUTH_STRICT") or "").lower() \
+            in ("1", "true", "yes", "on")
+        # 同机同题短窗去重：只记**已成功入库**的键，写库失败仍可补发
+        self._recent_reports = {}
         self.own_ips = _own_ips()  # 来源是本机的 → 直接拒收并清理（见 _serve / _purge_own）
         # asyncio 事件循环运行在独立线程；主线程（Qt）通过这两个对象通信。
         self._loop = None
@@ -217,6 +231,90 @@ class TeacherServer:
         except Exception:
             pass
 
+    # ---------------- P0-3：19100 写操作鉴权与合理性 ----------------
+    def _authorize(self, kind, msg, ip):
+        """校验 report / pet_op 的会话票据与报文摘要。
+
+        返回 False 表示**直接拒收**（不回写库结果）。无票据的旧版学生端
+        默认灰度放行并记 unsigned；``XK_AUTH_STRICT=1`` 时改为拒收。
+        """
+        if kind not in ("report", "pet_op"):
+            return True
+        ticket = str(msg.get("ticket") or "")
+        rid = str(msg.get("rid") or "")
+        if not ticket:
+            self.stats["unsigned"] += 1
+            diaglog.log("unsigned_write",
+                        "kind=%s ip=%s rid=%s" % (kind, ip, rid))
+            if self.auth_strict:
+                self.stats["auth_reject"] += 1
+                return False
+            return True
+        info = auth_session.parse_ticket(self.auth_secret, ticket)
+        if not info:
+            self.stats["auth_reject"] += 1
+            diaglog.log("auth_reject",
+                        "reason=bad_ticket kind=%s ip=%s rid=%s" % (kind, ip, rid))
+            return False
+        # 票据绑定来源 IP：换机器拿着别人的票据也没用
+        if str(info.get("ip") or "") != str(ip or ""):
+            self.stats["auth_reject"] += 1
+            diaglog.log("auth_reject",
+                        "reason=ip kind=%s ip=%s ticket_ip=%s" %
+                        (kind, ip, info.get("ip")))
+            return False
+        # 票据绑定身份：不能拿自己的票据报别人的名字 / 动别人的钱包
+        if (str(info.get("k") or "") != str(msg.get("klass") or "").strip()
+                or str(info.get("s") or "") != str(msg.get("student") or "").strip()):
+            self.stats["auth_reject"] += 1
+            diaglog.log("auth_reject",
+                        "reason=identity kind=%s ip=%s ticket=%s/%s msg=%s/%s" %
+                        (kind, ip, info.get("k"), info.get("s"),
+                         msg.get("klass"), msg.get("student")))
+            return False
+        # 摘要覆盖报文字段：改分 / 改操作会被发现
+        fields = (auth_session.report_fields(msg) if kind == "report"
+                  else auth_session.pet_fields(msg))
+        if not auth_session.verify(info.get("salt"), fields, msg.get("sig")):
+            self.stats["auth_reject"] += 1
+            diaglog.log("auth_reject",
+                        "reason=signature kind=%s ip=%s rid=%s" % (kind, ip, rid))
+            return False
+        self.stats["auth_ok"] += 1
+        return True
+
+    @staticmethod
+    def _reasonable_report(msg):
+        """服务端合理性校验：挡住明显捏造的分数与空题号。"""
+        try:
+            total = float(msg.get("total") or 0)
+            score = float(msg.get("score") or 0)
+        except (TypeError, ValueError):
+            return False
+        if total < 0 or score < 0 or score > total:
+            return False
+        return bool(str(msg.get("qid") or "").strip())
+
+    @staticmethod
+    def _report_dup_key(msg, ip):
+        return (str(ip or ""), str(msg.get("klass") or ""),
+                str(msg.get("student") or "").strip(),
+                str(msg.get("qid") or "").strip())
+
+    def _too_soon(self, msg, ip, now=None):
+        """同机同题 5 秒内换 rid 重发 → 真重复，不必再写库。
+
+        ★ 放在网络层而不是 ``db.add``：数据层必须保留「重做后再次交卷」
+        的语义（积分仍按轮次去重，不会重复发星），这里只挡传输层重发。
+        """
+        key = self._report_dup_key(msg, ip)
+        prev = float(self._recent_reports.get(key, 0) or 0)
+        return (now if now is not None else time.time()) - prev < 5.0
+
+    def _mark_report(self, msg, ip):
+        """只有真写入成功的报文才记入短窗，写库失败仍允许学生端补发。"""
+        self._recent_reports[self._report_dup_key(msg, ip)] = time.time()
+
     # ---------------- TCP 处理（协程） ----------------
     async def _handle_conn(self, reader, writer):
         """一条连接一个协程：读一行 → 处理 → 回包 → 关。"""
@@ -282,7 +380,11 @@ class TeacherServer:
                      "occupant": seat_info.get("occupant", ""),
                      "mine": seat_info.get("mine", ""),
                      "seatNo": my_seat or "",
-                     "seatSource": my_seat_src}))
+                     "seatSource": my_seat_src,
+                     # P0-3：登记时就把会话票据给出去，之后 report / pet_op
+                     # 都带这张票据 + 报文摘要（旧版学生端没有，走灰度）
+                     "session": auth_session.issue_session(
+                         self.auth_secret, k_stu, n_stu, ip)}))
                 await writer.drain()
                 return
             if kind0 in ("assign_set", "assign_clear"):
@@ -331,6 +433,17 @@ class TeacherServer:
             if ip in self.own_ips and not (ip_loop and self.allow_loopback):
                 return
             kind = msg.get("type")
+            # P0-3：写操作先验票据与摘要，再验分数范围；不合法直接拒收
+            if not self._authorize(kind, msg, ip):
+                self.stats["bad"] += 1
+                return
+            if kind == "report" and not self._reasonable_report(msg):
+                self.stats["bad"] += 1
+                diaglog.log("report_invalid",
+                            "ip=%s rid=%s qid=%s score=%s total=%s" %
+                            (ip, msg.get("rid"), msg.get("qid"),
+                             msg.get("score"), msg.get("total")))
+                return
             reply = {"type": "ack", "magic": netproto.MAGIC}
             notify = True
             if kind == "report":
@@ -339,11 +452,23 @@ class TeacherServer:
                     msg["demo"] = 1
                     self.stats["demo"] += 1
                 rid = str(msg.get("rid") or "")
+                # P0-3：5 秒内同一台机同一道题的换 rid 重发，直接回 duplicate ack，
+                # 学生端据此清掉待发队列；数据层的重复交卷语义不受影响。
+                if self._too_soon(msg, ip):
+                    self.stats["report_duplicates"] += 1
+                    reply["rid"] = rid
+                    reply["duplicate"] = True
+                    notify = False
+                    writer.write(netproto.dumps(reply))
+                    await writer.drain()
+                    return
                 # ★ 2026-11-12 加固：写库失败不再被外层 except 静默吞掉。
                 #   回 error 包（而不是直接关连接），学生端才知道要保留待发队列。
                 try:
                     added = await asyncio.to_thread(self.db.add, msg, ip)
                     self.stats["reports"] += 1
+                    if added:
+                        self._mark_report(msg, ip)
                     if rid:
                         reply["rid"] = rid
                     if not added:
@@ -392,7 +517,7 @@ class TeacherServer:
                 # ★ 降频写库：每 2.5 秒一次 × 全班会把磁盘写爆（见 db.touch_throttled）
                 await asyncio.to_thread(self.db.touch_throttled, msg, ip)
                 self.stats["polls"] += 1
-                reply = await self._poll_reply(msg)
+                reply = await self._poll_reply(msg, ip)
                 # 轮询每 2.5 秒一次，**不能**每次都去刷界面：
                 # 60 台机器会把 Qt 主线程刷到卡死（界面本来就有 5 秒自动刷新兜着）
                 notify = False
@@ -423,7 +548,7 @@ class TeacherServer:
                 pass
 
     # ---------------- 教室呼叫 ----------------
-    async def _poll_reply(self, msg):
+    async def _poll_reply(self, msg, ip=""):
         """学生端轮询：把发给它的呼叫取出来，并把它的求助状态回给它。
 
         ★ 老师发的呼叫在**取走时**才标 seen（见 db.take_calls），所以这里不必
@@ -542,7 +667,10 @@ class TeacherServer:
                 "pet": pet_data, "pet_celebrations": celebrations,
                 # ★ 5.4.0：不再带 content_version —— 题库热更新随内容服务一起下线，
                 #   学生端用自己安装目录里的题库判分。
-                "server_now": time.time()}
+                "server_now": time.time(),
+                # P0-3：每轮轮询换一张新票据，学生端据此给后续报文签名
+                "session": auth_session.issue_session(
+                    self.auth_secret, klass, student, ip)}
 
     async def _on_help(self, msg, ip):
         """学生端「求指教」/ 撤回。"""
@@ -635,17 +763,25 @@ class TeacherServer:
         if not student:
             return {"type": "pet_ack", "magic": netproto.MAGIC,
                     "result": {"ok": False, "error": "EMPTY"}}
-        # 5.3.3：服务端强制权限，学生端禁用只是体验优化，不能绕过
+        # ★ P0-3：canonical_student 在名单没座位时会回退到客户端自报姓名，
+        #   原来这等于"报谁的名字就能动谁的钱包"。票据里的身份是教师端签发时
+        #   确认过的，canonical 改写后必须仍是同一个人，否则拒绝。
+        ticket = auth_session.parse_ticket(
+            self.auth_secret, str(msg.get("ticket") or ""))
+        if ticket and str(ticket.get("s") or "") != student:
+            self.stats["auth_reject"] += 1
+            diaglog.log("pet_identity_reject",
+                        "ip=%s ticket=%s canonical=%s action=%s" %
+                        (ip, ticket.get("s"), student, action))
+            return {"type": "pet_ack", "magic": netproto.MAGIC,
+                    "result": {"ok": False, "error": "FORBIDDEN"}}
+        # 5.8.4：权限只剩一个开关。服务端强制校验，学生端拦截只是体验优化，
+        # 绕过 UI 直连 19100 也动不了钱包。时段/单项操作已下线，不再逐项判定。
         access = await asyncio.to_thread(self.db.pet_access_state)
-        op_key = {
-            "draw": "draw", "exchange": "draw", "open_egg": "hatch",
-            "train": "train", "upgrade": "evolve",
-            "inherit": "inherit", "equip": "equip",
-        }.get(action)
-        if access.get("locked") or (op_key and not access.get("ops", {}).get(op_key, True)):
+        if access.get("locked"):
             return {"type": "pet_ack", "magic": netproto.MAGIC,
                     "result": {"ok": False, "error": "LOCKED",
-                               "reason": access.get("reason") or "老师已关闭该操作"}}
+                               "reason": access.get("reason") or "功能未解禁，请在老师指导下使用"}}
         try:
             seat_no, _src = await asyncio.to_thread(
                 self.db.seat_of_student, klass, student, ip)

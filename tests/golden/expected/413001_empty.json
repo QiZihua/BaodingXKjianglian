@@ -1,0 +1,49 @@
+{
+  "total": 10.0,
+  "got": 0.0,
+  "error": "",
+  "steps": [
+    {
+      "desc": "插入图片",
+      "score": 3.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "插入图片",
+          "op": "Ppt-选定对象",
+          "expect": "对象代码 13",
+          "actual": "该页没有"
+        }
+      ]
+    },
+    {
+      "desc": "切换效果",
+      "score": 4.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "切换效果",
+          "op": "Ppt-幻灯片切换动作",
+          "expect": "randomBar/horz",
+          "actual": "0/1 页符合，实测 无/-"
+        }
+      ]
+    },
+    {
+      "desc": "选定对象",
+      "score": 3.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "选定对象",
+          "op": "Ppt-选定对象",
+          "expect": "对象代码 19",
+          "actual": "该页没有"
+        }
+      ]
+    }
+  ]
+}

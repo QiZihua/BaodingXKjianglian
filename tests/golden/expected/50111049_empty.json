@@ -1,0 +1,35 @@
+{
+  "total": 10.0,
+  "got": 0.0,
+  "error": "",
+  "steps": [
+    {
+      "desc": "工作表重命名；公式计算；添加框线",
+      "score": 10.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "工作表重命名",
+          "op": "选择SHEET",
+          "expect": "工资表",
+          "actual": "Sheet1、Sheet2、Sheet3"
+        },
+        {
+          "ok": false,
+          "label": "公式计算",
+          "op": "公式计算",
+          "expect": "标准公式 =B?+C?-D?（6 个单元格）",
+          "actual": "0/6 个单元格正确；首个不符：E2=None（应为 =B2+C2-D2）"
+        },
+        {
+          "ok": false,
+          "label": "添加框线",
+          "op": "区域边框",
+          "expect": "A1:E7 的 下边线 为单线",
+          "actual": "0/5 处正确；A列下边线 实际 无边线；B列下边线 实际 无边线"
+        }
+      ]
+    }
+  ]
+}

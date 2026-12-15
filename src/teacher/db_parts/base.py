@@ -278,6 +278,13 @@ CREATE INDEX IF NOT EXISTS idx_pet_celebrate_klass_ts ON pet_celebrate(klass, cr
 CREATE TABLE IF NOT EXISTS pet_config(
     key TEXT PRIMARY KEY, value TEXT NOT NULL,
     updated_at INTEGER NOT NULL, operator TEXT DEFAULT 'system');
+-- 5.8.4 规则变更留痕：谁、何时、改了哪个字段、旧值→新值。只做回溯，
+-- 不参与任何判定；清掉它不影响宠物规则本身。
+CREATE TABLE IF NOT EXISTS pet_config_log(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT NOT NULL, old_value TEXT, new_value TEXT,
+    operator TEXT DEFAULT 'teacher', created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_pet_config_log_ts ON pet_config_log(created_at DESC);
 -- 5.3.5 数据源维护：删除先进隔离区，可恢复；审计独立留痕。
 CREATE TABLE IF NOT EXISTS data_quarantine(
     id INTEGER PRIMARY KEY AUTOINCREMENT,

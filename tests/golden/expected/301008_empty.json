@@ -1,0 +1,98 @@
+{
+  "total": 10.0,
+  "got": 0.0,
+  "error": "",
+  "steps": [
+    {
+      "desc": "标题字体；标题字号",
+      "score": 3.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "标题字体",
+          "op": "文本块-文本块字体名称",
+          "expect": "黑体",
+          "actual": "0/9 处符合；实测 无"
+        },
+        {
+          "ok": false,
+          "label": "标题字号",
+          "op": "文本块-文本块字号大小",
+          "expect": "22.0",
+          "actual": "0/9 处符合；实测 Nonept"
+        },
+        {
+          "ok": false,
+          "label": "加粗",
+          "op": "文本块-文本块BOLD",
+          "expect": "True",
+          "actual": "0/9 处符合；实测 None"
+        }
+      ]
+    },
+    {
+      "desc": "对齐方式",
+      "score": 2.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "对齐方式",
+          "op": "段落-对齐方式",
+          "expect": "center",
+          "actual": "0/1 段符合；当我国南极考察队员奔赴地（实测 默认）"
+        }
+      ]
+    },
+    {
+      "desc": "段落首行缩进两个字符",
+      "score": 2.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "段落首行缩进两个字符",
+          "op": "段落-特殊格式",
+          "expect": "102",
+          "actual": "0/5 段符合；我们有过“热”的历史 → 未设置缩进"
+        }
+      ]
+    },
+    {
+      "desc": "正文字体；正文字号",
+      "score": 2.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "正文字体",
+          "op": "文本块-文本块字体名称",
+          "expect": "楷体",
+          "actual": "0/18 处符合；实测 无"
+        },
+        {
+          "ok": false,
+          "label": "正文字号",
+          "op": "文本块-文本块字号大小",
+          "expect": "14.0",
+          "actual": "0/18 处符合；实测 Nonept"
+        }
+      ]
+    },
+    {
+      "desc": "添加下划线",
+      "score": 1.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "添加下划线",
+          "op": "文本块-文本块UNDERLINE",
+          "expect": "1",
+          "actual": "0/3 处符合；实测 下划线代码=0"
+        }
+      ]
+    }
+  ]
+}

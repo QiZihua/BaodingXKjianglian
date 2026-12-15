@@ -99,6 +99,16 @@ if (Test-Path $sidecar) {
     Add-Check "sidecar" $false "缺失" "先重打 xk-core.exe"
 }
 
+# --- 文档口径与代码真源（P0-1）---
+$docScript = Join-Path $root "tools\check_docs.py"
+if ((Test-Path $docScript) -and (Test-Path $venvPy)) {
+    $docOut = & $venvPy $docScript 2>&1
+    $docOk = ($LASTEXITCODE -eq 0)
+    Add-Check "文档口径与代码真源" $docOk (($docOut | Select-Object -Last 1)) "按 check_docs.py 报出的项改 README / 开发手册 / 使用说明"
+} else {
+    Add-Check "文档口径与代码真源" $false "缺少 check_docs.py 或 .venv" "python -m venv .venv 后重试"
+}
+
 # --- 输出 ---
 Write-Host ""
 Write-Host "===== 信考讲练 · 构建环境自检 =====" -ForegroundColor Cyan

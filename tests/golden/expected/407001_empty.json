@@ -1,0 +1,84 @@
+{
+  "total": 10.0,
+  "got": 0.0,
+  "error": "",
+  "steps": [
+    {
+      "desc": "输入标题\"大熊猫\"",
+      "score": 2.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "输入标题\"大熊猫\"",
+          "op": "Ppt-对象中选定文字块",
+          "expect": "大熊猫",
+          "actual": ""
+        }
+      ]
+    },
+    {
+      "desc": "选定动画；自底部",
+      "score": 4.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "选定动画",
+          "op": "Ppt2003-自定义动画-选定动画",
+          "expect": "3332",
+          "actual": "该页没有动画"
+        },
+        {
+          "ok": false,
+          "label": "自底部",
+          "op": "Ppt2003-自定义动画-动画参数（属性类型//属性值）",
+          "expect": "3",
+          "actual": "该页没有动画"
+        }
+      ]
+    },
+    {
+      "desc": "插入文本框；输入文字",
+      "score": 2.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "插入文本框",
+          "op": "Ppt-选定对象",
+          "expect": "含“福宝是一只可爱的大熊猫”的对象",
+          "actual": "该页没有"
+        },
+        {
+          "ok": false,
+          "label": "插入文本框",
+          "op": "Ppt-选定对象",
+          "expect": "对象代码 17",
+          "actual": "该页没有"
+        },
+        {
+          "ok": false,
+          "label": "输入文字",
+          "op": "Ppt-对象中选定文字块",
+          "expect": "福宝是一只可爱的大熊猫",
+          "actual": "该页没有文字对象"
+        }
+      ]
+    },
+    {
+      "desc": "幻灯片背景颜色",
+      "score": 2.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "幻灯片背景颜色",
+          "op": "Ppt-幻灯片背景颜色",
+          "expect": "0070C0",
+          "actual": "实测 未设置背景色"
+        }
+      ]
+    }
+  ]
+}

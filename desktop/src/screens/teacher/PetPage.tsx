@@ -1,334 +1,532 @@
-/* 教师端宠物页（5.8.0）：看余额 + 看积分变化明细，规则收进抽屉。
- * 上课状态由 filter.day 决定：有 day = 只看本堂学生；无 day = 全部学生。
- * 搜索支持姓名 / 机号 / 班级，选中学生后只看他的流水。 */
+/* 教师端「学情 · 宠物」页（5.8.4 重构）
+ * 以"人 + 这堂课"为主角：状态条 / 真聚合指标带 / 学生队列 / 学生卡 / 课堂高光。
+ * 权限已从三层简化为页头一个开关：关 = 学生端点入口弹 toast 且不进页面，
+ * 服务端 pet_op 也认同一开关（绕过 UI 也拦得住）。
+ *
+ * 断线不清空：15 秒一轮聚合请求，OFFLINE 静默保留上次数据，页头标"数据截止"。 */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Badge, Button, TextInput } from "@/components/ui/kit";
+import { Badge, Button, Switch, TextInput } from "@/components/ui/kit";
 import { rarityMeta } from "@/lib/petRare";
 import PetRulesDrawer from "@/components/teacher/pet/PetRulesDrawer";
-import PetAccessDrawer from "@/components/teacher/pet/PetAccessDrawer";
+import PetCatalogDrawer from "@/components/teacher/pet/PetCatalogDrawer";
 import {
-  petApi, isPetOfflineError, type PetCatalogItem, type PetOverviewRow, distanceToBox, formatLedgerKind, petNum,
+  petApi, isPetOfflineError, formatLedgerKind, petNum,
+  type PetCatalogItem, type PetDashboard, type PetHighlight,
+  type PetOverviewRow, type PetStudentDetail, type PetMetrics,
 } from "@/lib/apiPets";
-import { teacherApi, type TeacherFilter } from "@/lib/teacherApi";
+import type { TeacherFilter } from "@/lib/teacherApi";
 import type { TeacherStudent } from "@/lib/apiTeacher";
 
-type Config = Record<string, unknown>;
-type LedgerRow = Record<string, unknown>;
-
-/** 与学情页其它标签一致：15 秒一轮，课中上报后余额/流水能自己跟上。 */
 const REFRESH_GAP = 15000;
+type Scope = "session" | "all";
+type Config = Record<string, unknown>;
 
-/** 快照指标：同一行内等宽、等间距，靠分隔线分区而不是卡片套卡片。 */
-function SnapshotCell({ label, value, hint, compact }: {
-  label: string; value: ReactNode; hint?: string; compact?: boolean;
+/* ---------------- 小组件 ---------------- */
+function Kpi({ label, value, hint, warn, onClick }: {
+  label: string; value: ReactNode; hint?: string; warn?: boolean; onClick?: () => void;
 }) {
-  return (
-    <div className="min-w-0 px-4 py-3">
-      <div className="text-[11px] leading-4 text-ink-faint">{label}</div>
-      <div className={`mt-1 truncate font-semibold leading-7 tracking-tight text-ink ${compact ? "text-[15px]" : "text-[20px]"}`}>
+  const inner = (
+    <>
+      <div className="flex items-center gap-1.5 text-[11px] leading-4 text-ink-faint">
+        {label}{onClick ? <span className="ml-auto text-brand">›</span> : null}
+      </div>
+      <div className={`mt-0.5 truncate text-[20px] font-semibold leading-7 tracking-tight ${warn ? "text-warn" : "text-ink"}`}>
         {value}
       </div>
-      {hint ? <div className="mt-0.5 truncate text-[11px] leading-4 text-ink-sub">{hint}</div> : null}
-    </div>
+      {hint ? <div className="mt-0.5 truncate text-[10.5px] leading-4 text-ink-sub">{hint}</div> : null}
+    </>
   );
+  const cls = "min-w-0 rounded-[12px] border border-line bg-card px-3.5 py-2.5 text-left";
+  return onClick
+    ? <button type="button" onClick={onClick} className={`${cls} transition-colors hover:bg-card-alt`}>{inner}</button>
+    : <div className={cls}>{inner}</div>;
 }
+
+function MiniPet({ petId, size = 17 }: { petId: string; size?: number }) {
+  const p = petId ? `/pets/${petId}.png` : "";
+  return p ? <img src={p} alt="" className="shrink-0 object-contain" style={{ width: size, height: size }} /> : null;
+}
+
+/** 学生卡里的一条流水：动作 → 结果 + 增减 */
+function ledgerBits(r: Record<string, unknown>): { delta: number; bits: string[] } {
+  const dp = Number(r.points || 0), ds = Number(r.shards || 0), de = Number(r.eggs || 0);
+  const bits: string[] = [];
+  if (dp) bits.push(`${dp > 0 ? "+" : ""}${dp}★`);
+  if (ds) bits.push(`${ds > 0 ? "+" : ""}${ds}◆`);
+  if (de) bits.push(`${de > 0 ? "+" : ""}${de}蛋`);
+  return { delta: dp || ds || de, bits };
+}
+
+const FILTERS = [
+  { key: "all", label: "全部" },
+  { key: "idle", label: "未参与" },
+  { key: "egg", label: "有蛋未孵" },
+  { key: "behind", label: "星数落后" },
+  { key: "collect", label: "收藏前列" },
+] as const;
+type FilterKey = typeof FILTERS[number]["key"];
+
+const SORTS = [
+  { key: "stars", label: "星数 ↓" },
+  { key: "collect", label: "收集 ↓" },
+  { key: "recent", label: "最近获得 ↓" },
+] as const;
+type SortKey = typeof SORTS[number]["key"];
 
 export default function PetPage({ klass, filter, inClass }: {
   klass: string; filter: TeacherFilter; inClass: boolean;
 }) {
+  const [scope, setScope] = useState<Scope>(inClass ? "session" : "all");
+  const [dash, setDash] = useState<PetDashboard | null>(null);
   const [config, setConfig] = useState<Config>({});
-  const [rows, setRows] = useState<PetOverviewRow[]>([]);
-  const [ledger, setLedger] = useState<LedgerRow[]>([]);
-  const [catalog, setCatalog] = useState<PetCatalogItem[]>([]);
   const [students, setStudents] = useState<TeacherStudent[]>([]);
+  const [catalog, setCatalog] = useState<PetCatalogItem[]>([]);   // 60 只静置，只拉一次
+  const [accessOn, setAccessOn] = useState(true);
+  const [busySwitch, setBusySwitch] = useState(false);
+  const [fkey, setFkey] = useState<FilterKey>("all");
+  const [sort, setSort] = useState<SortKey>("stars");
   const [search, setSearch] = useState("");
-  const [picked, setPicked] = useState("");       // 选中的学生姓名（空 = 全部）
-  const [msg, setMsg] = useState("");
+  const [picked, setPicked] = useState<{ klass: string; student: string } | null>(null);
+  const [detail, setDetail] = useState<PetStudentDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
-  const [accessOpen, setAccessOpen] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [msg, setMsg] = useState("");
 
-  /* ★ 名单口径：课中后端 _filter 会强制本堂班级 + 上课后的时间，
-     前端照常传 filter 即可；下课则拿到全部学生。名单与钱包同源，
-     搜索才能按机号定位。
+  /* 作用域跟随上课状态：上课默认本堂，下课默认全部；老师仍可手动切。 */
+  useEffect(() => { setScope(inClass ? "session" : "all"); }, [inClass]);
 
-     ★ 5.8.3 修复（真机上课中宠物页全空 + "内核未连接"红条）：
-       旧实现用 Promise.all，五个请求里只要有一次 fetch 失败（内核重启换端口、
-       课中上报高峰的瞬时抖动），整体 reject → 一个 setXxx 都不执行 → 整页清空，
-       还把 OFFLINE 文案当错误弹出来。改为 allSettled 逐项落地：
-       · 每项成功只更新自己的区块，互不拖累；
-       · OFFLINE 按项目 5.5.2 统一口径静默跳过，保留上一次的数据等下次轮询；
-       · 只有真实业务错误（非 OFFLINE）才汇总一条简短提示。 */
-  const load = useCallback(async (student = "") => {
-    const [c, o, l, cat, stu] = await Promise.allSettled([
-      petApi.config(), petApi.overview(klass),
-      petApi.ledger(klass, student, student ? 200 : 100),
-      petApi.catalog(), teacherApi.students(filter),
+  const load = useCallback(async () => {
+    const [d, c, stu] = await Promise.allSettled([
+      petApi.dashboard(klass, scope), petApi.config(),
+      import("@/lib/teacherApi").then((m) => m.teacherApi.students(filter)),
     ]);
     const errs: string[] = [];
     const keep = (r: PromiseSettledResult<unknown>, apply: (v: any) => void) => {
       if (r.status === "fulfilled") apply(r.value);
       else if (!isPetOfflineError(r.reason)) errs.push((r.reason as Error)?.message || "读取失败");
     };
-    keep(c, (v) => setConfig(v));
-    keep(o, (v) => setRows(v.items || []));
-    keep(l, (v) => setLedger(v.items || []));
-    keep(cat, (v) => setCatalog(v.items || []));
+    keep(d, (v: PetDashboard) => {
+      setDash(v);
+      setConfig(v.config || {});
+    });
+    keep(c, (v) => setConfig((prev) => Object.keys(prev).length ? prev : (v || {})));
     keep(stu, (v) => setStudents(v.items || []));
-    /* 全部 OFFLINE 时不清空、不弹打扰提示，静默等下一次轮询恢复 */
-    setMsg(errs.length ? `部分数据暂不可用：${errs[0]}` : "");
-  }, [klass, filter]);
+    if (errs.length) setMsg(`部分数据暂不可用：${errs[0]}`);
+    else setMsg("");
+  }, [klass, scope, filter]);
 
-  /* ★ 5.8.3：加上 15 秒轮询（与学情页其它标签一致）。
-     旧实现只加载一次，课中首次请求若撞上内核重启/上报高峰导致 fetch 失败，
-     就永久停在空态 —— 老师切来切去也不会重拉，只能重启软件。 */
   useEffect(() => {
-    void load(picked);
-    const t = window.setInterval(() => void load(picked), REFRESH_GAP);
+    void load();
+    const t = window.setInterval(() => void load(), REFRESH_GAP);
     return () => window.clearInterval(t);
-  }, [load, picked]);
+  }, [load]);
 
-  /* 搜索：姓名 / 机号（host）/ 班级，大小写无关 */
-  const found = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter((s) =>
-      s.student.toLowerCase().includes(q) ||
-      s.host.toLowerCase().includes(q) ||
-      s.klass.toLowerCase().includes(q),
-    );
-  }, [students, search]);
+  /* 目录静置：只在首次进页拉一次，不进 15 秒轮询（方案 P1 要求） */
+  useEffect(() => {
+    void petApi.catalog()
+      .then((r) => setCatalog(Array.isArray(r?.items) ? r.items : []))
+      .catch(() => { /* 内核离线不打扰，名字回退到 id */ });
+  }, []);
 
-  const first = rows[0];
-  /* ★ 5.8.0：修复积分增减永远显示「—」的 bug —— 后端返回的是
-     points / shards / eggs（见 src/teacher/db_parts/pets.py::pet_ledger），
-     前端旧代码读 delta_points 等不存在的字段。 */
-  const recent = ledger.slice(0, 50);
-  const petOf = (id: string) => catalog.find((p) => p.id === id);
-  const petName = (id: string) => petOf(id)?.name || id || "—";
-  /* ★ 5.5.3：教师端也要能一眼分出稀有度 —— 否则老师看不懂学生在兴奋什么。
-     名字按稀有度着色，与外框/角标同一套（lib/petRare）。 */
-  const petNameNode = (id: string) => {
-    const p = petOf(id);
-    if (!p) return <span className="text-ink-faint">—</span>;
-    const m = rarityMeta(p.rarity);
-    return <span className={m.text}>{p.name}</span>;
+  /* 权限开关从 config 派生（dashboard 已带 config） */
+  useEffect(() => {
+    if (typeof config.access_enabled === "boolean") setAccessOn(config.access_enabled);
+  }, [config.access_enabled]);
+
+  /* 选中学生 → 拉学生卡（klass+student 双键，避免同名跨班串号） */
+  const openStudent = useCallback(async (row: PetOverviewRow) => {
+    const next = { klass: row.klass, student: row.student };
+    setPicked(next);
+    setDetailLoading(true);
+    try {
+      const d = await petApi.studentDetail(next.klass, next.student, scope);
+      setDetail(d);
+    } catch (e) {
+      if (!isPetOfflineError(e)) setDetail(null);
+    } finally {
+      setDetailLoading(false);
+    }
+  }, [scope]);
+
+  /* 补发后立刻刷新：指标带 / 队列 / 学生卡三处同步，不等 15 秒轮询 */
+  const afterGrant = useCallback(async () => {
+    await load();
+    if (picked) {
+      try { setDetail(await petApi.studentDetail(picked.klass, picked.student, scope)); } catch { /* 静默 */ }
+    }
+  }, [load, picked, scope]);
+
+  const grant = async (kind: "points" | "shards" | "eggs", amount: number) => {
+    if (!picked) return;
+    try {
+      await petApi.grant({ klass: picked.klass, student: picked.student, kind, amount, reason: "教师端宠物页补发" });
+      await afterGrant();
+    } catch (e) {
+      setMsg(`补发失败：${(e as Error).message || "请重试"}`);
+    }
   };
 
+  const toggleAccess = async (next: boolean) => {
+    setBusySwitch(true);
+    setAccessOn(next); // 乐观更新，老师点了立刻看到状态
+    try {
+      const r = await petApi.setAccess(next);
+      setConfig((c) => ({ ...c, access_enabled: r.enabled }));
+      setMsg(next ? "已开放宠物操作，学生端下次轮询生效（≤8 秒）" : "已暂停宠物操作，学生端点入口将提示未解禁");
+    } catch (e) {
+      setAccessOn(!next);
+      setMsg(`开关写入失败：${(e as Error).message || "请重试"}`);
+    } finally {
+      setBusySwitch(false);
+    }
+  };
+
+  const metrics: PetMetrics = dash?.metrics || {
+    pointsOut: 0, receivers: 0, perCapita: 0, rosterTotal: 0, idle: 0,
+    catalog: 0, rare: 0, shine: 0, newThisWeek: 0, eggs: 0, eggPeople: 0, pending: 0,
+  };
+  const rows = dash?.rows || [];
+  const highlights = dash?.highlights || [];
+
+  /* 筛选 + 搜索 + 排序（全在前端，名单已全量返回） */
+  const avg = metrics.rosterTotal ? metrics.pointsOut / metrics.rosterTotal : 0;
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = rows.filter((r) => {
+      if (q && !r.student.toLowerCase().includes(q) && !(r.seat || "").includes(q)) return false;
+      const behind = avg > 0 && r.points < avg * 0.5;
+      switch (fkey) {
+        case "idle": return r.points === 0;
+        case "egg": return r.eggs > 0;
+        case "behind": return behind;
+        case "collect": return r.pets >= 3;
+        default: return true;
+      }
+    });
+    list.sort((a, b) => {
+      if (sort === "collect") return b.pets - a.pets || b.points - a.points;
+      if (sort === "recent") return (b.maxLevel || 0) - (a.maxLevel || 0) || b.points - a.points;
+      return b.points - a.points || b.eggs - a.eggs;
+    });
+    return list;
+  }, [rows, search, fkey, sort, avg]);
+
+  const filterCounts = useMemo(() => ({
+    all: rows.length,
+    idle: rows.filter((r) => r.points === 0).length,
+    egg: rows.filter((r) => r.eggs > 0).length,
+    behind: rows.filter((r) => avg > 0 && r.points < avg * 0.5).length,
+    collect: rows.filter((r) => r.pets >= 3).length,
+  }), [rows, avg]);
+
+  const petOf = (id: string) => catalog.find((p) => p.id === id);
+  const petNameNode = (id: string) => {
+    if (!id) return <span className="text-ink-faint">—</span>;
+    const p = petOf(id);
+    const m = rarityMeta(String(p?.rarity || "normal"));
+    return <span className={m.text}>{p?.name || id}</span>;
+  };
+  const cutoff = dash?.updatedAt
+    ? new Date(dash.updatedAt * 1000).toLocaleTimeString("zh-CN", { hour12: false })
+    : "—";
+
   return (
-    <div className="space-y-4 text-[12px]">
-      {/* 页头：标题 + 真实业务摘要；主操作稳定在右侧，规则/权限退为次级 */}
-      <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-        <div className="min-w-0">
-          <div className="flex items-baseline gap-2">
-            <h2 className="text-[15px] font-semibold tracking-tight">宠物养成</h2>
-            <Badge>{klass || "全部"} 班</Badge>
-            <Badge tone={inClass ? "warn" : "muted"}>
-              {inClass ? "本堂上课学生" : "全部学生（未上课）"}
-            </Badge>
-          </div>
-          <p className="mt-1 text-[12px] leading-4 text-ink-sub">
-            星数与积分同一余额 · 下方「积分变化明细」按姓名 / 机号查指定学生
-          </p>
+    <div className="space-y-3.5 text-[12px]">
+      {/* ① 状态条 */}
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h2 className="text-[15px] font-semibold tracking-tight">宠物养成</h2>
+        <Badge>{klass || "全部"} 班</Badge>
+        <div className="flex items-center gap-0.5 rounded-[9px] bg-card-alt p-0.5">
+          {(["session", "all"] as const).map((s) => (
+            <button key={s} type="button" onClick={() => setScope(s)}
+              className={`rounded-[7px] px-2.5 py-1 text-[11px] ${scope === s ? "bg-card font-semibold text-ink shadow-sm" : "text-ink-sub"}`}>
+              {s === "session" ? "本堂" : "全部"}
+            </button>
+          ))}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <span className="text-[11px] text-ink-faint">数据截止 {cutoff}</span>
+        <div className="ml-auto flex items-center gap-2">
+          <span className="text-[11px] text-ink-sub">宠物操作</span>
+          <Switch on={accessOn} onChange={(v) => void toggleAccess(v)}
+            disabled={busySwitch} ariaLabel="允许学生操作宠物" />
+          <span className={`text-[11px] font-semibold ${accessOn ? "text-ok" : "text-warn"}`}>
+            {accessOn ? "开放中" : "已暂停"}
+          </span>
           <Button size="sm" variant="secondary" onClick={() => setRulesOpen(true)}>规则</Button>
-          <Button size="sm" variant="secondary" onClick={() => setAccessOpen(true)}>权限</Button>
+          <Button size="sm" variant="ghost" onClick={() => setCatalogOpen(true)}>图鉴</Button>
         </div>
       </header>
 
-      {/* 班级快照：原三张「样本学生」卡不写学生名、与表格首行重复。
-          改为一条连续分区，并在标题栏标出数据取自谁，让读数可归因。 */}
-      <section className="overflow-hidden rounded-[12px] border border-line bg-card" aria-label="班级快照">
-        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
-          <h3 className="text-[12px] font-semibold">班级快照</h3>
-          <span className="truncate text-[11px] text-ink-faint">
-            取自 {first?.student || "—"} · 明细见下表
-          </span>
-        </div>
-        <div className="grid grid-cols-3 divide-x divide-line">
-          <SnapshotCell
-            label="当前星数"
-            value={`${first?.points ?? 0} ★`}
-            hint={`距盲盒还差 ${distanceToBox(first, config)} ★`}
-          />
-          <SnapshotCell
-            label="碎片 / 蛋"
-            value={`${first?.shards ?? 0} / ${first?.eggs ?? 0}`}
-            hint={first?.eggs ? `${first.eggs} 枚蛋待孵化` : "暂无待孵化"}
-          />
-          <SnapshotCell
-            label="展示宠物"
-            compact
-            value={
-              <span className="flex items-center gap-2">
-                {first?.equippedPetId ? (
-                  <img src={`/pets/${first.equippedPetId}.png`} alt="" className="h-7 w-7 shrink-0 object-contain" />
-                ) : null}
-                <span className="truncate">{first?.equippedPetId ? petNameNode(first.equippedPetId) : "—"}</span>
-              </span>
-            }
-            hint={first?.equippedPetId ? `最高 Lv.${first.maxLevel || 1}` : "尚未佩戴"}
-          />
-        </div>
-      </section>
+      {/* ② 指标带 */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Kpi label="本堂发出" value={<>{metrics.pointsOut}<small className="ml-1 text-[11px] font-medium text-ink-sub">★</small></>}
+          hint={`${metrics.receivers} / ${metrics.rosterTotal} 人获得 · 人均 ${metrics.perCapita} ★`} />
+        <Kpi label="还没参与" value={<>{metrics.idle}<small className="ml-1 text-[11px] font-medium text-ink-sub">人</small></>}
+          warn hint="点击筛选，课中优先提醒" onClick={() => setFkey("idle")} />
+        <Kpi label="班级图鉴" value={<>{metrics.catalog}<small className="ml-1 text-[11px] font-medium text-ink-sub">/ 60 只</small></>}
+          hint={`稀有 ${metrics.rare} · 闪光 ${metrics.shine} · 本周新增 ${metrics.newThisWeek}`} />
+        <Kpi label="待处理" value={<>{metrics.eggs}<small className="ml-1 text-[11px] font-medium text-ink-sub">蛋</small> · {metrics.pending}<small className="ml-1 text-[11px] font-medium text-ink-sub">件</small></>}
+          hint={`${metrics.eggPeople} 人有蛋未孵`} onClick={() => setFkey("egg")} />
+      </div>
 
-      {/* 学生明细：表格是页面主角。数字右对齐 + 等宽数字，进度条与差值分列，
-          避免原先把进度条、数字、★ 挤在同一格造成的参差。 */}
-      <section className="overflow-hidden rounded-[12px] border border-line bg-card">
-        <div className="flex items-center gap-2 border-b border-line px-4 py-2">
-          <h3 className="text-[12px] font-semibold">本班学生</h3>
-          <span className="text-[11px] text-ink-faint">{rows.length} 人</span>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[620px] table-fixed text-left">
-            <colgroup>
-              <col className="w-[18%]" /><col className="w-[10%]" /><col className="w-[26%]" />
-              <col className="w-[9%]" /><col className="w-[22%]" /><col className="w-[15%]" />
-            </colgroup>
-            <thead className="border-b border-line text-[11px] text-ink-faint">
-              <tr>
-                <th className="px-4 py-2 font-medium">学生</th>
-                <th className="px-2 py-2 text-right font-medium">星</th>
-                <th className="px-3 py-2 font-medium">距盲盒</th>
-                <th className="px-2 py-2 text-right font-medium">蛋</th>
-                <th className="px-2 py-2 text-right font-medium">收集</th>
-                <th className="px-3 py-2 font-medium">展示宠物</th>
-                <th className="px-3 py-2 text-right font-medium">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.student} className="border-b border-line transition-colors dur-fast last:border-b-0 hover:bg-card-alt/70">
-                  <td className="truncate px-4 py-2.5 font-medium">{r.student}</td>
-                  <td className="px-2 py-2.5 text-right tabular-nums">{r.points}</td>
-                  <td className="px-3 py-2.5">
-                    <div className="flex items-center gap-2">
-                      <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded bg-line">
-                        <div className="h-full rounded bg-brand" style={{
-                          width: `${Math.min(100, r.points / Math.max(1, petNum(config, "box_cost_stars")) * 100)}%`,
-                        }} />
-                      </div>
-                      <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-ink-sub">
-                        {distanceToBox(r, config)}★
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-2 py-2.5 text-right tabular-nums">{r.eggs}</td>
-                  {/* ★ 5.5.3：宠物数 —— 一眼看出谁在认真收集，也是"班级宠物榜"的排序依据 */}
-                  <td className="px-2 py-2.5 text-right tabular-nums text-ink-sub">{r.pets || 0}</td>
-                  <td className="truncate px-3 py-2.5 text-ink-sub">
-                    {r.equippedPetId ? (
-                      <>{petNameNode(r.equippedPetId)}<span className="text-ink-sub"> · Lv.{r.maxLevel || 1}</span></>
-                    ) : "—"}
-                  </td>
-                  <td className="px-3 py-2 text-right text-[11px] text-ink-faint">
-                    在「学生」页发
-                  </td>
-                </tr>
+      {/* ③ 主分栏 */}
+      <div className="grid min-h-[420px] grid-cols-1 gap-3 xl:grid-cols-[1fr_390px]">
+        {/* 学生队列 */}
+        <section className="flex min-w-0 flex-col overflow-hidden rounded-[12px] border border-line bg-card">
+          <div className="flex items-center gap-2 border-b border-line px-3.5 py-2">
+            <h3 className="text-[12px] font-semibold">学生队列</h3>
+            <Badge tone="muted">{rows.length} 人</Badge>
+            <div className="ml-auto flex items-center gap-1.5 text-[11px] text-ink-faint">
+              <span>排序</span>
+              {SORTS.map((s) => (
+                <button key={s.key} type="button" onClick={() => setSort(s.key)}
+                  className={sort === s.key ? "font-semibold text-brand" : "hover:text-ink"}>{s.label}</button>
               ))}
-            </tbody>
-          </table>
-        </div>
-        {!rows.length ? (
-          <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
-            <span className="text-[12px] text-ink-sub">本班还没有宠物数据，到「学生」页发一次奖励就能开始积累。</span>
+            </div>
           </div>
-        ) : null}
-      </section>
-
-      {/* 积分变化明细（5.8.0）：搜索姓名/机号 → 选中学生 → 只看他的流水。
-          未选中时显示全部学生的近期流水（课中按 day 已锁定本堂范围）。 */}
-      <section className="overflow-hidden rounded-[12px] border border-line bg-card">
-        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
-          <h3 className="text-[12px] font-semibold">积分变化明细</h3>
-          <TextInput
-            value={search}
-            onChange={(v) => { setSearch(v); if (picked && !v.trim()) setPicked(""); }}
-            placeholder="搜索姓名 / 机号（如 03 或 张三）"
-            ariaLabel="搜索学生姓名或机号"
-            className="ml-2 w-[230px]"
-          />
-          {picked ? (
-            <Button size="sm" variant="ghost" onClick={() => setPicked("")}>清除筛选</Button>
-          ) : null}
-          <span className="ml-auto text-[11px] text-ink-faint">
-            {picked ? `${picked} · ${recent.length} 条` : `全部 · 最近 ${recent.length} 条`}
-          </span>
-        </div>
-
-        {/* 搜索结果：点一下就锁定该学生的明细；显示余额与机号便于核对 */}
-        {search.trim() ? (
-          <div className="thin-scroll max-h-[168px] overflow-y-auto border-b border-line bg-card-alt/40">
-            {found.length ? found.slice(0, 12).map((s) => {
-              const w = rows.find((r) => r.student === s.student && r.klass === s.klass);
-              return (
-                <button key={`${s.klass}\0${s.student}`} type="button"
-                  onClick={() => { setPicked(s.student); setSearch(""); }}
-                  className={`flex w-full items-center gap-2 px-4 py-1.5 text-left text-[12px] hover:bg-brand-soft ${picked === s.student ? "bg-brand-soft" : ""}`}>
-                  <span className="font-medium text-ink">{s.student}</span>
-                  <span className="tnum text-ink-faint">{s.host || "—"}</span>
-                  <span className="text-ink-faint">{s.klass}</span>
-                  <span className="ml-auto tnum text-brand-dark">{w?.points ?? 0}★</span>
-                </button>
-              );
-            }) : (
-              <div className="px-4 py-3 text-[11px] text-ink-faint">没有匹配的学生</div>
-            )}
+          <div className="flex flex-wrap gap-1.5 border-b border-line px-3.5 py-2">
+            {FILTERS.map((f) => (
+              <button key={f.key} type="button" onClick={() => setFkey(f.key)}
+                aria-pressed={fkey === f.key}
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] ${fkey === f.key
+                  ? "border-brand bg-brand-soft font-semibold text-brand-dark"
+                  : "border-line bg-card text-ink-sub hover:bg-card-alt"}`}>
+                {f.label} <span className="text-[10px] opacity-70">{filterCounts[f.key]}</span>
+              </button>
+            ))}
+            <TextInput value={search} onChange={setSearch} placeholder="搜姓名 / 座号"
+              ariaLabel="搜索学生" className="ml-auto w-[150px]" />
           </div>
-        ) : null}
+          <div className="thin-scroll min-h-0 flex-1 overflow-auto">
+            <table className="w-full table-fixed text-left">
+              <colgroup>
+                <col className="w-[26%]" /><col className="w-[9%]" /><col className="w-[9%]" />
+                <col className="w-[9%]" /><col className="w-[10%]" /><col className="w-[28%]" /><col className="w-[9%]" />
+              </colgroup>
+              <thead className="sticky top-0 z-[1] bg-card text-[10.5px] text-ink-faint">
+                <tr>
+                  <th scope="col" className="px-3 py-1.5 font-medium">学生</th>
+                  <th scope="col" className="px-1 py-1.5 text-right font-medium">星</th>
+                  <th scope="col" className="px-1 py-1.5 text-right font-medium">蛋</th>
+                  <th scope="col" className="px-1 py-1.5 text-right font-medium">碎片</th>
+                  <th scope="col" className="px-1 py-1.5 text-right font-medium">收集</th>
+                  <th scope="col" className="px-2 py-1.5 font-medium">展示宠物</th>
+                  <th scope="col" className="px-2 py-1.5 text-right font-medium">详情</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => {
+                  const selected = picked?.student === r.student && picked?.klass === r.klass;
+                  const rarity = String(petOf(r.equippedPetId)?.rarity || "normal");
+                  const m = rarityMeta(rarity);
+                  return (
+                    <tr key={`${r.klass}\0${r.student}`}
+                      className={`cursor-pointer border-b border-line transition-colors ${selected ? "bg-brand-soft/60" : "hover:bg-card-alt/70"}`}
+                      onClick={() => void openStudent(r)}>
+                      <td className="px-3 py-1.5">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate font-medium">{r.student}</span>
+                          {r.points === 0 ? <Badge tone="muted" className="shrink-0 !px-1 !text-[9px]">未参与</Badge> : null}
+                        </div>
+                        <div className="truncate text-[10px] text-ink-faint">{r.seat ? `${r.seat} 号 · ` : ""}{r.klass}</div>
+                      </td>
+                      <td className="px-1 py-1.5 text-right font-semibold tabular-nums">{r.points}</td>
+                      <td className="px-1 py-1.5 text-right tabular-nums">
+                        {r.eggs ? <Badge tone="warn" className="!px-1.5">{r.eggs}</Badge> : "0"}
+                      </td>
+                      <td className="px-1 py-1.5 text-right tabular-nums text-ink-sub">{r.shards}</td>
+                      <td className="px-1 py-1.5 text-right tabular-nums text-ink-sub">{r.pets || 0}</td>
+                      <td className="truncate px-2 py-1.5">
+                        {r.equippedPetId ? (
+                          <span className="flex items-center gap-1.5">
+                            <MiniPet petId={r.equippedPetId} />
+                            <span className={`truncate ${m.text}`}>{petOf(r.equippedPetId)?.name || r.equippedPetId}</span>
+                            <span className="shrink-0 text-[10px] text-ink-faint">Lv.{r.maxLevel || 1}</span>
+                          </span>
+                        ) : <span className="text-ink-faint">—</span>}
+                      </td>
+                      <td className="px-2 py-1.5 text-right text-[10.5px] text-brand">详情 ›</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {!shown.length ? (
+              <div className="px-4 py-8 text-center text-[11px] text-ink-faint">
+                {rows.length ? "这个筛选下没有学生" : "暂无名单数据，导入学生名单或发放一次奖励后即可查看"}
+              </div>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-2 border-t border-line px-3.5 py-1.5 text-[10.5px] text-ink-faint">
+            <span>已显示 {shown.length} / {rows.length} 人</span>
+            <span className="ml-auto">名单与钱包同源，0 星学生也在列</span>
+          </div>
+        </section>
 
-        {recent.length ? (
-          <div className="thin-scroll max-h-[360px] divide-y divide-line overflow-y-auto">
-            {recent.map((r, i) => {
-              /* ★ 后端字段名：points / shards / eggs（不是 delta_*） */
-              const dp = Number(r.points || 0);
-              const ds = Number(r.shards || 0);
-              const de = Number(r.eggs || 0);
-              const delta = dp || ds || de;
-              const bits: string[] = [];
-              if (dp) bits.push(`${dp > 0 ? "+" : ""}${dp}★`);
-              if (ds) bits.push(`${ds > 0 ? "+" : ""}${ds}◆`);
-              if (de) bits.push(`${de > 0 ? "+" : ""}${de}蛋`);
-              return (
-                <div key={`${r.id || i}`} className="flex items-center justify-between gap-4 px-4 py-[7px] text-[12px] leading-4"
-                  title={String(r.detail || "")}>
-                  <span className="min-w-0 truncate">
-                    <span className="font-medium text-ink">{String(r.student || "—")}</span>
-                    <span className="ml-2 text-ink-sub">
-                      {formatLedgerKind(String(r.kind || ""), r.detail as Record<string, unknown>)}
-                    </span>
-                    <span className="ml-2 text-ink-faint">
-                      {new Date(Number(r.ts || 0) * 1000).toLocaleString("zh-CN", { hour12: false })}
-                    </span>
-                  </span>
-                  <span className={`shrink-0 tabular-nums ${delta > 0 ? "text-ok" : delta < 0 ? "text-danger" : "text-ink-faint"}`}>
-                    {bits.length ? bits.join(" ") : "—"}
-                  </span>
+        {/* 学生卡 */}
+        <aside className="flex min-w-0 flex-col overflow-hidden rounded-[12px] border border-line bg-card" aria-label="学生详情">
+          {!picked ? (
+            <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
+              <span className="text-[28px] text-brand/40">✦</span>
+              <span className="text-[12px] font-medium">点一名学生看详情</span>
+              <span className="text-[11px] text-ink-faint">钱包 / 宠物墙 / 羁绊 / 本堂流水，还能当场补星</span>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-2.5 border-b border-line px-3.5 py-2.5">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-brand-soft text-[13px] font-semibold text-brand-dark">
+                  {picked.student.slice(0, 1)}
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[13px] font-semibold">
+                    {picked.student}
+                    {detail?.owned?.length ? <Badge tone="brand" className="!px-1.5 !text-[9px]">{detail.owned.length} 只</Badge> : null}
+                  </div>
+                  <div className="truncate text-[10.5px] text-ink-faint">{picked.klass} · 点行切换学生</div>
                 </div>
-              );
-            })}
+                <button type="button" className="ml-auto text-[14px] text-ink-faint hover:text-ink"
+                  title="关闭详情" onClick={() => { setPicked(null); setDetail(null); }}>✕</button>
+              </div>
+
+              {detailLoading ? (
+                <div className="px-3.5 py-8 text-center text-[11px] text-ink-faint">读取中…</div>
+              ) : (
+                <div className="thin-scroll min-h-0 flex-1 overflow-auto">
+                  {/* 钱包三数 */}
+                  <div className="grid grid-cols-3 divide-x divide-line border-b border-line">
+                    {[
+                      ["星", detail?.wallet?.points ?? 0, "★"],
+                      ["碎片", detail?.wallet?.shards ?? 0, "◆"],
+                      ["蛋", detail?.wallet?.eggs ?? 0, "枚"],
+                    ].map(([k, v, u]) => (
+                      <div key={String(k)} className="px-3 py-2">
+                        <div className="text-[10.5px] text-ink-faint">{k}</div>
+                        <div className="text-[15px] font-semibold tabular-nums">{v}<small className="ml-0.5 text-[10px] font-normal text-ink-sub">{u}</small></div>
+                      </div>
+                    ))}
+                  </div>
+                  {/* 距盲盒进度 */}
+                  <div className="flex items-center gap-2 border-b border-line px-3.5 py-2 text-[11px] text-ink-sub">
+                    <div className="h-1.5 w-16 overflow-hidden rounded bg-card-alt" role="progressbar"
+                      aria-valuenow={detail?.wallet?.points ?? 0}
+                      aria-valuemin={0} aria-valuemax={Math.max(1, petNum(config, "box_cost_stars"))}>
+                      <div className="h-full rounded bg-brand" style={{
+                        width: `${Math.min(100, (detail?.wallet?.points ?? 0) / Math.max(1, petNum(config, "box_cost_stars")) * 100)}%`,
+                      }} />
+                    </div>
+                    <span>
+                      {(detail?.wallet?.points ?? 0) >= petNum(config, "box_cost_stars")
+                        ? `已够开 ${Math.floor((detail?.wallet?.points ?? 0) / petNum(config, "box_cost_stars"))} 次盲盒（${petNum(config, "box_cost_stars")}★/次）`
+                        : `距盲盒还差 ${petNum(config, "box_cost_stars") - (detail?.wallet?.points ?? 0)} ★`}
+                    </span>
+                  </div>
+                  {/* 宠物墙 */}
+                  <div className="border-b border-line px-3.5 py-2">
+                    <div className="mb-1.5 flex items-center text-[11px] text-ink-faint">
+                      宠物墙 <span className="ml-1.5">{detail?.owned?.length || 0} 只</span>
+                    </div>
+                    <div className="grid grid-cols-6 gap-1.5">
+                      {(detail?.owned || []).slice(0, 6).map((p) => (
+                        <div key={p.petId} title={`${p.name} Lv.${p.level}`}
+                          className={`flex h-14 flex-col items-center justify-center rounded-[9px] border ${p.rarity === "rare" ? "border-[#dcccfb] bg-[#f2ecfe]" : p.rarity === "shine" ? "border-[#f0dca5] bg-[#fdf3d7]" : "border-line bg-card-alt"}`}>
+                          <MiniPet petId={p.petId} size={24} />
+                          <span className="text-[9px] text-ink-faint">Lv.{p.level}</span>
+                        </div>
+                      ))}
+                      {Array.from({ length: Math.max(0, 6 - (detail?.owned?.length || 0)) }).map((_, i) => (
+                        <div key={`e${i}`} className="grid h-14 place-items-center rounded-[9px] border border-dashed border-line text-[10px] text-ink-faint">＋</div>
+                      ))}
+                    </div>
+                  </div>
+                  {/* 羁绊 */}
+                  <div className="border-b border-line px-3.5 py-2">
+                    <div className="mb-1.5 flex items-center text-[11px] text-ink-faint">
+                      羁绊 <span className="ml-1.5">{detail?.bonds?.active?.length || 0} 项激活</span>
+                    </div>
+                    {(detail?.bonds?.active || []).length ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {(detail?.bonds?.active || []).map((b) => (
+                          <Badge key={b.bondId} tone="ok" className="!px-1.5 !text-[10px]">{b.name}</Badge>
+                        ))}
+                      </div>
+                    ) : <span className="text-[10.5px] text-ink-faint">暂无已激活羁绊</span>}
+                  </div>
+                  {/* 个人流水（本堂 / 全部，后端已按 scope 过滤） */}
+                  <div className="px-3.5 py-2">
+                    <div className="mb-1 text-[11px] text-ink-faint">个人流水 · {scope === "session" ? "本堂" : "全部"}</div>
+                    {(detail?.ledger || []).length ? (
+                      <div className="divide-y divide-line">
+                        {(detail?.ledger || []).slice(0, 20).map((r) => {
+                          const { delta, bits } = ledgerBits(r);
+                          return (
+                            <div key={String(r.id)} className="flex items-center gap-2 py-1.5 text-[11px]">
+                              <span className="w-9 shrink-0 tabular-nums text-[10px] text-ink-faint">
+                                {new Date(Number(r.ts || 0) * 1000).toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit" })}
+                              </span>
+                              <span className="min-w-0 flex-1 truncate" title={String(r.detailText || "")}>
+                                {formatLedgerKind(String(r.kind || ""), r.detail)}
+                              </span>
+                              <span className={`shrink-0 tabular-nums ${delta > 0 ? "text-ok" : delta < 0 ? "text-danger" : "text-ink-faint"}`}>
+                                {bits.join(" ") || "—"}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : <span className="text-[10.5px] text-ink-faint">暂无流水</span>}
+                  </div>
+                </div>
+              )}
+              {/* 快捷补发 */}
+              <div className="flex flex-wrap gap-1.5 border-t border-line px-3.5 py-2">
+                <Button size="sm" variant="primary" disabled={!picked} onClick={() => void grant("points", 1)}>＋1 ★</Button>
+                <Button size="sm" disabled={!picked} onClick={() => void grant("points", 5)}>＋5 ★</Button>
+                <Button size="sm" disabled={!picked} onClick={() => void grant("eggs", 1)}>发蛋</Button>
+                <Button size="sm" disabled={!picked} onClick={() => void grant("shards", 5)}>发碎片</Button>
+              </div>
+            </>
+          )}
+        </aside>
+      </div>
+
+      {/* ④ 课堂高光 */}
+      <section className="rounded-[12px] border border-line bg-card px-3.5 py-2.5">
+        <div className="mb-2 flex items-center text-[12px] font-semibold">
+          课堂高光 <span className="ml-1.5 text-[10.5px] font-normal text-ink-faint">最近 {highlights.length} 条 · 课后复盘用</span>
+        </div>
+        {highlights.length ? (
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+            {highlights.map((h: PetHighlight) => (
+              <div key={h.id} className="flex items-center gap-2 rounded-[10px] border border-line bg-card-alt px-2.5 py-2">
+                <MiniPet petId={h.petId} size={28} />
+                <div className="min-w-0">
+                  <div className="truncate text-[11.5px] font-medium">{h.student} · {h.text || h.event}</div>
+                  <div className="truncate text-[10px] text-ink-faint">
+                    {h.rarity === "rare" ? "稀有" : h.rarity === "shine" ? "闪光" : "普通"}
+                    {h.petName ? ` · ${h.petName}` : ""}
+                  </div>
+                </div>
+                <span className="ml-auto shrink-0 text-[10px] tabular-nums text-ink-faint">
+                  {new Date(h.ts * 1000).toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit" })}
+                </span>
+              </div>
+            ))}
           </div>
-        ) : (
-          <div className="px-4 py-6 text-center text-[11px] text-ink-faint">
-            {picked ? `${picked} 暂无积分变化记录` : "暂无流水，发放奖励后会显示在这里"}
-          </div>
-        )}
+        ) : <div className="py-2 text-center text-[11px] text-ink-faint">本堂暂无高光事件</div>}
       </section>
 
       {msg ? (
         <div className="flex items-center gap-3 rounded-[8px] border border-danger/25 bg-danger-soft/50 px-3 py-2 text-[12px] leading-4 text-danger">
           <span className="min-w-0 flex-1">{msg}</span>
-          <button type="button" onClick={() => void load(picked)}
-            className="shrink-0 rounded border border-danger/40 px-2 py-0.5 text-[11px] hover:bg-danger/10">
-            立即重试
-          </button>
+          <button type="button" onClick={() => void load()}
+            className="shrink-0 rounded border border-danger/40 px-2 py-0.5 text-[11px] hover:bg-danger/10">重试</button>
         </div>
       ) : null}
 
       <PetRulesDrawer open={rulesOpen} onClose={() => setRulesOpen(false)} config={config}
-        onSaved={(c) => { setConfig(c); void load(picked); }} />
-      <PetAccessDrawer open={accessOpen} onClose={() => setAccessOpen(false)} config={config}
-        onSaved={(c) => { setConfig(c); void load(picked); }} />
+        onSaved={(c) => { setConfig(c); void load(); }} />
+      <PetCatalogDrawer open={catalogOpen} onClose={() => setCatalogOpen(false)} />
     </div>
   );
 }

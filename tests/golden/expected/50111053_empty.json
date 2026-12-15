@@ -1,0 +1,35 @@
+{
+  "total": 10.0,
+  "got": 0.0,
+  "error": "",
+  "steps": [
+    {
+      "desc": "重命名为“成绩表”；单元格计算公式计算；区域-水平对齐方式",
+      "score": 10.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "重命名为“成绩表”",
+          "op": "选择SHEET",
+          "expect": "成绩表",
+          "actual": "Sheet1、Sheet2、Sheet3"
+        },
+        {
+          "ok": false,
+          "label": "单元格计算公式计算",
+          "op": "公式计算",
+          "expect": "标准公式 =D?*20%+E?*30%+F?*50%（12 个单元格）",
+          "actual": "0/12 个单元格正确；首个不符：G2=None（应为 =D2*20%+E2*30%+F2*50%）"
+        },
+        {
+          "ok": false,
+          "label": "区域-水平对齐方式",
+          "op": "区域水平对齐",
+          "expect": "A1:G13 为居中",
+          "actual": "0/91 个单元格正确；实际 None、justify"
+        }
+      ]
+    }
+  ]
+}

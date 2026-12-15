@@ -1,0 +1,35 @@
+{
+  "total": 10.0,
+  "got": 0.0,
+  "error": "",
+  "steps": [
+    {
+      "desc": "工作表重命名；单元格计算公式计算；区域-水平对齐方式",
+      "score": 10.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "工作表重命名",
+          "op": "选择SHEET",
+          "expect": "统计表",
+          "actual": "Sheet1"
+        },
+        {
+          "ok": false,
+          "label": "单元格计算公式计算",
+          "op": "公式计算",
+          "expect": "标准公式 =B?-C?（3 个单元格）",
+          "actual": "0/3 个单元格正确；首个不符：D3=None（应为 =B3-C3）"
+        },
+        {
+          "ok": false,
+          "label": "区域-水平对齐方式",
+          "op": "区域水平对齐",
+          "expect": "A2:D5 为居中",
+          "actual": "0/16 个单元格正确；实际 None"
+        }
+      ]
+    }
+  ]
+}

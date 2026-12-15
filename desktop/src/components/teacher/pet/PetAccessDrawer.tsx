@@ -1,4 +1,6 @@
-/* 教师端宠物权限抽屉（5.3.3）：总开关 / 开放时段 / 单项操作权限。 */
+/* 【5.8.4 已下线，仅留档】教师端宠物权限抽屉。
+ * 权限已彻底简化为页头一个开关；时段与单项操作全部移除。
+ * 新代码不要用本组件，改用 PetPage 状态条的 petApi.setAccess()。 */
 import { useEffect, useState } from "react";
 import { Badge, Button, Switch, TextInput } from "@/components/ui/kit";
 import { Drawer } from "@/components/ui/feedback";

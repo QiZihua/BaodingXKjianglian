@@ -1,0 +1,26 @@
+{
+  "format": "xk-golden-cases/1",
+  "note": "判分金标用例：empty=原始素材直接判分；partial=按题面做一部分操作，必须拿到部分得分。expected/ 由 tools/golden_grade.py --record 生成。",
+  "cases": [
+    {"qid": 301001, "subject": "word", "states": ["empty", {"name": "partial", "mutator": {"name": "word_bold_para1"}}]},
+    {"qid": 301002, "subject": "word", "states": ["empty"]},
+    {"qid": 301003, "subject": "word", "states": ["empty"]},
+    {"qid": 301004, "subject": "word", "states": ["empty"]},
+    {"qid": 301005, "subject": "word", "states": ["empty"]},
+    {"qid": 301006, "subject": "word", "states": ["empty"]},
+    {"qid": 301007, "subject": "word", "states": ["empty"]},
+    {"qid": 301008, "subject": "word", "states": ["empty"]},
+    {"qid": 50111045, "subject": "excel", "states": ["empty", {"name": "partial", "mutator": {"name": "excel_rename_sheet", "title": "收费表"}}]},
+    {"qid": 50111046, "subject": "excel", "states": ["empty"]},
+    {"qid": 50111049, "subject": "excel", "states": ["empty"]},
+    {"qid": 50111051, "subject": "excel", "states": ["empty"]},
+    {"qid": 50111052, "subject": "excel", "states": ["empty"]},
+    {"qid": 50111053, "subject": "excel", "states": ["empty"]},
+    {"qid": 407001, "subject": "ppt", "states": ["empty"]},
+    {"qid": 410001, "subject": "ppt", "states": ["empty"]},
+    {"qid": 41132001, "subject": "ppt", "states": ["empty"]},
+    {"qid": 41133001, "subject": "ppt", "states": ["empty"]},
+    {"qid": 413001, "subject": "ppt", "states": ["empty"]},
+    {"qid": 423001, "subject": "ppt", "states": ["empty", {"name": "partial", "mutator": {"name": "ppt_title_font", "font": "楷体", "size": 66, "color": "00B050"}}]}
+  ]
+}

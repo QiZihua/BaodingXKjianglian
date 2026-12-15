@@ -1,0 +1,70 @@
+{
+  "total": 10.0,
+  "got": 0.0,
+  "error": "",
+  "steps": [
+    {
+      "desc": "插入图片",
+      "score": 2.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "插入图片",
+          "op": "Ppt-选定对象",
+          "expect": "对象代码 13",
+          "actual": "该页没有"
+        }
+      ]
+    },
+    {
+      "desc": "设置动画；方向-自底部；插入幻灯片；幻灯片版式；插入文本框；输入内容",
+      "score": 8.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "设置动画",
+          "op": "Ppt2003-自定义动画-动画参数（属性类型//属性值）",
+          "expect": "22",
+          "actual": "该页没有动画"
+        },
+        {
+          "ok": false,
+          "label": "方向-自底部",
+          "op": "Ppt2003-自定义动画-动画参数（属性类型//属性值）",
+          "expect": "3",
+          "actual": "该页没有动画"
+        },
+        {
+          "ok": false,
+          "label": "插入幻灯片",
+          "op": "Ppt-选定幻灯片",
+          "expect": "第 4 页存在",
+          "actual": "共 3 页"
+        },
+        {
+          "ok": false,
+          "label": "幻灯片版式",
+          "op": "Ppt-幻灯片版式",
+          "expect": "版式代码 12",
+          "actual": "实际 1（标题幻灯片）"
+        },
+        {
+          "ok": false,
+          "label": "插入文本框",
+          "op": "Ppt-选定对象",
+          "expect": "对象代码 17",
+          "actual": "该页没有"
+        },
+        {
+          "ok": false,
+          "label": "输入内容",
+          "op": "Ppt-对象中选定文字块",
+          "expect": "春节",
+          "actual": "该页没有文字对象"
+        }
+      ]
+    }
+  ]
+}

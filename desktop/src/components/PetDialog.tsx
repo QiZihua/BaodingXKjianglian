@@ -182,10 +182,9 @@ export default function PetDialog({
 
       {access?.locked ? (
         <div className="mt-3 rounded-[12px] border border-warn bg-warn-soft px-3 py-2 text-[12px]">
-          <b>{access.reason || "老师已暂停宠物操作"}</b>
+          <b>{access.reason || "功能未解禁，请在老师指导下使用"}</b>
           <div className="text-[11px] text-ink-sub">
-            你仍可查看钱包、图鉴和成长记录；恢复操作后会收到提示。
-            {access.nextOpenText ? ` 下次开放 ${access.nextOpenText}。` : ""}
+            老师已暂停宠物操作，暂时不能抽卡 / 养成 / 兑换；已获得的星和宠物会保留，解禁后即可继续。
           </div>
         </div>
       ) : null}

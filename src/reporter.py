@@ -21,7 +21,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import config, diaglog, netproto, util
+from . import auth_session, config, diaglog, netproto, util
 
 _SETTINGS = "monitor.json"
 _lock = threading.Lock()
@@ -65,6 +65,34 @@ _PEND_LOCK = threading.Lock()
 _PEND_FILE = "pending_reports.json"
 _last_report_ok = 0.0    # 最近一次成绩确认送达
 _last_report_fail = 0.0  # 最近一次成绩发送失败
+
+# ---- P0-3：教师端下发的会话票据 --------------------------------------
+# 票据随 roster_check_ack / poll_ack 下发，学生端用它给 report / pet_op
+# 签名。票据本身也会写进待发队列的报文里，重启后补发仍能验签。
+_session = {}
+
+
+def _remember_session(rep):
+    """从轮询/登记回包里取出会话票据并缓存。"""
+    global _session
+    if not isinstance(rep, dict):
+        return
+    sess = rep.get("session")
+    if not isinstance(sess, dict):
+        return
+    if not sess.get("ticket") or not sess.get("salt"):
+        return
+    _session = {"ticket": sess["ticket"], "salt": sess["salt"],
+                "exp": int(sess.get("exp") or 0)}
+
+
+def _attach_auth(payload, fields_fn):
+    """给写操作附上票据与报文摘要；没有票据就保持旧版报文形状（灰度）。"""
+    if not _session.get("ticket") or not _session.get("salt"):
+        return payload
+    payload["ticket"] = _session["ticket"]
+    payload["sig"] = auth_session.sign(_session["salt"], fields_fn(payload))
+    return payload
 
 
 def _pend_path():
@@ -332,6 +360,8 @@ def roster_lookup(klass_name, student, timeout=0.8):
             port=t[1], timeout=timeout)
     except Exception:
         return None
+    if isinstance(rep, dict):
+        _remember_session(rep)
     return rep if isinstance(rep, dict) else None
 
 
@@ -446,10 +476,25 @@ def report(qid, subject, score, total, detail=None):
         "rid": "%s-%s-%d-%s" % (host_name(), qid, int(time.time()),
                                 uuid.uuid4().hex[:8]),
     }
+    _attach_auth(payload, auth_session.report_fields)
     # ★ 先落盘再发：判分本机照常出分，但成绩不会因为一次网络抖动永久丢失。
     _pend_add(payload)
     threading.Thread(target=_send, args=(payload,),
                      daemon=True, name="xk-report").start()
+
+
+def _ensure_auth(payload, t):
+    """后台补发时若还没有票据，先借一次轮询拿到，再给报文签名。"""
+    if payload.get("type") != "report" or payload.get("ticket"):
+        return
+    try:
+        rep = netproto.send_report(
+            t[0], _me("poll"), port=t[1], timeout=netproto.POLL_TIMEOUT)
+        _remember_session(rep)
+        _attach_auth(payload, auth_session.report_fields)
+        _pend_save()          # 把补签结果同步到待发队列文件
+    except Exception:
+        pass
 
 
 def _ack_ok(rep, rid):
@@ -472,6 +517,7 @@ def _send(payload):
         t = resolve()
         if not t:
             return
+        _ensure_auth(payload, t)
         rep = netproto.send_report(t[0], payload, port=t[1])
         if _ack_ok(rep, rid):
             mark_ok()          # 真收到回包才算"在线"（见 _last_ok）
@@ -501,6 +547,7 @@ def flush_pending_reports(limit=5):
             t = resolve()
             if not t:
                 break
+            _ensure_auth(payload, t)
             rep = netproto.send_report(t[0], payload, port=t[1])
             if not _ack_ok(rep, rid):
                 break                 # 教师端还在忙，下轮再试
@@ -610,6 +657,7 @@ def start_call_watch(on_calls, on_help=None, on_assign=None, on_ban=None,
                             timeout=netproto.POLL_TIMEOUT)
                         if isinstance(rep, dict) and rep.get("type") == "poll_ack":
                             _last_poll = time.time()
+                            _remember_session(rep)   # P0-3：每轮换一张新票据
                             mark_ok()          # 轮询成功 = 教师端在线（状态栏的心跳）
                             # 连上了就顺手把之前没送达的成绩补发（每轮最多 5 条）
                             try:
@@ -715,6 +763,7 @@ def pet_op(action, **kwargs):
         for k, v in kwargs.items():
             if v is not None:
                 payload[k] = v
+        _attach_auth(payload, auth_session.pet_fields)
         rep = netproto.send_report(t[0], payload, port=t[1], timeout=2.0)
         if isinstance(rep, dict) and rep.get("type") == "pet_ack":
             result = rep.get("result") or {}
@@ -818,6 +867,7 @@ def poll_once(timeout=None):
         rep = netproto.send_report(t[0], _me("poll"), port=t[1],
                                    timeout=timeout or netproto.POLL_TIMEOUT)
         if isinstance(rep, dict) and rep.get("type") == "poll_ack":
+            _remember_session(rep)
             return rep
     except Exception:
         pass

@@ -1,0 +1,70 @@
+{
+  "total": 10.0,
+  "got": 0.0,
+  "error": "",
+  "steps": [
+    {
+      "desc": "对齐方式",
+      "score": 2.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "对齐方式",
+          "op": "段落-对齐方式",
+          "expect": "center",
+          "actual": "0/1 段符合；人生如水，流过大江南北；（实测 默认）"
+        }
+      ]
+    },
+    {
+      "desc": "标题字体",
+      "score": 2.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "标题字体",
+          "op": "文本块-文本块字体名称",
+          "expect": "楷体",
+          "actual": "0/1 处符合；实测 无"
+        }
+      ]
+    },
+    {
+      "desc": "添加下划线",
+      "score": 2.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "添加下划线",
+          "op": "文本块-文本块UNDERLINE",
+          "expect": "1",
+          "actual": "0/3 处符合；实测 下划线代码=0"
+        }
+      ]
+    },
+    {
+      "desc": "分为两栏；添加分割线",
+      "score": 4.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "分为两栏",
+          "op": "文档-分栏格式",
+          "expect": "-1/1/2.0",
+          "actual": "实测 栏数=None 间距=425 分隔=None"
+        },
+        {
+          "ok": false,
+          "label": "添加分割线",
+          "op": "文档-分栏格式",
+          "expect": "-1/5/-1.0",
+          "actual": "实测 栏数=None 间距=425 分隔=None"
+        }
+      ]
+    }
+  ]
+}

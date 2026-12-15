@@ -1,0 +1,70 @@
+{
+  "total": 10.0,
+  "got": 4.0,
+  "error": "",
+  "steps": [
+    {
+      "desc": "插入竖排文本框",
+      "score": 2.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "插入竖排文本框",
+          "op": "选定对象",
+          "expect": "类型17 文字=成功者",
+          "actual": "未找到；文档里没有任何图框对象"
+        }
+      ]
+    },
+    {
+      "desc": "第一段加粗",
+      "score": 4.0,
+      "got": 4.0,
+      "checks": [
+        {
+          "ok": true,
+          "label": "第一段加粗",
+          "op": "文本块-文本块BOLD",
+          "expect": "True",
+          "actual": "1/1 处符合；实测 True"
+        },
+        {
+          "ok": true,
+          "label": "倾斜",
+          "op": "文本块-文本块ITALIC",
+          "expect": "True",
+          "actual": "1/1 处符合；实测 True"
+        }
+      ]
+    },
+    {
+      "desc": "对齐方式-右对齐",
+      "score": 2.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "对齐方式-右对齐",
+          "op": "段落-对齐方式",
+          "expect": "right",
+          "actual": "0/1 段符合；养猴子的人却说，这种食物（实测 默认）"
+        }
+      ]
+    },
+    {
+      "desc": "文本块字符间距",
+      "score": 2.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "文本块字符间距",
+          "op": "文本块-文本块字符间距",
+          "expect": "1.5",
+          "actual": "0/2 处符合；实测 None磅"
+        }
+      ]
+    }
+  ]
+}

@@ -76,7 +76,7 @@ export default function PetShopPage({ state, busy, onBuy, onUse }: Props) {
   const grantText = (it: PetPendingItem): string => {
     const g = it.granted || {};
     const bits: string[] = [];
-    if (g.drawCount) bits.push(`抽奖 × ${g.drawCount}`);
+    if (g.draws) bits.push(`抽盲盒 × ${g.draws}（点使用当场抽）`);
     if (g.points) bits.push(`星 × ${g.points}`);
     if (g.eggs) bits.push(`宠物蛋 × ${g.eggs}`);
     if (g.petId) bits.push(`宠物 ${g.petId}`);
@@ -175,7 +175,7 @@ export default function PetShopPage({ state, busy, onBuy, onUse }: Props) {
 
           <div className="mb-3 text-[12px] leading-5 text-ink-sub">
             兑换先扣碎片并放入上方「我的兑换」，
-            <b className="text-ink">点「使用」后</b>星 / 抽奖次数 / 宠物蛋才会真正到账。
+            <b className="text-ink">点「使用」后</b>星 / 宠物蛋 / 一次盲盒抽奖才会真正到账。
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {items.map((item) => {

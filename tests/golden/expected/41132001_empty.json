@@ -1,0 +1,35 @@
+{
+  "total": 10.0,
+  "got": 0.0,
+  "error": "",
+  "steps": [
+    {
+      "desc": "插入图片",
+      "score": 5.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "插入图片",
+          "op": "Ppt-选定对象",
+          "expect": "对象代码 13",
+          "actual": "该页没有"
+        }
+      ]
+    },
+    {
+      "desc": "幻灯片背景设置",
+      "score": 5.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "幻灯片背景设置",
+          "op": "Ppt-幻灯片背景颜色-预设",
+          "expect": "预设 1",
+          "actual": "该页背景不是渐变填充"
+        }
+      ]
+    }
+  ]
+}

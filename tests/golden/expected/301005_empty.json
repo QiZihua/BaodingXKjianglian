@@ -1,0 +1,63 @@
+{
+  "total": 10.0,
+  "got": 0.0,
+  "error": "",
+  "steps": [
+    {
+      "desc": "标题字体",
+      "score": 2.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "标题字体",
+          "op": "文本块-文本块字体名称",
+          "expect": "楷体",
+          "actual": "0/1 处符合；实测 ['宋体']"
+        }
+      ]
+    },
+    {
+      "desc": "对齐方式",
+      "score": 2.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "对齐方式",
+          "op": "段落-对齐方式",
+          "expect": "center",
+          "actual": "0/1 段符合；春天是充满希望的季节，夏（实测 默认）"
+        }
+      ]
+    },
+    {
+      "desc": "添加下划线；字符间距",
+      "score": 6.0,
+      "got": 0.0,
+      "checks": [
+        {
+          "ok": false,
+          "label": "倾斜",
+          "op": "文本块-文本块ITALIC",
+          "expect": "True",
+          "actual": "0/1 处符合；实测 False"
+        },
+        {
+          "ok": false,
+          "label": "添加下划线",
+          "op": "文本块-文本块UNDERLINE",
+          "expect": "1",
+          "actual": "0/1 处符合；实测 下划线代码=0"
+        },
+        {
+          "ok": false,
+          "label": "字符间距",
+          "op": "文本块-文本块字符间距",
+          "expect": "1.5",
+          "actual": "0/1 处符合；实测 None磅"
+        }
+      ]
+    }
+  ]
+}

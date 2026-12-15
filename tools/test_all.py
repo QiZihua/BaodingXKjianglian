@@ -29,6 +29,13 @@ SUITES = [
     ("5.6.0 三功能接口", "tools/test_560_api.py"),
     ("5.6.0 学生端 op 分发", "tools/test_560_op.py"),
     ("5.6.0 内核重启修复", "tools/test_560_restart_fix.py"),
+    # P0-3：19100 会话票据 / 摘要 / 合理性 / 去重
+    ("19100 鉴权加固", "tools/test_auth_19100.py"),
+    # 原先游离在统一入口之外，登记后“统一回归”名副其实
+    ("计时与起点", "tools/verify_timer.py"),
+    ("彩蛋文案一致性", "tools/verify_eggs.py"),
+    # P0-2：20 题判分金标（含 3 条真实部分得分用例）
+    ("判分金标 20 题", "tools/golden_grade.py"),
 ]
 UI_SUITES = [
     ("上课弹窗 UI", "tmp-ui/test_forms.py"),

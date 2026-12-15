@@ -17,16 +17,18 @@ export type PetCelebration = {
   id: number; student: string; seatNo: number; petId: string; petName: string;
   rarity: string; event: string; text: string; ts: number; duration: number;
 };
+/** 5.8.4：权限彻底简化为一个开关。旧字段mode/windows/ops已下线，
+ * 保留可选声明只为兼容旧内核回包，新页面不再读它们。 */
 export type PetAccessState = {
   enabled: boolean;
-  mode: "always" | "windows" | "manual";
   locked: boolean;
   reason: string;
-  ops: Record<string, boolean>;
-  windows: { start: string; end: string }[];
-  nextOpenAt: number;
-  nextOpenText: string;
   updatedAt: number;
+  mode?: "always" | "windows" | "manual";
+  ops?: Record<string, boolean>;
+  windows?: { start: string; end: string }[];
+  nextOpenAt?: number;
+  nextOpenText?: string;
 };
 export type PetState = {
   wallet: PetWallet; owned: PetOwned[]; catalog: PetCatalogItem[];
@@ -42,8 +44,36 @@ export type PetResult = {
   toAttrs?: Record<string, number>; pet?: PetOwned;
 };
 export type PetOverviewRow = {
-  klass: string; student: string; points: number; shards: number; eggs: number;
+  klass: string; student: string; seat?: string; points: number; shards: number; eggs: number;
   equippedPetId: string; pets: number; maxLevel: number;
+};
+
+/* ------------------------------------------------------------------
+   5.8.4 教师端宠物页：真聚合 dashboard / 学生卡 / 高光
+   ------------------------------------------------------------------ */
+export type PetMetrics = {
+  pointsOut: number; receivers: number; perCapita: number; rosterTotal: number;
+  idle: number; catalog: number; rare: number; shine: number; newThisWeek: number;
+  eggs: number; eggPeople: number; pending: number;
+};
+export type PetHighlight = {
+  id: number; student: string; petId: string; petName: string;
+  rarity: string; event: string; text: string; ts: number;
+};
+export type PetDashboard = {
+  metrics: PetMetrics; rows: PetOverviewRow[];
+  highlights: PetHighlight[];
+  config: Record<string, unknown>;
+  updatedAt: number; catalogVersion: number;
+};
+export type PetStudentDetail = {
+  student: string; klass: string; wallet: PetWallet;
+  owned: PetOwned[];
+  bonds: { ok?: boolean; active?: { bondId: string; name: string; effect: Record<string, unknown> }[] } & Record<string, unknown>;
+  ledger: Record<string, unknown>[];
+};
+export type PetConfigLogItem = {
+  key: string; oldValue: string; newValue: string; operator: string; ts: number;
 };
 
 /* ------------------------------------------------------------------
@@ -108,8 +138,8 @@ export type PetPendingItem = {
   name: string;
   kind: string;
   ts: number;
-  /** 使用后将到账的内容 */
-  granted: { points?: number; eggs?: number; drawCount?: number; petId?: string };
+  /** 使用后将到账的内容（5.8.4：draws=当场兑现一次抽奖） */
+  granted: { points?: number; eggs?: number; draws?: number; petId?: string };
 };
 export type PetOpResult = PetResult & { message?: string };
 
@@ -321,7 +351,7 @@ const normalizePending = (v: unknown, i: number): PetPendingItem => {
     granted: {
       points: Math.max(0, Math.round(rawNum(pick(g, ["points"]), 0))),
       eggs: Math.max(0, Math.round(rawNum(pick(g, ["eggs"]), 0))),
-      drawCount: Math.max(0, Math.round(rawNum(pick(g, ["drawCount"]), 0))),
+      draws: Math.max(0, Math.round(rawNum(pick(g, ["draws", "drawCount"]), 0))),
       petId: rawText(pick(g, ["petId"])),
     },
   };
@@ -387,6 +417,21 @@ export const petApi = {
   setConfig: (values: Record<string, unknown>) =>
     request<Record<string, unknown>>("/api/teacher/pet/config", {
       method: "PUT", body: JSON.stringify(values),
+    }),
+  /* 5.8.4：宠物页聚合接口 */
+  dashboard: (klass: string, scope: "session" | "all" = "session") =>
+    request<PetDashboard>(`/api/teacher/pet/dashboard?klass=${encodeURIComponent(klass)}&scope=${scope}`),
+  studentDetail: (klass: string, student: string, scope: "session" | "all" = "session") =>
+    request<PetStudentDetail>(`/api/teacher/pet/student?klass=${encodeURIComponent(klass)}`
+      + `&student=${encodeURIComponent(student)}&scope=${scope}`),
+  highlights: (klass: string, scope: "session" | "all" = "session") =>
+    request<{ items: PetHighlight[] }>(`/api/teacher/pet/highlights?klass=${encodeURIComponent(klass)}&scope=${scope}`),
+  configLog: (limit = 5) =>
+    request<{ items: PetConfigLogItem[] }>(`/api/teacher/pet/config-log?limit=${limit}`),
+  /** 5.8.4：只改总开关，一次点击即生效，不触发整包规则保存 */
+  setAccess: (enabled: boolean) =>
+    request<{ enabled: boolean }>("/api/teacher/pet/access", {
+      method: "PUT", body: JSON.stringify({ enabled }),
     }),
   grant: (body: { klass: string; student: string; kind: string; amount?: number; petId?: string; reason?: string }) =>
     post<PetResult>("/api/teacher/pet/grant", body),
@@ -464,27 +509,37 @@ export function petOpAllowed(access: PetAccessState | undefined, op: string): bo
 }
 
 /** 禁用原因：优先服务端 reason，再退回单项关闭说明 */
-export function petLockReason(access: PetAccessState | undefined, op: string): string {
+export function petLockReason(access: PetAccessState | undefined, _op?: string): string {
   if (!access) return "";
   if (access.locked || access.enabled === false) {
-    return access.reason || "老师已暂停宠物操作";
+    return access.reason || "功能未解禁，请在老师指导下使用";
   }
-  if (access.ops?.[op] === false) return "老师已关闭这项操作";
+  if (access.ops?.[_op || ""] === false) return "老师已关闭这项操作";
   return "";
 }
 
-/** 教师端流水 kind → 老师看得懂的动作 */
-export function formatLedgerKind(kind: string, detail?: Record<string, unknown>): string {
-  const d = detail || {};
+/** 教师端流水 kind → 老师看得懂的动作。
+ *  ★ 5.8.4 A1：后端 pet_ledger 已把 detail 解析成对象，这里直接读 egg/petId；
+ *  ★ 5.8.4 A2：补齐 5.6.0 后新增的 task_claim / shop_buy / shop_use。 */
+export function formatLedgerKind(kind: string, detail?: unknown): string {
+  const d: unknown = detail || {};
+  // 旧内核可能仍回 JSON 字符串，兜底再解一次，避免显示成英文/错文案
+  const obj: Record<string, unknown> = typeof d === "string"
+    ? (() => { try { return JSON.parse(d) || {}; } catch { return {}; } })()
+    : rawObject(d);
+  const name = (v: unknown) => (v ? String(v) : "");
   switch (kind) {
-    case "points_in": return "全对得星";
-    case "draw": return d.egg ? "抽到宠物蛋" : "抽奖得碎片";
-    case "open_egg": return d.petId ? `开蛋 → ${String(d.petId)}` : "开蛋";
-    case "train": return "培养属性 +1";
-    case "upgrade": return d.success ? "进化成功" : "进化未成功";
-    case "exchange": return d.petId ? "碎片兑换宠物" : "碎片换盲盒";
-    case "inherit": return "培养继承（80%）";
-    case "grant": return "教师发放";
+    case "points_in": return "第 N 题全对";
+    case "draw": return obj.egg ? "抽奖 → 宠物蛋" : "抽奖 → 碎片";
+    case "open_egg": return obj.petId ? `孵化 → ${name(obj.petName || obj.petId)}` : "孵化宠物蛋";
+    case "train": return "培养 · 属性 +1";
+    case "upgrade": return obj.success === false ? "进化未成功" : "进化成功";
+    case "exchange": return obj.petId ? `碎片兑换 → ${name(obj.petName || obj.petId)}` : "碎片换盲盒";
+    case "inherit": return `培养继承（80%）→ ${name(obj.to || obj.toPetId)}`;
+    case "grant": return "教师补发";
+    case "task_claim": return `领取任务${name(obj.title) ? `「${name(obj.title)}」` : ""}`;
+    case "shop_buy": return `兑换${name(obj.name || obj.sku) ? `「${name(obj.name || obj.sku)}」` : "商品"}`;
+    case "shop_use": return `使用${name(obj.name || obj.sku) ? `「${name(obj.name || obj.sku)}」` : "兑换券"}`;
     default: return kind || "其他";
   }
 }

@@ -20,9 +20,11 @@ log = logging.getLogger("xk.pet")
 
 __all__ = (
     "pet_wallet", "pet_owned", "pet_ledger", "pet_config",
-    "pet_set_config", "pet_award_points", "pet_draw", "pet_open_egg",
+    "pet_set_config", "pet_config_log", "pet_award_points", "pet_draw",
+    "pet_draw_free", "pet_open_egg",
     "pet_train", "pet_upgrade", "pet_equip", "pet_exchange", "pet_inherit",
     "pet_grant", "pet_access_state", "pet_overview", "pet_recent_celebrations",
+    "pet_dashboard", "pet_student", "pet_highlights",
 )
 
 DEFAULTS = {
@@ -59,14 +61,10 @@ DEFAULTS = {
     # Lv20 需要约 1750 星（一学期 500 题只能到 Lv5~6），20 级形同虚设；10 级可达成
     "level_max": 10,
     "celebrate_seconds": 10,
-    # 5.3.3 操作权限：总开关 > 时段 > 单项操作
+    # 5.8.4 权限简化：去掉开放时段与单项操作，只留一个总开关。
+    # 老库里残留的 access_mode / access_windows / access_ops 一律忽略，
+    # pet_access_state 不再读它们；学生端只有"能进 / 不能进"两种状态。
     "access_enabled": True,
-    "access_mode": "always",
-    "access_windows": [],
-    "access_ops": {
-        "draw": True, "hatch": True, "train": True,
-        "evolve": True, "inherit": True, "equip": True,
-    },
     "access_updated_at": 0,
 }
 
@@ -101,62 +99,23 @@ def pet_config(_db) -> dict:
 
 
 def pet_access_state(_db, now=None) -> dict:
-    """5.3.3：按当前时间派生宠物操作权限。
+    """5.8.4：权限彻底简化为**一个开关**。
 
-    总开关 > 时段 > 单项操作。学生端 poll 只拿派生结果，不自行判定服务端权限。
+    老师只有一个决定："这个班现在能不能碰宠物"。开放时段、单项操作全部
+    下线（老库里残留的那些字段一律不再读取）。学生端点右上角入口时，
+    前端按 locked 弹"功能未解禁…"且不进页面；服务端 pet_op 也认同一个
+    派生结果，绕过 UI 直连 19100 一样动不了钱包。
+
+    返回字段保持旧形状的子集（enabled / locked / reason / updatedAt），
+    mode/ops/windows/nextOpen* 不再产出 —— 老前端读到 undefined 时按
+    "没有单项限制"处理，不会把学生误锁在外面。
     """
     cfg = pet_config(_db)
-    now = int(now or time.time())
-    tm = time.localtime(now)
-    now_min = tm.tm_hour * 60 + tm.tm_min
-    ops = dict(DEFAULTS["access_ops"])
-    if isinstance(cfg.get("access_ops"), dict):
-        ops.update(cfg["access_ops"])
-    mode = str(cfg.get("access_mode") or "always")
-    windows = cfg.get("access_windows") or []
-    if not isinstance(windows, list):
-        windows = []
     enabled = bool(cfg.get("access_enabled", True))
-
-    def minute_of(text):
-        try:
-            h, m = str(text).split(":")
-            return int(h) * 60 + int(m)
-        except Exception:
-            return -1
-
-    valid = []
-    for item in windows:
-        if not isinstance(item, dict):
-            continue
-        s, e = minute_of(item.get("start")), minute_of(item.get("end"))
-        if s >= 0 and e > s:
-            valid.append((s, e, item))
-
-    locked, reason = False, ""
-    next_at, next_text = 0, ""
-    if not enabled or mode == "manual":
-        locked, reason = True, "老师已暂停宠物操作"
-    elif mode == "windows":
-        active = next((w for w in valid if w[0] <= now_min < w[1]), None)
-        if not active:
-            locked, reason = True, "当前不在开放时段"
-            if valid:
-                upcoming = next((w for w in sorted(valid) if w[0] > now_min), sorted(valid)[0])
-                midnight = time.mktime((tm.tm_year, tm.tm_mon, tm.tm_mday, 0, 0, 0, 0, 0, -1))
-                next_at = int(midnight + upcoming[0] * 60)
-                if next_at <= now:
-                    next_at += 86400
-                nxt = time.localtime(next_at)
-                next_text = "%02d:%02d–%02d:%02d" % (
-                    upcoming[0] // 60, upcoming[0] % 60,
-                    upcoming[1] // 60, upcoming[1] % 60)
-                reason = "当前不在开放时段 · 下次开放 " + next_text
-
     return {
-        "enabled": enabled, "mode": mode, "locked": locked,
-        "reason": reason, "ops": ops, "windows": windows,
-        "nextOpenAt": next_at, "nextOpenText": next_text,
+        "enabled": enabled,
+        "locked": not enabled,
+        "reason": "" if enabled else "功能未解禁，请在老师指导下使用",
         "updatedAt": int(cfg.get("access_updated_at") or 0),
     }
 
@@ -210,25 +169,10 @@ def _valid_pet_config(values: dict):
                 got[k] = int(v)
             clean[key] = got
         elif key == "access_enabled":
+            # 5.8.4：权限只剩这一个开关。旧客户端可能仍发 access_mode /
+            # access_windows / access_ops —— 它们已不在 DEFAULTS，直接被忽略。
             if not isinstance(val, bool):
                 return None, key
-            clean[key] = val
-        elif key == "access_mode":
-            if str(val) not in ("always", "windows", "manual"):
-                return None, key
-            clean[key] = str(val)
-        elif key == "access_ops":
-            if not isinstance(val, dict) or any(k not in DEFAULTS["access_ops"] or not isinstance(v, bool)
-                                                for k, v in val.items()):
-                return None, key
-            clean[key] = dict(val)
-        elif key == "access_windows":
-            if not isinstance(val, list):
-                return None, key
-            for w in val:
-                if not isinstance(w, dict) or not re.fullmatch(r"\d{1,2}:\d{2}", str(w.get("start") or "")) \
-                        or not re.fullmatch(r"\d{1,2}:\d{2}", str(w.get("end") or "")):
-                    return None, key
             clean[key] = val
         elif key == "access_updated_at":
             clean[key] = int(val or 0)
@@ -239,7 +183,11 @@ def _valid_pet_config(values: dict):
 
 
 def pet_set_config(_db, values: dict, operator="teacher") -> dict:
-    """教师端改配置；只接受已知键与合法范围，值落 JSON。"""
+    """教师端改配置；只接受已知键与合法范围，值落 JSON。
+
+    5.8.4：每次真实变更写一条 pet_config_log（旧值 → 新值），供规则抽屉的
+    "变更记录"回溯。值没变就不记，避免 15 秒轮询/重复保存刷屏。
+    """
     if not isinstance(values, dict):
         return {"ok": False, "error": "BAD_CONFIG", "field": ""}
     clean, bad = _valid_pet_config(values)
@@ -250,13 +198,32 @@ def pet_set_config(_db, values: dict, operator="teacher") -> dict:
         clean.setdefault("access_updated_at", now)
     with _db._lock:
         for key, val in clean.items():
+            old = _cfg(_db, key)
+            old_json = json.dumps(old, ensure_ascii=False)
+            new_json = json.dumps(val, ensure_ascii=False)
+            if old_json == new_json:
+                continue
             _db.con.execute(
                 "INSERT INTO pet_config(key,value,updated_at,operator) VALUES(?,?,?,?)"
                 " ON CONFLICT(key) DO UPDATE SET value=excluded.value,"
                 " updated_at=excluded.updated_at, operator=excluded.operator",
-                (key, json.dumps(val, ensure_ascii=False), now, operator))
+                (key, new_json, now, operator))
+            _db.con.execute(
+                "INSERT INTO pet_config_log(key,old_value,new_value,operator,created_at)"
+                " VALUES(?,?,?,?,?)", (key, old_json, new_json, operator, now))
         _db.con.commit()
     return {"ok": True, "data": pet_config(_db)}
+
+
+def pet_config_log(_db, limit=5) -> list:
+    """规则变更记录（最近 N 条，倒序），只做展示，不参与任何判定。"""
+    rows = _db.q.execute(
+        "SELECT key,old_value,new_value,operator,created_at FROM pet_config_log"
+        " ORDER BY id DESC LIMIT ?", (max(1, min(50, int(limit or 5))),)).fetchall()
+    return [{
+        "key": r[0], "oldValue": r[1], "newValue": r[2],
+        "operator": r[3] or "", "ts": int(r[4] or 0),
+    } for r in rows]
 
 
 def _ensure_wallet(_db, klass, student):
@@ -318,16 +285,30 @@ def pet_ledger(_db, klass=None, student=None, limit=100, since=0) -> list:
     if since:
         w.append("created_at>=?"); args.append(int(since))
     where = (" WHERE " + " AND ".join(w)) if w else ""
-    args.append(max(1, min(500, int(limit or 100))))
+    # ★ 5.8.4 A5：上限提到 200（60 人班一屏能看全），仍封顶防止一次拉爆。
+    args.append(max(1, min(200, int(limit or 100))))
     rows = _db.q.execute(
         "SELECT id,klass,student,kind,delta_points,delta_shards,delta_eggs,"
         "ref_id,detail,operator,created_at FROM pet_ledger%s"
         " ORDER BY id DESC LIMIT ?" % where, args).fetchall()
-    return [{
-        "id": r[0], "klass": r[1], "student": r[2], "kind": r[3],
-        "points": r[4], "shards": r[5], "eggs": r[6], "refId": r[7],
-        "detail": r[8] or "", "operator": r[9], "ts": int(r[10] or 0),
-    } for r in rows]
+    out = []
+    for r in rows:
+        # ★ 5.8.4 A1：detail 从 JSON 字符串解析成对象返回，前端才能读到
+        # egg / petId 显示"抽到蛋 / 孵出什么"；detailText 保留原文兼容旧前端。
+        raw = r[8] or ""
+        try:
+            detail = json.loads(raw) if raw else {}
+            if not isinstance(detail, dict):
+                detail = {}
+        except (TypeError, ValueError):
+            detail = {}
+        out.append({
+            "id": r[0], "klass": r[1], "student": r[2], "kind": r[3],
+            "points": r[4], "shards": r[5], "eggs": r[6], "refId": r[7],
+            "detail": detail, "detailText": str(raw),
+            "operator": r[9], "ts": int(r[10] or 0),
+        })
+    return out
 
 
 def _ledger(_db, klass, student, kind, dpts=0, dshards=0, deggs=0,
@@ -384,56 +365,104 @@ def _celebrate(_db, klass, student, pet_id, event, text, seat_no=0):
             "duration": int(_cfg(_db, "celebrate_seconds") or 10)}
 
 
+def _draw_once(_db, klass, student, cost=0, field="", pay_label="stars", ref=""):
+    """结算一次抽奖（调用方已持有写锁、已校验余额）。
+
+    ``cost/field`` 只决定扣什么：``points`` 扣星、``shards`` 扣碎片；
+    传空字符串 = 不扣费（5.8.4 兑换券兑现）。出蛋率 / 保底 / 碎片补偿
+    三种来源共用同一段逻辑，避免"买券抽的"和"花星抽的"概率不一致。
+    """
+    cfg = pet_config(_db)
+    _ensure_wallet(_db, klass, student)
+    row = _db.con.execute(
+        "SELECT points,shards,eggs,draw_count,pity_count FROM pet_wallet"
+        " WHERE klass=? AND student=?", (klass or "", student)).fetchone()
+    pity = int(row[4] or 0) + 1
+    limit = max(1, int(cfg["pity_draws"] or 10))
+    forced = pity >= limit
+    egg = forced or random.random() < float(cfg["box_egg_rate"])
+    shards = 0
+    if egg:
+        pity = 0
+    else:
+        lo = max(0, int(cfg["box_shard_min"]))
+        hi = max(lo, int(cfg["box_shard_max"]))
+        shards = random.randint(lo, hi)
+    _ledger(_db, klass, student, "draw",
+            dpts=(-cost if field == "points" else 0),
+            dshards=((shards - cost) if field == "shards" else shards),
+            deggs=(1 if egg else 0), ref_id=ref,
+            detail={"pay": pay_label, "egg": egg, "forced": forced,
+                    "shards": shards, "cost": cost})
+    if field == "points":
+        _db.con.execute(
+            "UPDATE pet_wallet SET points=points-?,shards=shards+?,"
+            "eggs=eggs+?,draw_count=draw_count+1,pity_count=?,updated_at=?"
+            " WHERE klass=? AND student=?",
+            (cost, shards, 1 if egg else 0, pity,
+             int(time.time()), klass or "", student))
+    elif field == "shards":
+        _db.con.execute(
+            "UPDATE pet_wallet SET shards=shards-?+?,eggs=eggs+?,"
+            "draw_count=draw_count+1,pity_count=?,updated_at=?"
+            " WHERE klass=? AND student=?",
+            (cost, shards, 1 if egg else 0, pity,
+             int(time.time()), klass or "", student))
+    else:
+        # 免扣费（兑换券）：只补碎片、发蛋、推进保底
+        _db.con.execute(
+            "UPDATE pet_wallet SET shards=shards+?,eggs=eggs+?,"
+            "draw_count=draw_count+1,pity_count=?,updated_at=?"
+            " WHERE klass=? AND student=?",
+            (shards, 1 if egg else 0, pity,
+             int(time.time()), klass or "", student))
+    return {"egg": egg, "forced": forced, "shards": shards, "pityCount": pity}
+
+
 def pet_draw(_db, klass, student, pay="stars") -> dict:
-    """盲盒抽奖：10 星或 68 碎片；10 抽保底必蛋。"""
+    """盲盒抽奖：4 星或 16 碎片一次；每 2 抽保底必蛋。
+
+    ``pay`` 学生端只发 ``stars`` / ``shards``，其它值按碎片扣（旧客户端兼容）。
+    兑换券不在这里扣：由 ``shop_use`` 调 ``pet_draw_free`` 兑现。
+    """
     student = str(student or "").strip()
     if not student:
         return {"ok": False, "error": "EMPTY"}
     cfg = pet_config(_db)
-    cost = int(cfg["box_cost_stars"]) if pay == "stars" else int(cfg["box_shard_cost"])
-    field = "points" if pay == "stars" else "shards"
+    is_stars = pay == "stars"
+    cost = int(cfg["box_cost_stars"]) if is_stars else int(cfg["box_shard_cost"])
+    field = "points" if is_stars else "shards"
     ref = "draw:%s:%s" % (uuid.uuid4().hex, student)
     with _db._lock:
         _ensure_wallet(_db, klass, student)
         row = _db.con.execute(
             "SELECT points,shards,eggs,draw_count,pity_count FROM pet_wallet"
             " WHERE klass=? AND student=?", (klass or "", student)).fetchone()
-        if not row or int(row[0] if field == "points" else row[1]) < cost:
+        if not row or int(row[0] if is_stars else row[1]) < cost:
             return {"ok": False, "error": "NOT_ENOUGH", "need": cost}
-        pity = int(row[4] or 0) + 1
-        limit = int(cfg["pity_draws"] or 10)
-        forced = pity >= limit
-        egg = forced or random.random() < float(cfg["box_egg_rate"])
-        shards = 0
-        if egg:
-            pity = 0
-        else:
-            lo = max(0, int(cfg["box_shard_min"]))
-            hi = max(lo, int(cfg["box_shard_max"]))
-            shards = random.randint(lo, hi)
-        _ledger(_db, klass, student, "draw",
-                dpts=(-cost if field == "points" else 0),
-                dshards=(shards - cost if field == "shards" else shards),
-                deggs=(1 if egg else 0), ref_id=ref,
-                detail={"pay": pay, "egg": egg, "forced": forced, "shards": shards})
-        # 碎片奖励必须回写钱包：星支付时加 shards，碎片支付时扣成本后再回奖。
-        if field == "points":
-            _db.con.execute(
-                "UPDATE pet_wallet SET points=points-?,shards=shards+?,"
-                "eggs=eggs+?,draw_count=draw_count+1,pity_count=?,updated_at=?"
-                " WHERE klass=? AND student=?",
-                (cost, shards, 1 if egg else 0, pity,
-                 int(time.time()), klass or "", student))
-        else:
-            _db.con.execute(
-                "UPDATE pet_wallet SET shards=shards-?+?,eggs=eggs+?,"
-                "draw_count=draw_count+1,pity_count=?,updated_at=?"
-                " WHERE klass=? AND student=?",
-                (cost, shards, 1 if egg else 0, pity,
-                 int(time.time()), klass or "", student))
+        out = _draw_once(_db, klass, student, cost, field,
+                         "stars" if is_stars else "shards", ref)
         _db.con.commit()
-    return {"ok": True, "egg": egg, "forced": forced, "shards": shards,
-            "pityCount": pity, "wallet": pet_wallet(_db, klass, student)}
+    out.update({"ok": True, "wallet": pet_wallet(_db, klass, student)})
+    return out
+
+
+def pet_draw_free(_db, klass, student, ref="") -> dict:
+    """兑换券兑现：不扣星 / 碎片抽一次，概率与保底同 ``pet_draw``。
+
+    ★ 5.8.4 修复：兑换券以前发的是 ``draw_count``（累计抽奖次数统计），
+      没有任何地方消费 → 学生花 16 碎片买到"什么都没发生"。
+      现在券在「我的兑换」点使用即当场兑现一次抽奖，因果立刻可见。
+    """
+    student = str(student or "").strip()
+    if not student:
+        return {"ok": False, "error": "EMPTY"}
+    ref = ref or ("drawfree:%s:%s" % (uuid.uuid4().hex, student))
+    with _db._lock:
+        out = _draw_once(_db, klass, student, 0, "", "ticket", ref)
+        _db.con.commit()
+    out.update({"ok": True, "wallet": pet_wallet(_db, klass, student)})
+    return out
 
 
 def pet_open_egg(_db, klass, student, seat_no=0) -> dict:
@@ -750,23 +779,39 @@ def pet_grant(_db, klass, student, kind, amount=0, pet_id="", operator="teacher"
 
 
 def pet_overview(_db, klass=None, limit=50) -> dict:
-    """教师端班级榜：钱包 + 宠物数 + 最高等级。"""
+    """教师端班级榜：以**名单**为主表 LEFT JOIN 钱包。
+
+    5.8.4 A6：0 星学生（从没参与过宠物）也必须出现 —— 他们是老师最该
+    关注和提醒的一类，旧版 `FROM pet_wallet` 直接把这些人漏掉了。
+    5.8.4 A5：limit 上限 200，默认也给到 200，60 人班不再静默截人。
+    """
     w, args = [], []
     if klass:
-        w.append("w.klass=?"); args.append(klass)
+        w.append("who.klass=?"); args.append(klass)
     where = (" WHERE " + " AND ".join(w)) if w else ""
-    args.append(max(1, min(200, int(limit or 50))))
+    args.append(max(1, min(200, int(limit or 200))))
+    # 人源 = 名单 ∪ 钱包：名单保证 0 星学生在列，钱包保证"没导入名单但有成绩"
+    # 的老班级也不至于整页空白。UNION 天然去重（klass+student+seat 相同才合并，
+    # 因此钱包那条 seat 留空，名单里有座位的优先）。
     rows = _db.q.execute(
-        "SELECT w.klass,w.student,w.points,w.shards,w.eggs,w.equipped_pet_id,"
-        " COUNT(o.id),COALESCE(MAX(o.level),0) FROM pet_wallet w"
-        " LEFT JOIN pet_owned o ON o.klass=w.klass AND o.student=w.student"
-        + where + " GROUP BY w.klass,w.student ORDER BY w.points DESC LIMIT ?",
+        "SELECT who.klass,who.student,MAX(who.seat),"
+        " COALESCE(w.points,0),COALESCE(w.shards,0),COALESCE(w.eggs,0),"
+        " COALESCE(w.equipped_pet_id,''),COUNT(o.id),COALESCE(MAX(o.level),0)"
+        " FROM ("
+        "   SELECT klass,student,COALESCE(seat,'') AS seat FROM roster"
+        "   UNION"
+        "   SELECT klass,student,'' AS seat FROM pet_wallet"
+        " ) who"
+        " LEFT JOIN pet_wallet w ON w.klass=who.klass AND w.student=who.student"
+        " LEFT JOIN pet_owned o ON o.klass=who.klass AND o.student=who.student"
+        + where + " GROUP BY who.klass,who.student"
+        " ORDER BY COALESCE(w.points,0) DESC, who.student ASC LIMIT ?",
         args).fetchall()
     return {"items": [{
-        "klass": r[0], "student": r[1], "points": int(r[2] or 0),
-        "shards": int(r[3] or 0), "eggs": int(r[4] or 0),
-        "equippedPetId": r[5] or "", "pets": int(r[6] or 0),
-        "maxLevel": int(r[7] or 0),
+        "klass": r[0], "student": r[1], "seat": r[2] or "",
+        "points": int(r[3] or 0), "shards": int(r[4] or 0), "eggs": int(r[5] or 0),
+        "equippedPetId": r[6] or "", "pets": int(r[7] or 0),
+        "maxLevel": int(r[8] or 0),
     } for r in rows]}
 
 
@@ -785,4 +830,145 @@ def pet_recent_celebrations(_db, klass=None, since=0) -> list:
         "petId": r[4], "petName": r[5] or "", "rarity": r[6] or "",
         "event": r[7] or "", "text": r[8] or "", "ts": int(r[9] or 0),
         "duration": int(_cfg(_db, "celebrate_seconds") or 10),
+    } for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# 5.8.4 教师端宠物页：真聚合接口
+# ---------------------------------------------------------------------------
+def pet_dashboard(_db, klass=None, since=0, limit=200) -> dict:
+    """一次返回指标带 + 学生队列 + 课堂高光，替换旧的"5 请求拼一页"。
+
+    ★ 所有指标按当前作用域（本堂 since / 全部）计算，副行带分母，
+      避免把累计数读成"这堂课"。全库 COUNT 走 SQL 聚合，不 N+1。
+    """
+    klass = str(klass or "").strip()
+    since = int(since or 0)
+    scope = []
+    scope_args = []
+    if klass:
+        scope.append("klass=?"); scope_args.append(klass)
+    if since:
+        scope.append("created_at>=?"); scope_args.append(since)
+    sw = (" WHERE " + " AND ".join(scope)) if scope else ""
+    sw_points = (" WHERE " + " AND ".join(scope + ["delta_points>0"])) if scope \
+        else " WHERE delta_points>0"
+
+    # ① 本堂发出星 + 获得人数 + 人均
+    r = _db.q.execute(
+        "SELECT COALESCE(SUM(delta_points),0),"
+        " COALESCE(SUM(CASE WHEN delta_points>0 THEN 1 ELSE 0 END),0)"
+        " FROM pet_ledger" + sw_points, scope_args).fetchone()
+    points_out = int(r[0] or 0) if r else 0
+    receivers = int(r[1] or 0) if r and len(r) > 1 else 0
+    # ② 班级图鉴：distinct + 稀有度分布 + 本周新增（按宠物首次获得时间）
+    week = int(time.time()) - 7 * 86400
+    k_args = ([klass] if klass else [])
+    k_sql = "SELECT COUNT(DISTINCT pet_id) FROM pet_owned"
+    if klass:
+        k_sql += " WHERE klass=?"
+    cat_total = int(_db.q.execute(k_sql, k_args).fetchone()[0] or 0)
+    rare_rows = _db.q.execute(
+        "SELECT pet_id,MAX(obtained_at) FROM pet_owned"
+        + (" WHERE klass=?" if klass else "") + " GROUP BY pet_id",
+        k_args).fetchall()
+    rare_n = shine_n = new_n = 0
+    for pid, obtained in rare_rows:
+        try:
+            rarity = rarity_of(pid)
+        except Exception:
+            rarity = "normal"
+        if rarity == "rare":
+            rare_n += 1
+        elif rarity == "shine":
+            shine_n += 1
+        if int(obtained or 0) >= week:
+            new_n += 1
+    # ③ 待处理：未孵化的蛋 + 兑换后未使用
+    egg_row = _db.q.execute(
+        "SELECT COALESCE(SUM(eggs),0),SUM(CASE WHEN eggs>0 THEN 1 ELSE 0 END)"
+        " FROM pet_wallet" + (" WHERE klass=?" if klass else ""), k_args).fetchone()
+    eggs = int(egg_row[0] or 0) if egg_row else 0
+    egg_people = int(egg_row[1] or 0) if egg_row else 0
+    try:
+        pending = len(_db.q.execute(
+            "SELECT id FROM shop_purchase WHERE used=0"
+            + (" AND klass=?" if klass else ""), k_args).fetchall())
+    except Exception:
+        pending = 0
+
+    overview = pet_overview(_db, klass, limit)["items"]
+    # 未参与 = 本堂没有任何 points_in 流水的学生（名单内 + 0 星）
+    got_ids = set()
+    if since or klass:
+        q = "SELECT DISTINCT student FROM pet_ledger WHERE 1=1"
+        qa = []
+        if klass:
+            q += " AND klass=?"; qa.append(klass)
+        if since:
+            q += " AND created_at>=?"; qa.append(since)
+        got_ids = {str(x[0]) for x in _db.q.execute(q, qa).fetchall()}
+    idle = [x for x in overview if x["student"] not in got_ids and x["points"] == 0]
+
+    highlights = pet_highlights(_db, klass, since=since, limit=3)
+    cfg = pet_config(_db)
+    return {
+        "metrics": {
+            "pointsOut": points_out, "receivers": receivers,
+            "perCapita": round(points_out / receivers, 1) if receivers else 0,
+            "rosterTotal": len(overview),
+            "idle": len(idle),
+            "catalog": cat_total, "rare": rare_n, "shine": shine_n, "newThisWeek": new_n,
+            "eggs": eggs, "eggPeople": egg_people, "pending": pending,
+        },
+        "rows": overview,
+        "highlights": highlights,
+        "config": cfg,
+        "updatedAt": int(time.time()),
+        "catalogVersion": len(cfg),
+    }
+
+
+def pet_student(_db, klass, student, since=0, limit=20) -> dict:
+    """教师端点某学生：钱包 + 距盲盒 + 宠物墙 + 羁绊 + 分组流水。
+
+    用 (klass, student) 双键定位，避免两个班同名学生串号（A7）。
+    """
+    klass = str(klass or "").strip()
+    student = str(student or "").strip()
+    if not student:
+        return {"wallet": _zero_wallet(), "owned": [], "bonds": [],
+                "ledger": [], "student": "", "klass": klass}
+    wallet = pet_wallet(_db, klass, student)
+    owned = pet_owned(_db, klass, student)
+    # 羁绊：复用教师端同一套 bond_effective，口径与学生端一致
+    try:
+        bonds = _db.bond_effective(klass, student)
+    except Exception:
+        bonds = {}
+    ledger = pet_ledger(_db, klass, student, limit, since=since)
+    return {
+        "student": student, "klass": klass,
+        "wallet": wallet, "owned": owned, "bonds": bonds,
+        "ledger": ledger,
+    }
+
+
+def pet_highlights(_db, klass=None, since=0, limit=3) -> list:
+    """课堂高光：把 pet_celebrate 里已记录的稀有孵化/进化/羁绊露出来。"""
+    w, args = [], []
+    if klass:
+        w.append("klass=?"); args.append(klass)
+    if since:
+        w.append("created_at>=?"); args.append(int(since))
+    where = (" WHERE " + " AND ".join(w)) if w else ""
+    args.append(max(1, min(10, int(limit or 3))))
+    rows = _db.q.execute(
+        "SELECT id,student,pet_id,pet_name,rarity,event,text,created_at"
+        " FROM pet_celebrate" + where + " ORDER BY id DESC LIMIT ?", args).fetchall()
+    return [{
+        "id": int(r[0]), "student": r[1] or "",
+        "petId": r[2] or "", "petName": r[3] or "",
+        "rarity": r[4] or "", "event": r[5] or "", "text": r[6] or "",
+        "ts": int(r[7] or 0),
     } for r in rows]

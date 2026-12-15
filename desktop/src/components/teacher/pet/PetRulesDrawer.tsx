@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/kit";
 import { Drawer } from "@/components/ui/feedback";
 import { ApiError } from "@/lib/api";
-import { petApi } from "@/lib/apiPets";
+import { petApi, PET_DEFAULTS, type PetConfigLogItem } from "@/lib/apiPets";
 import type { PetCatalogItem } from "@/lib/apiPets";
 import { teacherApi } from "@/lib/teacherApi";
 import type { TeacherBondRule, TeacherShopItem } from "@/lib/apiTeacher";
@@ -88,6 +88,10 @@ export default function PetRulesDrawer({
      这里缓存宠物目录（60 只，一次拉取整抽屉共用）+ 当前展开选择器的羁绊下标。 */
   const [catalog, setCatalog] = useState<PetCatalogItem[]>([]);
   const [pickerFor, setPickerFor] = useState<number | null>(null);
+  /* 5.8.4：预设 / 变更记录 / 学生人数（推演用） */
+  const [preset, setPreset] = useState<"light" | "standard" | "strict" | "custom">("custom");
+  const [logs, setLogs] = useState<PetConfigLogItem[]>([]);
+  const [rosterSize, setRosterSize] = useState(0);
 
   const loadShop = useCallback(async () => {
     setShopLoading(true);
@@ -138,6 +142,9 @@ export default function PetRulesDrawer({
     void petApi.catalog()
       .then((r) => setCatalog(Array.isArray(r?.items) ? r.items : []))
       .catch(() => { /* 目录拉不到时选择器显示"目录加载失败"，不阻断配置 */ });
+    // 变更记录 + 名单人数（推演分母），失败静默，不影响规则编辑
+    void petApi.configLog(5).then((r) => setLogs(Array.isArray(r?.items) ? r.items : [])).catch(() => {});
+    void teacherApi.students({}).then((r) => setRosterSize(Array.isArray(r?.items) ? r.items.length : 0)).catch(() => {});
   }, [open, config, loadShop, loadBonds]);
 
   const ruleField = (f: FieldDef) => {    const raw = draft[f.key];
@@ -246,6 +253,40 @@ export default function PetRulesDrawer({
   };
 
 
+  /* 5.8.4：三档预设沿用已验证口径，只打包不新建数值 */
+  const PRESETS: Record<string, Partial<Config>> = {
+    light: { points_per_question: 1, box_cost_stars: 4, box_egg_rate: 0.70, pity_draws: 2 },
+    standard: {
+      points_per_question: PET_DEFAULTS.points_per_question,
+      box_cost_stars: PET_DEFAULTS.box_cost_stars,
+      box_egg_rate: PET_DEFAULTS.box_egg_rate,
+      pity_draws: PET_DEFAULTS.pity_draws,
+    },
+    strict: { points_per_question: 1, box_cost_stars: 6, box_egg_rate: 0.45, pity_draws: 3 },
+  };
+  const applyPreset = (key: "light" | "standard" | "strict") => {
+    setPreset(key);
+    setDraft((d) => ({ ...d, ...PRESETS[key] }));
+  };
+
+  /* 影响推演：按本班人数 × 6 题，把百分比翻译成"这堂课大概几只蛋" */
+  const sim = (() => {
+    const n = rosterSize || 46;
+    const questions = 6;
+    const perQ = Math.max(0, asNum(draft.points_per_question, 1));
+    const cost = Math.max(1, asNum(draft.box_cost_stars, 4));
+    const rate = Math.max(0, Math.min(1, asNum(draft.box_egg_rate, 0.6)));
+    const stars = n * questions * perQ;
+    const draws = Math.floor(stars / cost);
+    const eggs = Math.round(draws * rate);
+    return { n, questions, stars, draws, eggs };
+  })();
+  /* 保存前 diff：只列真正改了的主参数 */
+  const diffs = [...MAIN].filter((f) => {
+    const a = asNum(draft[f.key]), b = asNum(config[f.key]);
+    return Math.abs(a - b) > 1e-9;
+  }).map((f) => ({ label: f.label, old: asNum(config[f.key]), next: asNum(draft[f.key]) }));
+
   const saveRules = async () => {
     const values: Config = {};
     [...MAIN, ...ADVANCED].forEach((f) => {
@@ -347,7 +388,7 @@ export default function PetRulesDrawer({
       open={open}
       onClose={onClose}
       title="宠物规则"
-      subtitle="常用参数直接改，高级参数按需展开；商品与羁绊见后两个页签"
+      subtitle="先用预设，再看推演；改完 8 秒内下发到学生端"
       width={620}
       footer={
         <>
@@ -371,34 +412,93 @@ export default function PetRulesDrawer({
       />
 
       {tab === "rules" ? (
-        <div>
-          <div className="mb-3 flex items-center gap-2">
-            <Badge tone="warn">待生效 · 学生轮询 ≤8s</Badge>
-            <span className="text-[11px] text-ink-sub">星就是积分，同一余额</span>
+        <div className="space-y-3">
+          {/* ① 课堂开关说明（真正的开关在页头状态条，这里只提示，避免两处能改同一值） */}
+          <div className="rounded-[10px] border border-line bg-card-alt px-3 py-2 text-[11px] leading-5 text-ink-sub">
+            <b className="text-ink">课堂开关在页头</b>：一处点击即暂停/开放，已获得的星与宠物不清空。
+            本页只管"规则怎么算"，开关请回宠物页顶部操作。
           </div>
-          <div className="grid grid-cols-2 gap-2">{MAIN.map(ruleField)}</div>
-          <div className="mt-3 rounded-[8px] border border-line bg-card-alt p-2.5">
-            <div className="mb-1.5 flex items-center gap-2">
-              <span className="text-[12px] font-medium text-ink-sub">开蛋稀有度</span>
-              <span className="text-[11px] text-ink-faint">三档之和需为 100%</span>
-              <span className="ml-auto text-[11px] tnum text-ink-faint">
-                合计 {Number(draft.rarity_normal || 0) + Number(draft.rarity_rare || 0) + Number(draft.rarity_shine || 0)}%
-              </span>
+
+          {/* ② 经济参数：三档预设 + 4 主参数 + 推演 */}
+          <div className="rounded-[10px] border border-line bg-card-alt p-2.5">
+            <div className="mb-2 flex items-center gap-2">
+              <span className="text-[12px] font-semibold">经济参数</span>
+              <span className="text-[10.5px] text-ink-faint">先用预设，再微调</span>
+              <div className="ml-auto flex gap-1 rounded-[8px] bg-card p-0.5">
+                {([["light", "轻"], ["standard", "标准"], ["strict", "严格"]] as const).map(([k, label]) => (
+                  <button key={k} type="button" onClick={() => applyPreset(k)}
+                    className={`rounded-[6px] px-2 py-0.5 text-[11px] ${preset === k ? "bg-brand-soft font-semibold text-brand-dark" : "text-ink-sub hover:text-ink"}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              {RARITY_FIELDS.map(rarityField)}
+            <div className="grid grid-cols-2 gap-2">{MAIN.map((f) => {
+              const el = ruleField(f);
+              return <span key={f.key} onClick={() => setPreset("custom")}>{el}</span>;
+            })}</div>
+            <div className="mt-2 rounded-[8px] border border-brand/20 bg-brand-soft/40 px-2.5 py-2 text-[11px] leading-5 text-[#235a9e]">
+              按本班 <b>{sim.n} 人 × {sim.questions} 题</b> 估算：约 <b>{sim.stars} ★</b> → <b>{sim.draws} 次</b>抽奖 →
+              期望 <b>{sim.eggs} 枚</b>蛋。
             </div>
-            <div className="mt-1.5 text-[11px] leading-4 text-ink-faint">
-              单只闪光的概率 = 闪光档 ÷ 该档宠物数（5 只）。10% 时约 50 个蛋出一只指定闪光。
-            </div>
+            {diffs.length ? (
+              <div className="mt-2 space-y-0.5">
+                <div className="text-[10.5px] text-ink-faint">本次改动</div>
+                {diffs.map((d) => (
+                  <div key={d.label} className="text-[11px] text-ink-sub">
+                    {d.label}：<s className="text-ink-faint">{d.old}</s> → <b className="text-warn">{d.next}</b>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            <button type="button" onClick={() => setShowAdvanced((v) => !v)}
+              className="mt-2 rounded-[8px] border border-line bg-card px-3 py-1 text-[11px] text-ink-sub hover:text-ink">
+              {showAdvanced ? "收起高级参数（11 项）" : "展开高级参数（11 项）"}
+            </button>
+            {showAdvanced ? (
+              <div className="mt-2 space-y-2">
+                <div className="grid grid-cols-2 gap-2">{ADVANCED.map(ruleField)}</div>
+                <div className="rounded-[8px] border border-line bg-card p-2.5">
+                  <div className="mb-1.5 flex items-center gap-2">
+                    <span className="text-[12px] font-medium text-ink-sub">开蛋稀有度</span>
+                    <span className="text-[11px] text-ink-faint">三档之和需为 100%</span>
+                    <span className="ml-auto text-[11px] tnum text-ink-faint">
+                      合计 {Number(draft.rarity_normal || 0) + Number(draft.rarity_rare || 0) + Number(draft.rarity_shine || 0)}%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">{RARITY_FIELDS.map(rarityField)}</div>
+                  <div className="mt-1.5 text-[11px] leading-4 text-ink-faint">
+                    单只闪光概率 = 闪光档 ÷ 该档宠物数（5 只）。10% 时约 50 个蛋出一只指定闪光。
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </div>
-          <button type="button" onClick={() => setShowAdvanced((v) => !v)}
-            className="mt-3 rounded-[8px] border border-line px-3 py-1.5 text-[12px] text-ink-sub hover:text-ink">
-            {showAdvanced ? "收起高级规则" : "展开高级规则（含稀有度概率）"}
-          </button>
-          {showAdvanced ? (
-            <div className="mt-2 grid grid-cols-2 gap-2">{ADVANCED.map(ruleField)}</div>
-          ) : null}
+
+          {/* ③ 商品与羁绊：摘要 + 进入编辑（编辑仍是原页签，不新增万能抽屉） */}
+          <div className="rounded-[10px] border border-line bg-card-alt p-2.5">
+            <div className="mb-1.5 flex items-center text-[12px] font-semibold">
+              商品与羁绊
+              <button type="button" className="ml-auto text-[11px] font-normal text-brand-dark underline"
+                onClick={() => setTab("shop")}>进入编辑 ›</button>
+            </div>
+            <div className="text-[11px] text-ink-sub">商品 {shopItems.length} 件 · 羁绊 {bondRules.length} 条，内核会做价格与效果护栏。</div>
+          </div>
+
+          {/* ④ 变更记录 */}
+          <div className="rounded-[10px] border border-line p-2.5">
+            <div className="mb-1.5 text-[12px] font-semibold">变更记录 <span className="text-[10.5px] font-normal text-ink-faint">最近 5 次</span></div>
+            {logs.length ? logs.filter((l) => l.key !== "access_updated_at").slice(0, 5).map((l, i) => (
+              <div key={i} className="flex items-center gap-1.5 py-0.5 text-[11px] text-ink-sub">
+                <span className="shrink-0 tabular-nums text-ink-faint">
+                  {new Date(l.ts * 1000).toLocaleString("zh-CN", { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                </span>
+                <span className="truncate">{l.key}</span>
+                <span className="ml-auto shrink-0 truncate text-ink-faint">{l.oldValue} → {l.newValue}</span>
+              </div>
+            )) : <div className="text-[11px] text-ink-faint">暂无变更记录</div>}
+          </div>
+          <Badge tone="warn">待生效 · 学生轮询 ≤8s</Badge>
         </div>
       ) : null}
 

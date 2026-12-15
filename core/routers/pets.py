@@ -204,6 +204,56 @@ def teacher_pet_overview(klass: str = "", limit: int = 50):
     return {"ok": True, "data": teacher_db().pet_overview(k, limit)}
 
 
+@router.get("/teacher/pet/dashboard")
+def teacher_pet_dashboard(klass: str = "", scope: str = "session", limit: int = 200):
+    """5.8.4：指标带 + 学生队列 + 课堂高光一次返回，替换旧 5 请求拼页。
+
+    scope=session（默认）只看本堂；scope=all 看全部。课中 _teacher_scope
+    仍强制本堂班级与上课起点，防止老师切"全部"看到别的班。
+    """
+    k, since = _teacher_scope(klass)
+    if scope == "all":
+        since = 0
+    return {"ok": True, "data": teacher_db().pet_dashboard(k, since, limit)}
+
+
+@router.get("/teacher/pet/student")
+def teacher_pet_student(klass: str = "", student: str = "", scope: str = "session"):
+    """5.8.4：点学生行 → 钱包 / 宠物墙 / 羁绊 / 个人流水（klass+student 双键）。"""
+    k, since = _teacher_scope(klass)
+    if scope == "all":
+        since = 0
+    return {"ok": True, "data": teacher_db().pet_student(
+        k, student, since=since)}
+
+
+@router.get("/teacher/pet/highlights")
+def teacher_pet_highlights(klass: str = "", scope: str = "session"):
+    """5.8.4：课堂高光（最近孵化 / 进化 / 羁绊）。"""
+    k, since = _teacher_scope(klass)
+    if scope == "all":
+        since = 0
+    return {"ok": True, "data": {"items": teacher_db().pet_highlights(k, since=since, limit=6)}}
+
+
+@router.get("/teacher/pet/config-log")
+def teacher_pet_config_log(limit: int = 5):
+    """5.8.4：规则变更记录（最近 N 条）。"""
+    return {"ok": True, "data": {"items": teacher_db().pet_config_log(limit)}}
+
+
+@router.put("/teacher/pet/access")
+def teacher_pet_access(body: dict):
+    """5.8.4：只改总开关（1 次点击即生效），不碰经济参数。"""
+    enabled = (body or {}).get("enabled")
+    if not isinstance(enabled, bool):
+        return _fail("BAD_CONFIG", "开关值必须是布尔值")
+    result = teacher_db().pet_set_config({"access_enabled": enabled}, "teacher")
+    if not result.get("ok"):
+        return _fail("BAD_CONFIG", "开关写入失败")
+    return {"ok": True, "data": {"enabled": enabled}}
+
+
 @router.get("/teacher/pet/ledger")
 def teacher_pet_ledger(klass: str = "", student: str = "", limit: int = 100):
     k, since = _teacher_scope(klass)

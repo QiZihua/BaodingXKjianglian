@@ -15,7 +15,7 @@ import uuid
 
 from src.pet_catalog import rarity_of
 
-from .pets import _ensure_wallet, _ledger, pet_wallet
+from .pets import _ensure_wallet, _ledger, pet_draw_free, pet_wallet
 
 log = logging.getLogger("xk.features")
 
@@ -461,12 +461,16 @@ def shop_set(_db, items) -> dict:
 
 
 def _granted_of(item, klass="", student=""):
-    """按商品配置算出一次兑换"使用时应发什么"；pet 需查重，失败抛错由调用方处理。"""
+    """按商品配置算出一次兑换"使用时应发什么"；pet 需查重，失败抛错由调用方处理。
+
+    ★ 5.8.4：``draw_ticket`` 不再发 ``drawCount``（那是累计抽奖次数统计，没人消费），
+      改为 ``draws=1`` —— 由 ``shop_use`` 当场兑现一次免费抽奖。
+    """
     payload = item.get("payload") or {}
     kind = item.get("kind") or ""
-    granted = {"points": 0, "shards": 0, "eggs": 0, "drawCount": 0, "petId": ""}
+    granted = {"points": 0, "shards": 0, "eggs": 0, "draws": 0, "petId": ""}
     if kind == "draw_ticket":
-        granted["drawCount"] = max(0, _i(payload.get("count"), 1))
+        granted["draws"] = max(0, _i(payload.get("count"), 1))
     elif kind == "stars":
         granted["points"] = max(0, _i(payload.get("points"), 1))
     elif kind == "egg":
@@ -482,14 +486,18 @@ def _granted_of(item, klass="", student=""):
 
 
 def _grant_to_wallet(_db, klass, student, granted, detail, ref):
-    """把一份已算好的奖励真正落到钱包 + 宠物图鉴 + 流水。"""
+    """把一份已算好的奖励真正落到钱包 + 宠物图鉴 + 流水。
+
+    ★ 5.8.4：补 ``_ensure_wallet`` —— 原来只 UPDATE，钱包行不存在时影响 0 行，
+      接口照样返回 ``ok``，奖励静默丢失（学生看到"已到账"但什么都没加）。
+    """
     now = _now()
+    _ensure_wallet(_db, klass, student)
     _db.con.execute(
         "UPDATE pet_wallet SET shards=shards+?,points=points+?,eggs=eggs+?,"
-        "draw_count=draw_count+?,updated_at=? WHERE klass=? AND student=?",
+        "updated_at=? WHERE klass=? AND student=?",
         (granted.get("shards", 0), granted.get("points", 0),
-         granted.get("eggs", 0), granted.get("drawCount", 0),
-         now, _s(klass), student))
+         granted.get("eggs", 0), now, _s(klass), student))
     pid = granted.get("petId") or ""
     if pid:
         _db.con.execute(
@@ -621,6 +629,30 @@ def shop_use(_db, klass, student, purchase_id) -> dict:
                 "SELECT 1 FROM pet_owned WHERE klass=? AND student=? AND pet_id=?",
                 (_s(klass), student, granted["petId"])).fetchone():
             return {"ok": False, "error": "ALREADY_OWNED"}
+        # ★ 5.8.4：盲盒兑换券当场兑现一次免费抽奖（不再发"抽奖次数"空字段）
+        if item["kind"] == "draw_ticket":
+            times = max(1, int(granted.get("draws") or 1))
+            eggs = shards = 0
+            last = {}
+            for _n in range(times):
+                last = pet_draw_free(_db, klass, student,
+                                     "shopuse:%s" % uuid.uuid4().hex)
+                if not last.get("ok"):
+                    return {"ok": False,
+                            "error": last.get("error") or "DRAW_FAILED"}
+                eggs += 1 if last.get("egg") else 0
+                shards += int(last.get("shards") or 0)
+            _db.con.execute("UPDATE shop_purchase SET used=1 WHERE id=?", (pid,))
+            _db.con.commit()
+            bits = []
+            if eggs:
+                bits.append("抽到 %d 枚盲盒蛋，去「抽奖」页开蛋" % eggs)
+            if shards:
+                bits.append("补偿 %d 碎片" % shards)
+            return {"ok": True, "draw": last,
+                    "granted": {"draws": times},
+                    "message": "、".join(bits) or "已兑现一次抽奖",
+                    "wallet": pet_wallet(_db, klass, student)}
         _grant_to_wallet(
             _db, klass, student, granted,
             {"sku": item["sku"], "kind": "shop_use", "granted": granted},
