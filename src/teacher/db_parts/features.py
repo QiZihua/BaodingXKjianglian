@@ -372,18 +372,59 @@ def task_claim(_db, klass, student, task_id) -> dict:
 
 
 def task_end_class(_db, klass) -> dict:
-    """下课：结束全部 active 任务并清零轮次。"""
+    """下课：先自动结算未领取的任务奖励，再结束全部 active 任务并清零轮次。
+
+    ★ 5.8.4 修复（S14）：以前这里只把 status 置 ended，而 ``task_claim`` 只认
+      active —— 达成了却没来得及点「领取」的学生，奖励下课即作废（结课铃一响
+      就下课，这是常态而不是例外）。现在先按"已达成 + 未领"逐个入账，复用
+      ``task_claim`` 同一套 ledger 唯一键（``task:<tid>:<klass>:<student>``），
+      重复下课、并发领取都不会多发。
+    """
     now = _now()
+    settled = []
     with _db._lock:
-        rows = _db.q.execute(
-            "SELECT task_id FROM class_task WHERE klass=? AND status='active'",
+        tasks = _db.q.execute(
+            "SELECT task_id,reward_points,reward_shards,reward_eggs,audience"
+            " FROM class_task WHERE klass=? AND status='active'",
             (_s(klass),)).fetchall()
-        ids = [_s(r[0]) for r in rows]
+        ids = [_s(t[0]) for t in tasks]
+        for t in tasks:
+            tid, aud = _s(t[0]), _s(t[4])
+            pts, shards, eggs = _i(t[1]), _i(t[2]), _i(t[3])
+            if not (pts or shards or eggs):
+                continue
+            rows = _db.q.execute(
+                "SELECT student FROM class_task_progress WHERE task_id=?"
+                " AND klass=? AND claimed=0 AND achieved_at>0",
+                (tid, _s(klass))).fetchall()
+            for (stu,) in rows:
+                stu = _s(stu)
+                if not stu or not _audience_ok(aud, stu):
+                    continue
+                _ensure_wallet(_db, klass, stu)
+                try:
+                    _ledger(_db, klass, stu, "task_claim",
+                            dpts=pts, dshards=shards, deggs=eggs,
+                            ref_id="task:%s:%s:%s" % (tid, _s(klass), stu),
+                            detail={"taskId": tid, "auto": True},
+                            operator="system")
+                    settled.append({"student": stu, "taskId": tid,
+                                    "points": pts, "shards": shards, "eggs": eggs})
+                    # _ledger 只记账不动作，钱包必须由调用方加（同 task_claim）
+                    _db.con.execute(
+                        "UPDATE pet_wallet SET points=points+?,shards=shards+?,"
+                        "eggs=eggs+?,updated_at=? WHERE klass=? AND student=?",
+                        (pts, shards, eggs, now, _s(klass), stu))
+                except sqlite3.IntegrityError:
+                    pass  # 已经领过（并发/重复下课），静默跳过
+                _db.con.execute(
+                    "UPDATE class_task_progress SET claimed=1 WHERE task_id=?"
+                    " AND klass=? AND student=?", (tid, _s(klass), stu))
         _db.con.execute(
             "UPDATE class_task SET status='ended',ended_at=?,round_key=0"
             " WHERE klass=? AND status='active'", (now, _s(klass)))
         _db.con.commit()
-    return {"ok": True, "ended": ids}
+    return {"ok": True, "ended": ids, "settled": settled}
 
 
 # ------------------------------------------------------------------ 碎片商店

@@ -311,6 +311,13 @@ def main():
     assert not [x for x in d.shop_pending(KL, "王五")["items"]
                 if x["sku"] in ("gone", "pick")]
 
+    # S14：下课自动结算未领奖励；重复下课不重复发
+    w_before = d.pet_wallet(KL, "张三丰")["points"]
+    end1 = d.task_end_class(KL)
+    assert end1["settled"] and end1["settled"][0]["points"] == 5, end1
+    assert d.pet_wallet(KL, "张三丰")["points"] == w_before + 5
+    assert not d.task_end_class(KL)["settled"]
+
     print("OK pets: award/draw/pity/egg/train/upgrade/tcp/access/dashboard/"
           "shop-use/fix-5.8.4")
 

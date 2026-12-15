@@ -67,6 +67,11 @@ def main():
                      "payload": {"count": 2}}])
     assert s["ok"] and s["count"] == 1
     assert d.shop_list()["items"][0]["sku"] == "draw-1"
+    # ★ 5.8.4：task_end_class 现在会自动结算未领奖励，乙可能已经拿到碎片；
+    #   先把钱包归零，让"余额不足"这条用例保持干净可判。
+    d.con.execute("UPDATE pet_wallet SET points=0,shards=0,eggs=0"
+                  " WHERE klass='26' AND student='乙'")
+    d.con.commit()
     assert d.shop_buy("26", "乙", "draw-1")["error"] == "NOT_ENOUGH"
     d.pet_grant("26", "乙", "shards", 20, "", "test")
     b = d.shop_buy("26", "乙", "draw-1")

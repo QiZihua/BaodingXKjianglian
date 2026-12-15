@@ -34,6 +34,11 @@ _CODE_TEXT = {
     "BAD_ID": "兑换记录编号不对",
     "NOT_ACHIEVED": "任务还没达成，先完成再来领",
     "ALREADY_CLAIMED": "这份奖励已经领过了",
+    "BAD_PAY": "支付方式不对：只能用星星或碎片抽奖",
+    "NO_PET": "你还没有这只宠物",
+    "SAME_PET": "源宠物和目标宠物不能是同一只",
+    "NO_PROGRESS": "这只宠物还没有可继承的培养值",
+    "BAD_AMOUNT": "数量不合法",
     "OFFLINE": "教师端暂时连不上，稍后再试",
 }
 
