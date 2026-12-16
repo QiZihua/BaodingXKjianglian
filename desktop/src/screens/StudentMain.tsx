@@ -794,7 +794,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
       //     —— 补这个洞是必要的，否则「满分但超时」既不弹彩蛋也不弹明细，
       //        学生只能看到一条 Toast，等于看不到结果。
       //   · 教师端讲题页(isTeach)：一律直接弹明细，且**不弹彩蛋**
-      //     （彩蛋层 z-60 会盖住明细 Drawer z-50，老师要先等 3.8 秒）。
+      //     （彩蛋层 z-[var(--z-ceremony)] 会盖住明细 Drawer，老师要先等 3.8 秒）。
       //   Toast 摘要三种情况都给，满分够快时「查看明细」用显眼版按钮。
       if (detail.is_choice) setChoiceResult(rep);
       else {
@@ -2024,10 +2024,10 @@ export default function StudentMain({ mode = "student", offline = false, progres
                     {timerEdit ? (
                       <>
                         <span
-                          className="fixed inset-0 z-20"
+                          className="fixed inset-0 z-[var(--z-sticky)]"
                           onClick={() => setTimerEdit(false)}
                         />
-                        <span className="absolute bottom-full right-0 z-30 mb-1 block w-[236px] rounded-[10px] border border-line bg-card p-2.5 shadow-[0_10px_28px_rgba(27,34,51,.16)]">
+                        <span className="absolute bottom-full right-0 z-[var(--z-inline)] mb-1 block w-[236px] rounded-[10px] border border-line bg-card p-2.5 shadow-[0_10px_28px_rgba(27,34,51,.16)]">
                           <span className="mb-[6px] block text-[10.5px] text-ink-faint">
                             按题型自动 {fmtClock(autoSec)}（{picked.length || (sel ? 1 : 0)} 题）
                           </span>
@@ -2337,7 +2337,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
         <Modal
           title={`下发给全班 · ${pendingAssignRef.current.length} 道题`}
           subtitle="学生端题目栏只显示这几道；做完全班自动恢复"
-          width={520}
+          size="M"
           onClose={() => setAssignDlg(false)}
           footer={
             <>

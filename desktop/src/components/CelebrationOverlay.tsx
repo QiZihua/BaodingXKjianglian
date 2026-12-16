@@ -1,11 +1,11 @@
 /* ------------------------------------------------------------------
-   彩蛋庆祝层 · 方案 A（2026-11-12 视觉迭代）
+   彩蛋庆祝层 · 仪式反馈层同族（5.8.9 统一：560 宽 · r14 · 同渐变/金色/关键帧）
 
    相对第一版全屏深蓝层的三点变化：
-   · 不再全屏深色遮挡：背景只做 22% 轻压暗，主界面仍然看得见；
+   · 不再全屏深色遮挡：由 .scrim-soft（轻压暗 token）压住背景，主界面仍可见；
      中央浮一张 560×380 的深蓝渐变卡片。
-   · 主视觉放大：圆环 68→96px、标题 24→34px、金句 14→19px、分数 12→15px。
-   · 动效从 2 段扩到 7 段（见 tokens.css 的 xk-egg-* 关键帧）：
+   · 主视觉放大：圆环 96px、标题 34px、金句 19px、分数 15px。
+   · 动效 7 段（见 tokens.css 的 xk-egg-* / xk-ceremony-* 关键帧）：
      卡片弹入 → 圆环描边 → 对勾落定 → 标题上浮 → 金句淡入
      → 分数浮现 + 数字滚动 → 全程光点飘落 / 光晕呼吸 → 3.8s 收起。
 
@@ -72,7 +72,8 @@ export default function CelebrationOverlay({
   useEffect(() => {
     if (!report || persist) return;
     const t1 = window.setTimeout(() => setLeaving(true), 3800);
-    const t2 = window.setTimeout(onClose, 4040);
+    /* 5.8.9：离场动画统一 --motion-exit（140ms），收起后立刻卸载 */
+    const t2 = window.setTimeout(onClose, 3940);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
@@ -94,12 +95,10 @@ export default function CelebrationOverlay({
       role="status"
       aria-live="polite"
       onClick={onClose}
-      className={`anim-fade-in fixed inset-0 z-[60] flex cursor-pointer items-center justify-center ${leaving ? "anim-egg-mask-out" : ""}`}
-      /* 22% 轻压暗：主界面仍可见，不再像弹了一个新页面 */
-      style={{ background: "rgba(27,34,51,.22)" }}
+      className={`anim-fade-in fixed inset-0 z-[var(--z-ceremony)] flex cursor-pointer items-center justify-center scrim-soft ${leaving ? "anim-ceremony-mask-out" : ""}`}
     >
       <div
-        className={`absolute left-1/2 top-1/2 overflow-hidden rounded-[12px] px-6 py-5 text-center text-white ${leaving ? "anim-egg-out" : "anim-egg-pop"}`}
+        className={`relative overflow-hidden rounded-[14px] px-6 py-5 text-center text-white ${leaving ? "anim-ceremony-out" : "anim-ceremony-pop"}`}
         style={{
           width: 560,
           height: 380,

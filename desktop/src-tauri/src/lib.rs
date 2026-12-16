@@ -234,7 +234,7 @@ fn float_hide(app: tauri::AppHandle) -> bool {
 
 /// 开/关题面浮窗。返回 true = 现在是"开着"。
 ///
-/// ★ 必须是 **async command**（理由同 call_show）：``build()`` 要等 event loop
+/// ★ 必须是 **async command**（理由同 float_show）：``build()`` 要等 event loop
 ///   处理"创建窗口"，在同步 command 里等就是死锁 —— 浮窗会建出来但永远
 ///   白屏（这正是 3.x 用户反馈过的现象）。
 #[tauri::command]
@@ -389,121 +389,15 @@ async fn pick_file(app: tauri::AppHandle, title: Option<String>) -> Option<Strin
 }
 
 /* ==========================================================================
-   老师的消息窗（3.x ui_qt/callwin.py 的 4.0 版）
-
-   老师点名 / 发指导 / 回你求助时，要**立刻**让学生看到 —— 但学生这时候
-   正在 Office 里做题，主窗口被盖得严严实实。所以这个窗必须是**独立的原生
-   窗口**且置顶，跟 3.x 的 Qt.Tool + WindowStaysOnTopHint 一个意思。
-
-   与题面浮窗的差别：
-     · 题面浮窗：内容由主窗口推过来（eval 推进全局变量）；
-     · 消息窗：内容由**内核**决定（/api/calls），窗自己轮询拿 —— 主窗口
-       被 Office 盖住时它照样能显示、回执。
-   ========================================================================== */
-
-/// 消息窗尺寸（3.x 的 callwin 宽 520）
-const CALL_W: f64 = 520.0;
-const CALL_H: f64 = 340.0;
-
-/// 消息窗默认位置：主屏右下角，浮在浮窗上方一点（3.x 也是右下角）
-fn call_default_pos(app: &tauri::AppHandle) -> (f64, f64) {
-    if let Ok(Some(m)) = app.primary_monitor() {
-        let scale = m.scale_factor();
-        let size = m.size();
-        let pos = m.position();
-        let sw = size.width as f64 / scale;
-        let sh = size.height as f64 / scale;
-        let sx = pos.x as f64 / scale;
-        let sy = pos.y as f64 / scale;
-        return (sx + sw - CALL_W - 16.0, sy + sh - CALL_H - 16.0);
-    }
-    (120.0, 120.0)
-}
-
-/// 消息窗的页面标记 + 当时的内核配置（必须在页面脚本之前跑）
-///
-/// ★ 为什么要连 baseUrl/token 一起注入：这个窗要**自己**连内核拉内容
-///   （GET /api/calls）与发回执（POST /api/calls/ack），
-///   它跟主窗口一样需要内核地址与 token。壳的注入循环只跑开头 6 秒，
-///   而消息窗往往是**之后**才被叫出来的 —— 所以建窗时就得把配置带上。
-fn call_script(app: &tauri::AppHandle) -> String {
-    let boot = app
-        .try_state::<ShellState>()
-        .map(|st| st.js())
-        .unwrap_or_default();
-    format!("window.__XK_CALL__ = true; {}", boot)
-}
-
-/// 开一个「老师的消息」窗口
-fn build_call_window(app: &tauri::AppHandle) -> Result<(), String> {
-    let (x, y) = call_default_pos(app);
-    let win = WebviewWindowBuilder::new(app, "call", WebviewUrl::App("index.html".into()))
-        .title("老师的消息")
-        .inner_size(CALL_W, CALL_H)
-        .min_inner_size(360.0, 200.0)
-        .position(x, y)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(true)
-        .decorations(false)
-        // 不抢焦点：学生正在 Word 里打字，被抢走很烦（3.x 同款处理）
-        .focused(false)
-        .initialization_script(call_script(app))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let _ = win.set_always_on_top(true);
-    Ok(())
-}
-
-/// 显示「老师的消息」窗（没有就建一个）。
-///
-/// ★★ 必须是 **async command**：``WebviewWindowBuilder::build()`` 要等
-///    event loop 处理"创建窗口"的消息才能返回。同步 command 跑在 IPC 回调
-///    线程上，在那里同步等待 event loop 就是**死锁** —— build() 永不返回，
-///    窗口条目建好了但 webview 永远不 ready，页面一片空白。
-///    （浮窗当初也是白屏，就是同一个原因。）
-///    改成 async 后，命令体跑在 async runtime 的工作线程上，阻塞的是那条
-///    工作线程，event loop 照常处理消息，死锁解除。
-#[tauri::command]
-async fn call_show(app: tauri::AppHandle) -> bool {
-    if let Some(win) = app.get_webview_window("call") {
-        let _ = win.show();
-        let _ = win.set_always_on_top(true);
-        return true;
-    }
-    match build_call_window(&app) {
-        Ok(()) => true,
-        Err(e) => {
-            log(&format!("[shell] 老师的消息窗创建失败：{e}"));
-            false
-        }
-    }
-}
-
-/// 隐藏「老师的消息」窗（学生自己关掉、或老师结束呼叫）。
-#[tauri::command]
-fn call_hide(app: tauri::AppHandle) -> bool {
-    if let Some(win) = app.get_webview_window("call") {
-        let _ = win.hide();
-        return true;
-    }
-    false
-}
-
-/* ==========================================================================
    屏幕正中的「通知窗」（5.8.0）
    ==========================================================================
 
-   与「老师的消息」窗（call）的分工：
-     · call   —— 历史消息列表窗，右下角置顶；保留给"多消息回溯"与
-       老师「结束呼叫」清窗，不要再往里塞新的强交互。
-     · notice —— 屏幕正中的无边框置顶窗，承载**必须立即处理**的一件事：
-       点名/指导/文字奖励（点确认）、网址奖励（点链接）、钱包奖励
-       （10 秒 Toast）。一次只显示一条，学生不点就一直在，避免漏消息。
+   屏幕正中的无边框置顶窗，承载**必须立即处理**的一件事：
+   点名/指导/文字奖励（点确认）、网址奖励（点链接）、钱包奖励（10 秒 Toast）。
+   一次只显示一条，学生不点就一直在，避免漏消息。
 
-   ★ 为什么另开一个窗而不是在 call 窗里弹层：学生做 Office 题时主窗口
-     与 call 窗都可能被盖住，正中置顶的新窗能抢到注意力；同时不复用
-     call 的"多条队列 + 手动拆包"语义，关掉即回执，状态不会卡死。
+   ★ 5.8.0 起它取代了旧的「老师的消息」列表窗（CallWindow）；5.8.9 把已无调用方的
+     call 窗与 call_show / call_hide 命令正式归档移除。关掉即回执，状态不会卡死。
    ========================================================================== */
 
 /// 通知窗尺寸（比 call 窗大，居中显示一整条消息）
@@ -537,7 +431,7 @@ fn notice_center(app: &tauri::AppHandle) -> (f64, f64) {
     (200.0, 200.0)
 }
 
-/// 开一个屏幕正中的通知窗（async 理由同 call_show：避免 event loop 死锁）
+/// 开一个屏幕正中的通知窗（async 理由同 float_show：避免 event loop 死锁）
 #[tauri::command]
 async fn notice_show(app: tauri::AppHandle) -> bool {
     if let Some(win) = app.get_webview_window("notice") {
@@ -665,7 +559,7 @@ pub fn run() {
         .manage(ShellState::new())
         .invoke_handler(tauri::generate_handler![
             float_toggle, float_set, float_hide, float_show, float_visible,
-            call_show, call_hide, notice_show, notice_hide, open_url,
+            notice_show, notice_hide, open_url,
             teach_open, pick_file, restart_core
         ])
         .setup(move |app| {

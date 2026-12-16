@@ -345,10 +345,10 @@ export default function WrongPage({
             {exportOpen ? (
               <>
                 <span
-                  className="fixed inset-0 z-20"
+                  className="fixed inset-0 z-[calc(var(--z-inline)-1)]"
                   onClick={() => setExportOpen(false)}
                 />
-                <span className="absolute right-0 top-[38px] z-30 block w-[232px] overflow-hidden rounded-[8px] border border-line bg-card shadow-[0_10px_28px_rgba(27,34,51,.16)]">
+                <span className="absolute right-0 top-[38px] z-[var(--z-inline)] block w-[232px] overflow-hidden rounded-[8px] border border-line bg-card shadow-[0_10px_28px_rgba(27,34,51,.16)]">
                   {([
                     ["class", "① 全班讲义", "按题、不点名，可直接发班级群"],
                     ["each", "② 每人一份", "按机号命名，只列他自己的错题"],
@@ -670,7 +670,7 @@ export default function WrongPage({
       )}
 
       {toast ? (
-        <div className="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-[8px] bg-overlay/90 px-3.5 py-2 text-[13px] text-white shadow-lg">
+        <div className="pointer-events-none fixed bottom-4 left-1/2 z-[var(--z-toast)] -translate-x-1/2 rounded-[10px] bg-overlay/95 px-3.5 py-2 text-[13px] text-white shadow-[0_10px_28px_rgba(27,34,51,.28)]">
           {toast}
         </div>
       ) : null}

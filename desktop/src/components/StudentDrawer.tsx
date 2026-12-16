@@ -154,13 +154,16 @@ export default function StudentDrawer({
       {/* 遮罩：点外面关闭（淡入 240ms / 淡出 180ms） */}
       <div
         onClick={close}
-        className={cn("fixed inset-0 z-40 bg-overlay/20", closing ? "anim-mask-out" : "anim-mask-in")}
+        className={cn(
+          "fixed inset-0 z-[var(--z-drawer-mask)] scrim-base",
+          closing ? "anim-mask-out" : "anim-mask-in",
+        )}
         aria-hidden
       />
 
       <aside
         className={cn(
-          "fixed top-0 right-0 z-50 flex h-full w-[420px] flex-col border-l border-line bg-card shadow-[-8px_0_24px_rgba(27,34,51,.10)]",
+          "fixed top-0 right-0 z-[var(--z-drawer)] flex h-full w-[420px] flex-col border-l border-line bg-card shadow-[-8px_0_24px_rgba(27,34,51,.10)]",
           closing ? "anim-drawer-out" : "anim-drawer-in",
         )}
       >

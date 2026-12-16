@@ -151,6 +151,11 @@ html[data-theme="dark"] {
   --color-nav-ink: #c3cad6;
   --color-overlay: #05080d;
 
+  /* 弹层遮罩三档（深色版）：暗底上需要更深才压得住，规则见上方 z/scrim 段 */
+  --scrim-soft: rgba(5, 8, 13, 0.45);
+  --scrim-base: rgba(5, 8, 13, 0.55);
+  --scrim-strong: rgba(5, 8, 13, 0.68);
+
   /* 5.6.0 学科色深色版：降饱和、提明度，暗底上不发荧光 */
   --color-subj-word: #60a5fa;
   --color-subj-word-soft: #1c2f4d;
@@ -220,10 +225,50 @@ body {
   --motion-fast: 120ms;
   --motion-view: 180ms;
   --motion-overlay: 240ms;
+  --motion-exit: 140ms;
   --motion-data: 320ms;
 
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ==========================================================================
+   弹层层级与遮罩（5.8.9 弹层统一 · docs/5.8.9-学生端弹窗盘点与统一设计.md）
+
+   主窗口内所有浮层只允许引用下面这组 token，禁止再写 z-[数字] 或散装 rgba：
+     L1 sticky 20     常驻浮件：倒计时浮窗、计时编辑气泡
+     L2 inline 30     局部提示：面板内 PetToast、PetMini 提示
+     L3 drawer 40/45  抽屉遮罩 / 面板（评分明细）
+     L4 modal 50      模态弹窗（身份 / 请教 / 连接 / 确认 / 关于 / 宠物）
+     L5 ceremony 60   仪式层（彩蛋 / 任务结算，互斥）
+     L6 toast 70      全局 Toast
+     L7 tooltip 80    悬停说明
+   OS 独立原生窗（通知窗 / 题面浮窗）不在该体系内。
+   遮罩三档：soft（仪式层）/ base（Modal·Drawer）/ strong（不可跳过关卡），
+   浅深主题各一套值，组件只用 .scrim-soft / .scrim-base / .scrim-strong。 */
+:root {
+  --z-sticky: 20;
+  --z-inline: 30;
+  --z-drawer-mask: 40;
+  --z-drawer: 45;
+  --z-modal: 50;
+  --z-ceremony: 60;
+  --z-toast: 70;
+  --z-tooltip: 80;
+
+  --scrim-soft: rgba(27, 34, 51, 0.22);
+  --scrim-base: rgba(27, 34, 51, 0.4);
+  --scrim-strong: rgba(27, 34, 51, 0.55);
+}
+
+.scrim-soft {
+  background-color: var(--scrim-soft);
+}
+.scrim-base {
+  background-color: var(--scrim-base);
+}
+.scrim-strong {
+  background-color: var(--scrim-strong);
 }
 
 /* 四档时长工具类：.dur-fast / .dur-view / .dur-overlay / .dur-data
@@ -363,13 +408,13 @@ body {
   animation: xk-drawer-in var(--motion-overlay) var(--ease-enter) both;
 }
 .anim-drawer-out {
-  animation: xk-drawer-out var(--motion-view) var(--ease-standard) both;
+  animation: xk-drawer-out var(--motion-exit) var(--ease-standard) both;
 }
 .anim-mask-in {
   animation: xk-mask-in var(--motion-overlay) linear both;
 }
 .anim-mask-out {
-  animation: xk-mask-out var(--motion-view) linear both;
+  animation: xk-mask-out var(--motion-exit) linear both;
 }
 
 /* 判定图标（对勾/叉号）：从 60% 放大到 100%，比按钮落定晚 60ms 出现 ——
@@ -420,22 +465,24 @@ body {
 }
 
 /* ------------------------------------------------------------------
-   彩蛋庆祝层 · 方案 A 动效（2026-11-12 视觉迭代）
+   仪式反馈层（彩蛋 / 任务结算）· 同一族动效（5.8.9 统一）
 
-   七段时序由 CelebrationOverlay 里的 animation-delay 串起来：
-     卡片弹入 → 圆环描边 → 对勾落定 → 标题上浮 → 金句淡入
-     → 分数浮现/数字滚动 → 光点飘落 + 光晕呼吸 → 收起。
-   全部走 transform / opacity / stroke-dashoffset，不触发重排；
+   两张卡共用同一组关键帧（弹入 / 收起 / 遮罩收起）与同一规格（560 宽 · r14）：
+   卡片弹入 → 圆环描边 → 对勾落定 → 标题上浮 → 金句/分数浮现 → 光点飘落。
+   只动 transform / opacity / stroke-dashoffset，不触发重排；
    下方 prefers-reduced-motion 的通配符会把它们统一压成静态终帧。
    ------------------------------------------------------------------ */
-@keyframes xk-egg-pop {
-  from { opacity: 0; transform: translate(-50%, -46%) scale(.88); }
-  to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-}
-/* 结算卡专用：不带 translate，纯"原地弹入"，flex 居中后不会偏移 */
-@keyframes xk-settle-pop {
+@keyframes xk-ceremony-pop {
   from { opacity: 0; transform: translateY(10px) scale(.96); }
   to   { opacity: 1; transform: none; }
+}
+@keyframes xk-ceremony-out {
+  from { opacity: 1; transform: none; }
+  to   { opacity: 0; transform: translateY(6px) scale(.98); }
+}
+@keyframes xk-ceremony-mask-out {
+  from { opacity: 1; }
+  to   { opacity: 0; }
 }
 @keyframes xk-egg-ring {
   from { stroke-dashoffset: 270; }
@@ -458,20 +505,10 @@ body {
   from { box-shadow: 0 0 20px rgba(159, 240, 207, .35); }
   to   { box-shadow: 0 0 44px rgba(159, 240, 207, .72); }
 }
-@keyframes xk-egg-out {
-  from { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-  to   { opacity: 0; transform: translate(-50%, -58%) scale(.96); }
-}
-@keyframes xk-egg-mask-out {
-  from { opacity: 1; }
-  to   { opacity: 0; }
-}
 
-.anim-egg-pop { animation: xk-egg-pop 620ms var(--ease-enter) both; }
-/* ★ 5.8.9：结算卡是 flex 居中的普通块，不能复用 xk-egg-pop ——
-   那套关键帧的终帧带 translate(-50%,-50%)（给 absolute left-1/2 的彩蛋卡用的），
-   套到 flex 卡上会把卡整体往左上挪半张卡，实际运行就"没居中"。 */
-.anim-settle-pop { animation: xk-settle-pop 420ms var(--ease-enter) both; }
+.anim-ceremony-pop { animation: xk-ceremony-pop var(--motion-overlay) var(--ease-enter) both; }
+.anim-ceremony-out { animation: xk-ceremony-out var(--motion-exit) var(--ease-standard) both; }
+.anim-ceremony-mask-out { animation: xk-ceremony-mask-out var(--motion-exit) var(--ease-standard) both; }
 .anim-egg-ring { animation: xk-egg-ring 600ms var(--ease-standard) 120ms both; }
 .anim-egg-tick {
   animation: xk-egg-tick 240ms var(--ease-enter) 660ms both;
@@ -481,8 +518,6 @@ body {
 .anim-egg-rise { animation: xk-egg-rise 480ms var(--ease-enter) both; }
 .anim-egg-fall { animation: xk-egg-fall 2.4s linear infinite; }
 .anim-egg-breathe { animation: xk-egg-breathe 2.2s ease-in-out infinite alternate; }
-.anim-egg-out { animation: xk-egg-out 240ms var(--ease-standard) both; }
-.anim-egg-mask-out { animation: xk-egg-mask-out 240ms var(--ease-standard) both; }
 
 /* 全局兜底：默认过渡就是"即时反馈 120ms"。
    组件里想慢一档就显式加 .dur-view / .dur-overlay / .dur-data。 */
@@ -869,16 +904,16 @@ summary {
 @keyframes pet2-toast-in { 0%{opacity:0;transform:translateY(-10px) scale(.96)} 100%{opacity:1;transform:translateY(0) scale(1)} }
 @keyframes pet2-toast-out { to{opacity:0;transform:translateY(-8px) scale(.98)} }
 @keyframes pet2-toast-bar { from{transform:scaleX(1)} to{transform:scaleX(0)} }
-.pet2-toast-stack { position: absolute; top: 12px; right: 12px; z-index: 30; display: flex; flex-direction: column; gap: 8px; width: 280px; pointer-events: none; }
+.pet2-toast-stack { position: absolute; top: 12px; right: 12px; z-index: var(--z-inline); display: flex; flex-direction: column; gap: 8px; width: 280px; pointer-events: none; }
 .pet2-toast {
   position: relative; overflow: hidden; pointer-events: auto;
   display: flex; align-items: center; gap: 9px;
-  border: 1px solid var(--color-line); border-radius: 12px;
+  border: 1px solid var(--color-line); border-radius: 10px;
   background: var(--color-card); padding: 8px 10px;
   box-shadow: 0 8px 20px rgba(27,34,51,.12);
-  animation: pet2-toast-in 260ms cubic-bezier(.2,1.2,.3,1) both;
+  animation: pet2-toast-in var(--motion-overlay) var(--ease-enter) both;
 }
-.pet2-toast.leaving { animation: pet2-toast-out 180ms ease-in both; }
+.pet2-toast.leaving { animation: pet2-toast-out var(--motion-exit) ease-in both; }
 .pet2-toast .mark { width: 20px; height: 20px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; }
 .pet2-toast.ok .mark { background: var(--color-ok-soft); color: var(--color-ok); }
 .pet2-toast.info .mark { background: var(--color-brand-soft); color: var(--color-brand); }

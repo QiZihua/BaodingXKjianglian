@@ -1,9 +1,11 @@
-/* 学生端宠物 · 碎片商店（5.6.0）：商品网格 + 二次确认 + 余额差额。 */
+/* 学生端宠物 · 碎片商店（5.6.0）：商品网格 + 就近二次确认（5.8.9 改标准 Popconfirm）+ 余额差额。 */
 import { useEffect, useState } from "react";
 import {
   AlertIcon, BoltIcon, ClockIcon, EggIcon, EmptyBoxIcon, LockIcon, PawIcon, ShardIcon, StarIcon,
 } from "@/components/icons";
 import { Badge, Button, Card, Skeleton } from "@/components/ui/kit";
+import { Popconfirm } from "@/components/ui/feedback";
+import { cn } from "@/lib/cn";
 import {
   isPetOfflineError, petApi, type PetPendingItem, type PetShopIcon,
   type PetShopItem, type PetState,
@@ -36,8 +38,7 @@ export default function PetShopPage({ state, busy, onBuy, onUse }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [offline, setOffline] = useState(false);
-  const [confirm, setConfirm] = useState<PetShopItem | null>(null);
-  const [buying, setBuying] = useState(false);
+  const [buyingSku, setBuyingSku] = useState<string | null>(null);
   const [usingId, setUsingId] = useState<number | null>(null);
 
   const shards = state?.wallet?.shards ?? 0;
@@ -61,14 +62,15 @@ export default function PetShopPage({ state, busy, onBuy, onUse }: Props) {
 
   useEffect(() => { void load(); }, []);
 
-  const commit = async () => {
-    if (!confirm || busy || buying) return;
-    setBuying(true);
+  /** 5.8.9：Popconfirm 确认后直接走「扣碎片 → 进我的兑换」，成功后刷新列表 */
+  const doBuy = async (item: PetShopItem) => {
+    if (buyingSku || busy) return;
+    setBuyingSku(item.sku);
     try {
-      const ok = await onBuy(confirm.sku);
-      if (ok) { setConfirm(null); await load(); }
+      const ok = await onBuy(item.sku);
+      if (ok) await load();
     } finally {
-      setBuying(false);
+      setBuyingSku(null);
     }
   };
 
@@ -99,13 +101,9 @@ export default function PetShopPage({ state, busy, onBuy, onUse }: Props) {
     if (item.remaining === 0) return "兑换次数已用完";
     const gap = Math.max(0, item.price - shards);
     if (gap > 0) return `碎片不足，还差 ${gap}`;
-    if (busy) return "正在处理上一笔操作";
+    if (busy || buyingSku) return "正在处理上一笔操作";
     return "";
   };
-
-  const confirmGap = confirm ? Math.max(0, confirm.price - shards) : 0;
-  const confirmReason = confirm ? reasonOf(confirm) : "";
-  const confirmDisabled = !!confirmReason || buying;
 
   return (
     <div>
@@ -180,6 +178,7 @@ export default function PetShopPage({ state, busy, onBuy, onUse }: Props) {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {items.map((item) => {
             const reason = reasonOf(item);
+            const gap = Math.max(0, item.price - shards);
             const artCls = item.rarity === "rare"
               ? "bg-rarity-rare-soft text-rarity-rare"
               : item.rarity === "shine"
@@ -202,16 +201,46 @@ export default function PetShopPage({ state, busy, onBuy, onUse }: Props) {
                   <span className="tnum">{item.price}</span>碎片
                 </div>
                 <div className="mt-2.5">
-                  <Button
-                    size="sm" variant="primary" className="w-full"
-                    disabled={!!reason} title={reason}
-                    onClick={() => setConfirm(item)}
+                  {/* 5.8.9：就轻确认用标准 Popconfirm（金额摘要保留），不再自造页内确认卡 */}
+                  <Popconfirm
+                    className="w-full"
+                    title={`确认兑换「${item.name}」？`}
+                    description={
+                      <span className="block">
+                        <span className="flex justify-between border-b border-dashed border-line py-1">
+                          <span className="text-ink-sub">当前碎片</span>
+                          <b className="tnum text-ink">{shards}</b>
+                        </span>
+                        <span className="flex justify-between border-b border-dashed border-line py-1">
+                          <span className="text-ink-sub">本次消耗</span>
+                          <b className="tnum text-rarity-rare">−{item.price}</b>
+                        </span>
+                        <span className="flex justify-between py-1">
+                          <span className="text-ink-sub">兑换后</span>
+                          <b className={cn("tnum", gap > 0 ? "text-danger" : "text-ok")}>
+                            {gap > 0 ? `不足（差 ${gap}）` : `${shards - item.price} 碎片`}
+                          </b>
+                        </span>
+                      </span>
+                    }
+                    okText={gap > 0 ? "碎片不足" : "确认兑换"}
+                    cancelText="再想想"
+                    okDisabled={gap > 0 || !!reason}
+                    okTitle={reason || undefined}
+                    disabled={!!reason}
+                    onConfirm={() => void doBuy(item)}
                   >
-                    {!item.enabled ? "未开放"
-                      : item.remaining === 0 ? "次数用完"
-                        : reason.includes("碎片不足") ? "碎片不足"
-                          : reason ? "请稍候" : "兑换"}
-                  </Button>
+                    <Button
+                      size="sm" variant="primary" className="w-full"
+                      disabled={!!reason} title={reason}
+                    >
+                      {buyingSku === item.sku ? "兑换中…"
+                        : !item.enabled ? "未开放"
+                          : item.remaining === 0 ? "次数用完"
+                            : reason.includes("碎片不足") ? "碎片不足"
+                              : reason ? "请稍候" : "兑换"}
+                    </Button>
+                  </Popconfirm>
                 </div>
               </Card>
             );
@@ -219,43 +248,6 @@ export default function PetShopPage({ state, busy, onBuy, onUse }: Props) {
           </div>
         </div>
       )}
-
-      {confirm ? (
-        <Card className="anim-pop-in mx-auto mt-4 max-w-[400px] p-4">
-          <div className="flex items-center gap-2 text-[15px] font-semibold">
-            <ShardIcon className="h-4 w-4 text-rarity-rare" />
-            确认兑换「{confirm.name}」？
-          </div>
-          <div className="mt-3">
-            <div className="flex justify-between border-b border-dashed border-line py-1.5 text-[12px]">
-              <span className="text-ink-sub">当前碎片</span><b className="tnum">{shards}</b>
-            </div>
-            <div className="flex justify-between border-b border-dashed border-line py-1.5 text-[12px]">
-              <span className="text-ink-sub">本次消耗</span><b className="tnum text-rarity-rare">−{confirm.price}</b>
-            </div>
-            <div className="flex justify-between py-1.5 text-[12px]">
-              <span className="text-ink-sub">兑换后</span>
-              <b className={`tnum ${confirmGap > 0 ? "text-danger" : "text-ok"}`}>
-                {confirmGap > 0 ? `不足（差 ${confirmGap}）` : `${shards - confirm.price} 碎片`}
-              </b>
-            </div>
-          </div>
-          <div className="mt-3 flex gap-2">
-            <Button variant="ghost" className="flex-1" onClick={() => setConfirm(null)}>再想想</Button>
-            <Button
-              variant="primary" className="flex-1"
-              loading={buying} disabled={confirmDisabled} title={confirmReason}
-              onClick={() => void commit()}
-            >
-              {confirmGap > 0 ? "碎片不足" : "确认兑换"}
-            </Button>
-          </div>
-        </Card>
-      ) : null}
-
-      <div className="mt-3 rounded-[12px] border border-warn/25 bg-warn-soft px-3 py-2 text-[11px] leading-5 text-warn">
-        <b>二次确认必做：</b>先看「当前 / 消耗 / 兑换后」，不足时直接禁用并写明差额；成功后写流水并弹 Toast。
-      </div>
     </div>
   );
 }

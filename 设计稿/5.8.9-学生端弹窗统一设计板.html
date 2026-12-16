@@ -1,0 +1,1177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>信考讲练 5.8.9 · 学生端弹层全景与统一规范</title>
+<style>
+  :root{
+    --ink:#1b2233; --ink-sub:#5b6474; --ink-faint:#8a93a5;
+    --line:#e6eaf2; --line-strong:#d5dbe8; --card:#ffffff; --card-alt:#f7f9fd; --bg:#f4f6fb;
+    --brand:#3b82f6; --brand-dark:#2563eb; --brand-soft:#e8f0fe;
+    --ok:#0f8f6b; --ok-soft:#e6f7f1; --warn:#d97706; --warn-soft:#fef4e3;
+    --danger:#dc2626; --danger-soft:#fdecec;
+    --star:#db2777; --star-soft:#fdf2f8;
+    --gold:#ffd98a; --gold-ink:#ffe9b8;
+    --egg1:#1a2947; --egg2:#2f4a8c; --egg3:#1d2f55;
+    --z-sticky:#94a3b8; --z-inline:#60a5fa; --z-modal:#2563eb;
+    --z-ceremony:#7c3aed; --z-toast:#0891b2; --z-tooltip:#64748b;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:#eef1f6; color:var(--ink);
+    font:14px/1.5 "Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .tnum{font-variant-numeric:tabular-nums; font-feature-settings:"tnum"}
+  .mono{font-family:"Cascadia Mono","Consolas","SFMono-Regular",monospace}
+  .board{width:1440px; margin:0 auto; padding:36px 40px 64px}
+
+  /* ---------- 页头 ---------- */
+  .eye{display:inline-flex; align-items:center; gap:8px; font-size:11.5px; letter-spacing:.14em;
+    color:var(--ink-faint); text-transform:none; margin-bottom:10px}
+  .eye i{display:block; width:18px; height:1px; background:var(--line-strong)}
+  .hdr{display:flex; align-items:flex-end; gap:18px}
+  .hdr h1{font-size:30px; margin:0; letter-spacing:.2px; font-weight:700}
+  .hdr .stamp{margin-left:auto; font-size:12px; color:var(--ink-faint); padding-bottom:5px; text-align:right; line-height:1.7}
+  .lede{margin:14px 0 0; color:var(--ink-sub); font-size:13.5px; max-width:1040px; line-height:1.85}
+  .lede b{color:var(--ink); font-weight:600}
+  .lede .num{color:var(--brand-dark); font-weight:700}
+
+  /* ---------- 分节 ---------- */
+  .sec{margin-top:52px}
+  .sec-h{display:flex; align-items:center; gap:10px; margin-bottom:4px}
+  .sec-h .no{width:24px;height:24px;border-radius:7px;background:#1b2233;color:#fff;
+    font-size:12px;display:flex;align-items:center;justify-content:center;font-weight:700}
+  .sec-h h2{font-size:18px;margin:0;letter-spacing:.2px}
+  .sec-h .tag{margin-left:6px; font-size:11px; color:var(--ink-faint); border:1px solid var(--line-strong);
+    border-radius:99px; padding:1px 9px; background:#fff}
+  .sec .note{margin:8px 0 20px; color:var(--ink-sub); font-size:12.5px; max-width:1080px; line-height:1.8}
+  .sub-h{display:flex; align-items:baseline; gap:10px; margin:26px 0 12px}
+  .sub-h .k{font-size:13px; font-weight:700; letter-spacing:.2px}
+  .sub-h .k b{display:inline-flex; width:18px; height:18px; border-radius:5px; background:var(--brand-soft);
+    color:var(--brand-dark); font-size:11px; align-items:center; justify-content:center; margin-right:6px; font-weight:700}
+  .sub-h .d{font-size:11.5px; color:var(--ink-faint)}
+
+  /* ---------- 通用卡 ---------- */
+  .row{display:flex; gap:18px; flex-wrap:wrap; align-items:flex-start}
+  .frame{background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px 16px 14px;
+    box-shadow:0 1px 2px rgba(20,32,60,.03), 0 8px 22px rgba(20,32,60,.04)}
+  .frame.wide{flex:1 1 100%}
+  .frame .cap{display:flex; align-items:center; gap:8px; margin-bottom:4px}
+  .frame .cap .id{font-size:10.5px; font-weight:700; color:var(--ink-faint); letter-spacing:.06em}
+  .frame .cap .k{font-size:13px; font-weight:700}
+  .frame .cap .s{font-size:11px; color:var(--ink-faint)}
+  .frame .cap .pill{margin-left:auto;font-size:10.5px;color:var(--ink-sub);
+    background:var(--card-alt);border:1px solid var(--line);border-radius:99px;padding:1px 8px;white-space:nowrap}
+  .frame .cap .pill.lg{color:var(--warn); background:var(--warn-soft); border-color:#f5d7ae}
+  .frame .meta{font-size:10.8px; color:var(--ink-faint); line-height:1.65; margin:0 0 10px; letter-spacing:.01em}
+  .frame .meta b{color:var(--ink-sub); font-weight:600}
+  .shot{position:relative; border-radius:10px; overflow:hidden; background:
+    radial-gradient(520px 240px at 14% 0%, #e7edf8, #f3f5fa 62%); padding:18px; display:flex;
+    align-items:center; justify-content:center; min-height:120px}
+  .shot.col{flex-direction:column; gap:10px}
+  .shot-row{display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap}
+
+  /* ---------- 按钮 / 输入 / 标签 ---------- */
+  .btn{display:inline-flex; align-items:center; justify-content:center; height:28px; padding:0 11px;
+    border-radius:8px; border:1px solid var(--line); background:#fff; color:var(--ink);
+    font-size:12px; font-weight:500; white-space:nowrap}
+  .btn.primary{background:var(--brand); border-color:var(--brand); color:#fff}
+  .btn.danger{background:var(--danger); border-color:var(--danger); color:#fff}
+  .btn.ghost{background:var(--card-alt)}
+  .btn.sm{height:24px; padding:0 9px; font-size:11px}
+  .field{height:32px; border:1px solid var(--line); border-radius:8px; background:#fff; padding:0 10px;
+    display:flex; align-items:center; font-size:12.5px; color:var(--ink)}
+  .field.ph{color:var(--ink-faint)}
+  .field.focus{border-color:rgba(59,130,246,.55); box-shadow:0 0 0 3px rgba(59,130,246,.10)}
+  .tag{display:inline-flex; align-items:center; gap:4px; border-radius:99px; padding:1px 8px; font-size:10.5px; font-weight:500}
+  .tag.brand{background:var(--brand-soft); color:var(--brand-dark)}
+  .tag.ok{background:var(--ok-soft); color:var(--ok)}
+  .tag.warn{background:var(--warn-soft); color:var(--warn)}
+  .tag.danger{background:var(--danger-soft); color:var(--danger)}
+  .tag.gray{background:var(--card-alt); color:var(--ink-sub); border:1px solid var(--line)}
+
+  /* ---------- 模态壳 ---------- */
+  .modal{background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden;
+    box-shadow:0 18px 60px rgba(27,34,51,.22); width:440px}
+  .modal .mh{display:flex; align-items:flex-start; gap:10px; padding:14px 18px 12px; border-bottom:1px solid var(--line)}
+  .modal .mh .t{font-size:14.5px; font-weight:700; letter-spacing:.01em}
+  .modal .mh .st{font-size:11.5px; color:var(--ink-sub); margin-top:3px; line-height:1.55}
+  .modal .mh .x{margin-left:auto; font-size:12px; color:var(--ink-sub); background:transparent; border:0; padding:4px 6px}
+  .modal .mb{padding:14px 18px}
+  .modal .mf{display:flex; align-items:center; gap:8px; padding:11px 18px; background:var(--card-alt); border-top:1px solid var(--line)}
+  .modal .mf .sp{margin-left:auto}
+
+  /* ---------- 原生窗 ---------- */
+  .native{border-radius:12px; overflow:hidden; border:1px solid var(--line); background:#fff;
+    box-shadow:0 16px 40px rgba(20,32,60,.20)}
+  .native .nb{height:34px; background:var(--brand); color:#fff; display:flex; align-items:center;
+    padding:0 12px; gap:8px; font-size:12.5px; font-weight:600}
+  .native .nb .r{margin-left:auto; font-size:10.5px; font-weight:400; color:rgba(255,255,255,.78)}
+  .native .nbd{padding:12px 14px; font-size:12.5px; line-height:1.7}
+
+  /* ==================== 00 层级天梯 ==================== */
+  .ladder{display:flex; gap:22px; align-items:stretch}
+  .ladder .stack{flex:1; border:1px solid var(--line); border-radius:14px; background:#fff; overflow:hidden;
+    box-shadow:0 8px 22px rgba(20,32,60,.04)}
+  .tier{display:flex; align-items:stretch; border-bottom:1px solid var(--line)}
+  .tier:last-child{border-bottom:0}
+  .tier .z{width:86px; flex:none; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    font-size:11px; color:var(--ink-faint); border-right:1px solid var(--line); background:var(--card-alt);
+    padding:9px 0}
+  .tier .z b{font-size:15px; color:var(--ink); font-weight:700; line-height:1.1}
+  .tier .z span{font-size:9.5px; letter-spacing:.02em; margin-top:2px; font-family:"Cascadia Mono",monospace}
+  .tier .body{flex:1; padding:10px 14px; display:flex; flex-direction:column; gap:6px; justify-content:center}
+  .tier .body .lbl{font-size:12.5px; font-weight:700; display:flex; align-items:center; gap:8px}
+  .tier .body .lbl em{font-style:normal; font-size:10.5px; font-weight:500; color:var(--ink-faint)}
+  .tier .chips{display:flex; flex-wrap:wrap; gap:5px}
+  .chip{font-size:10.5px; padding:2px 8px; border-radius:99px; background:var(--card-alt);
+    border:1px solid var(--line); color:var(--ink-sub); white-space:nowrap}
+  .tier .sw{width:64px; flex:none; display:flex; align-items:center; justify-content:center}
+  .tier .sw i{display:block; width:26px; height:6px; border-radius:99px; background:var(--line-strong)}
+  .tier .sw.c1 i{background:var(--z-sticky)}
+  .tier .sw.c2 i{background:var(--z-inline)}
+  .tier .sw.c3 i{background:#93c5fd}
+  .tier .sw.c4 i{background:var(--z-modal)}
+  .tier .sw.c5 i{background:var(--z-ceremony)}
+  .tier .sw.c6 i{background:var(--z-toast)}
+  .tier .sw.c7 i{background:var(--z-tooltip)}
+  .side{width:330px; flex:none; display:flex; flex-direction:column; gap:10px}
+  .os-card{border:1px dashed var(--line-strong); border-radius:14px; background:#fff; padding:14px 15px}
+  .os-card .k{font-size:12.5px; font-weight:700; display:flex; align-items:center; gap:8px}
+  .os-card .k span{font-size:10px; font-weight:500; color:var(--warn); background:var(--warn-soft);
+    border-radius:99px; padding:1px 7px}
+  .os-card .d{font-size:11.5px; color:var(--ink-sub); line-height:1.7; margin-top:6px}
+  .os-card .win{display:flex; align-items:center; gap:8px; border:1px solid var(--line); border-radius:9px;
+    padding:7px 9px; margin-top:7px; font-size:11.5px; background:var(--card-alt)}
+  .os-card .win b{font-weight:600}
+  .os-card .win .sz{margin-left:auto; font-size:10.5px; color:var(--ink-faint)}
+  .os-card .win.dead{opacity:.52; background:#f4f6f9}
+  .os-note{font-size:11px; color:var(--ink-faint); line-height:1.75; padding:0 2px}
+
+  /* ==================== 01 分类盘点 ==================== */
+  .cata{display:flex; flex-wrap:wrap; gap:18px}
+  /* 通知窗三种态 */
+  .nws{display:flex; gap:12px; flex-wrap:wrap}
+  .nw{width:340px; border:1px solid var(--line); border-radius:11px; overflow:hidden; background:#fff;
+    box-shadow:0 10px 24px rgba(20,32,60,.10)}
+  .nw .nb{height:30px; background:var(--brand); color:#fff; display:flex; align-items:center; padding:0 10px;
+    font-size:11.5px; font-weight:600}
+  .nw .nb .r{margin-left:auto; font-weight:400; opacity:.78; font-size:10px}
+  .nw .nbd{padding:11px 12px; font-size:11.5px; line-height:1.65}
+  .nw .nbd .h{font-size:12.5px; font-weight:700; margin-bottom:4px}
+  .nw .actions{display:flex; justify-content:flex-end; gap:6px; margin-top:10px}
+  .nw .urlbox{border:1px solid var(--line); background:var(--card-alt); border-radius:7px; padding:5px 8px;
+    font-size:10.5px; color:var(--ink-sub); margin-top:6px; word-break:break-all}
+  .nw .wallet{display:flex; gap:9px; align-items:flex-start; border:1px solid rgba(59,130,246,.25);
+    background:var(--brand-soft); border-radius:10px; padding:9px 10px}
+  .nw .wallet .ck{width:26px; height:26px; border-radius:99px; background:var(--brand); color:#fff;
+    display:flex; align-items:center; justify-content:center; font-size:12px; flex:none; font-weight:700}
+  .nw .wallet .bar{height:4px; border-radius:99px; background:rgba(255,255,255,.7); margin-top:7px; overflow:hidden}
+  .nw .wallet .bar i{display:block; width:74%; height:100%; background:var(--brand)}
+  .nw .wallet .cd{margin-left:auto; font-size:10.5px; color:var(--ink-faint); flex:none}
+
+  /* 题面浮窗 */
+  .floatwin{width:470px; max-width:100%; border:1px solid var(--line); border-radius:12px; overflow:hidden;
+    background:#fff; box-shadow:0 16px 40px rgba(20,32,60,.16)}
+  .floatwin .nb{height:34px; background:var(--brand); color:#fff; display:flex; align-items:center; padding:0 12px;
+    font-size:12.5px; font-weight:600; gap:8px}
+  .floatwin .nb .x{margin-left:auto; width:24px; height:24px; border-radius:7px; background:rgba(255,255,255,.16);
+    display:flex; align-items:center; justify-content:center; font-size:11px}
+  .floatwin .nbd{padding:11px 13px; font-size:12px; line-height:1.75; color:var(--ink); min-height:118px}
+
+  /* BootIntro */
+  .boot{width:560px; max-width:100%; height:320px; border-radius:12px; overflow:hidden; position:relative;
+    background:#0b1220; color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    box-shadow:0 18px 44px rgba(8,14,28,.35)}
+  .boot .ring{width:84px; height:84px; position:relative}
+  .boot .ring svg{display:block}
+  .boot .name{font-size:30px; font-weight:700; letter-spacing:6px; margin-top:16px}
+  .boot .mail{font-size:13px; color:#9fb4d8; letter-spacing:.16em; margin-top:6px;
+    border-bottom:1px solid rgba(159,180,216,.4); padding-bottom:3px}
+  .boot .hint{position:absolute; bottom:12px; left:0; right:0; text-align:center; font-size:10px; color:rgba(255,255,255,.34)}
+
+  /* 身份登记 */
+  .idrows{display:flex; flex-direction:column; gap:9px}
+  .idrow{display:flex; align-items:center; gap:10px}
+  .idrow .lb{width:42px; flex:none; font-size:12px; color:var(--ink-sub)}
+  .idrow .field{flex:1}
+  .idhint{border-radius:8px; background:var(--ok-soft); color:var(--ok); font-size:11px; padding:6px 9px; line-height:1.55}
+
+  /* 请教老师 */
+  .helpbox{display:flex; height:176px; border:1px solid var(--line); border-radius:8px; overflow:hidden; margin-top:9px}
+  .helpbox .left{width:104px; flex:none; background:var(--card-alt); border-right:1px solid var(--line); padding:5px 0}
+  .helpbox .left .s{display:flex; align-items:center; gap:6px; font-size:11px; padding:5px 8px; color:var(--ink-sub)}
+  .helpbox .left .s.on{background:var(--brand-soft); color:var(--brand-dark); font-weight:600}
+  .helpbox .left .s i{width:7px; height:7px; border-radius:99px; flex:none}
+  .helpbox .right{flex:1; min-width:0; display:flex; flex-direction:column}
+  .helpbox .right .srch{padding:6px; border-bottom:1px solid var(--line)}
+  .helpbox .right .srch .field{height:26px; font-size:11px}
+  .helpbox .right .qs{padding:6px 8px; font-size:11px; color:var(--ink-sub); line-height:2}
+  .helpbox .right .qs b{color:var(--brand-dark); font-weight:600}
+
+  /* 教师机连接 */
+  .linkrows{display:flex; flex-direction:column; gap:9px}
+  .linkrows .lrow{display:flex; align-items:center; gap:10px}
+  .linkrows .lrow .lb{width:72px; flex:none; font-size:12px; color:var(--ink-sub)}
+  .linkrows .lrow .field{flex:1}
+  .linkrows .status{display:flex; align-items:center; gap:8px; background:var(--card-alt); border-radius:8px; padding:7px 9px; font-size:11.5px}
+  .dot{width:6px; height:6px; border-radius:99px; background:var(--ok); flex:none}
+  .sw-wrap{display:inline-flex; align-items:center; gap:7px; font-size:11px; color:var(--ink-sub)}
+  .sw-b{width:30px; height:17px; border-radius:99px; background:var(--brand); position:relative}
+  .sw-b::after{content:""; position:absolute; top:2px; right:2px; width:13px; height:13px; border-radius:99px; background:#fff}
+
+  /* 确认框 / 重置 */
+  .confirmbody{font-size:12px; line-height:1.85; color:var(--ink); white-space:pre-line}
+
+  /* 关于 */
+  .abouttabs{display:flex; gap:4px; border-bottom:1px solid var(--line); margin-top:2px}
+  .abouttabs span{font-size:12px; padding:6px 10px; color:var(--ink-sub)}
+  .abouttabs span.on{color:var(--brand-dark); font-weight:600; border-bottom:2px solid var(--brand); margin-bottom:-1px}
+  .aboutbody{font-size:11px; line-height:1.85; color:var(--ink-sub); max-height:80px; overflow:hidden; margin-top:8px}
+
+  /* 宠物大面板 */
+  .petpanel{width:590px; max-width:100%; border:1px solid var(--line); border-radius:12px; overflow:hidden;
+    background:#fff; box-shadow:0 18px 44px rgba(20,32,60,.12)}
+  .petpanel .mh{padding:11px 14px; border-bottom:1px solid var(--line); display:flex; align-items:flex-start}
+  .petpanel .mh .t{font-size:13.5px; font-weight:700}
+  .petpanel .mh .st{font-size:10.5px; color:var(--ink-sub); margin-top:2px}
+  .petwallet{display:flex; align-items:center; gap:8px; padding:8px 14px; border-bottom:1px solid var(--line);
+    font-size:10.5px; color:var(--ink-sub); background:var(--card-alt)}
+  .petwallet b{color:var(--ink)}
+  .pettabs{display:flex; gap:6px; padding:9px 14px 0}
+  .pettabs span{font-size:11px; border:1px solid var(--line); border-radius:7px; padding:5px 10px; color:var(--ink-sub)}
+  .pettabs span.on{border-color:var(--brand); background:var(--brand-soft); color:var(--brand-dark); font-weight:600}
+  .petbody{display:flex; gap:12px; padding:12px 14px 14px}
+  .petbody .pcard{flex:1; border:1px solid var(--line); border-radius:10px; background:var(--card-alt);
+    height:96px; display:flex; align-items:center; justify-content:center; color:var(--ink-faint); font-size:10.5px}
+  .petbody .pcard:first-child{background:linear-gradient(160deg,#eef4ff,#f7f9fd)}
+
+  /* 兑换确认卡 */
+  .shopconfirm{width:400px; border:1px solid var(--line); border-radius:12px; background:#fff; padding:14px;
+    box-shadow:0 12px 30px rgba(20,32,60,.12)}
+  .shopconfirm .sh{display:flex; align-items:center; gap:7px; font-size:13px; font-weight:700}
+  .shopconfirm .srow{display:flex; justify-content:space-between; padding:6px 0; font-size:11px; border-bottom:1px dashed var(--line)}
+  .shopconfirm .srow:last-of-type{border-bottom:0}
+  .shopconfirm .srow span{color:var(--ink-sub)}
+  .shopconfirm .srow b{font-weight:600}
+  .shopconfirm .acts{display:flex; gap:8px; margin-top:8px}
+  .shopconfirm .acts .btn{flex:1}
+
+  /* 抽屉 */
+  .drawerstage{width:100%; max-width:820px; height:300px; border-radius:10px; overflow:hidden; position:relative;
+    background:linear-gradient(180deg,#f2f5fb,#eef2f9); border:1px solid var(--line)}
+  .drawerstage .mask{position:absolute; inset:0; background:rgba(27,34,51,.35)}
+  .drawerstage .dr{position:absolute; top:0; right:0; bottom:0; width:430px; background:#fff;
+    border-left:1px solid var(--line); display:flex; flex-direction:column; box-shadow:-12px 0 36px rgba(27,34,51,.18)}
+  .drawerstage .dr .dh{padding:10px 13px; border-bottom:1px solid var(--line)}
+  .drawerstage .dr .dh .t{font-size:12.5px; font-weight:700}
+  .drawerstage .dr .dh .st{font-size:10.5px; color:var(--ink-faint); margin-top:2px}
+  .drawerstage .dr .db{flex:1; padding:10px 13px; display:flex; flex-direction:column; gap:8px; overflow:hidden}
+  .drawerstage .dr .drow{display:flex; align-items:center; gap:8px; font-size:11px}
+  .drawerstage .dr .drow .k{font-weight:600; width:56px; flex:none}
+  .drawerstage .dr .drow .v{color:var(--ink-sub)}
+  .drawerstage .dr .drow .pts{margin-left:auto; font-size:10.5px; color:var(--ink-faint)}
+  .drawerstage .dr .df{display:flex; align-items:center; gap:8px; padding:8px 13px; border-top:1px solid var(--line); background:var(--card-alt)}
+  .drawerstage .dr .df .esc{margin-left:auto; font-size:10px; color:var(--ink-faint)}
+
+  /* 仪式层 */
+  .ceremony{position:relative; border-radius:12px; overflow:hidden; background:rgba(27,34,51,.22); padding:20px; display:flex; align-items:center; justify-content:center}
+  .eggcard{width:100%; max-width:480px; border-radius:12px; color:#fff; text-align:center; padding:18px 20px 14px;
+    background:radial-gradient(circle at 20% 12%, rgba(120,160,255,.30), transparent 48%),
+      linear-gradient(140deg, var(--egg1), var(--egg2) 58%, var(--egg3));
+    box-shadow:0 22px 60px rgba(20,32,60,.42), 0 0 0 1px rgba(255,255,255,.12); position:relative; overflow:hidden}
+  .eggcard .ring{width:82px; height:82px; margin:0 auto; position:relative}
+  .eggcard .title{font-size:24px; font-weight:700; letter-spacing:3px; margin-top:8px}
+  .eggcard .quote{font-size:16px; color:#e2ecff; margin-top:4px}
+  .eggcard .score{margin-top:12px; display:inline-flex; align-items:center; gap:7px; border:1px solid rgba(255,255,255,.2);
+    background:rgba(255,255,255,.10); border-radius:99px; padding:5px 13px; font-size:12px; color:#cfe0ff}
+  .eggcard .score .sep{width:1px; height:12px; background:rgba(255,255,255,.28)}
+  .eggcard .score .starc{color:var(--gold); font-size:13px}
+  .eggcard .score .starn{color:var(--gold-ink); font-weight:700; font-size:12.5px}
+  .eggcard .hint{margin-top:12px; font-size:10px; color:rgba(255,255,255,.5)}
+  .spark{position:absolute; border-radius:99px; background:var(--gold); opacity:.85}
+  .settlecard{width:100%; max-width:520px; border-radius:14px; color:#fff; text-align:center; padding:18px 20px 14px;
+    background:radial-gradient(circle at 18% 8%, rgba(120,160,255,.28), transparent 50%),
+      linear-gradient(140deg, var(--egg1), var(--egg2) 58%, var(--egg3));
+    box-shadow:0 22px 60px rgba(20,32,60,.42), 0 0 0 1px rgba(255,255,255,.12); position:relative; overflow:hidden}
+  .settlecard .ring{width:78px; height:78px; margin:0 auto; position:relative}
+  .settlecard .title{font-size:22px; font-weight:700; letter-spacing:2px; margin-top:8px}
+  .settlecard .sub{font-size:14px; color:#dbe7ff; margin-top:4px}
+  .settlecard .pill{margin-top:10px; display:inline-flex; align-items:center; gap:7px; border:1px solid rgba(255,217,138,.45);
+    background:rgba(255,217,138,.15); border-radius:99px; padding:5px 14px}
+  .settlecard .pill .star{color:var(--gold); font-size:14px}
+  .settlecard .pill .n{color:var(--gold-ink); font-weight:700; font-size:16px}
+  .settlecard .pill .lbl{color:rgba(255,233,184,.82); font-size:10.5px}
+  .settlecard .enc{font-size:11px; color:#cfe0ff; line-height:1.7; margin-top:9px}
+  .settlecard .hint{font-size:10px; color:rgba(255,255,255,.45); margin-top:10px}
+
+  /* 轻反馈 */
+  .toastdark{display:inline-flex; align-items:center; gap:9px; background:rgba(27,34,51,.96); color:#fff;
+    border-radius:8px; padding:9px 12px; font-size:12px; box-shadow:0 10px 28px rgba(27,34,51,.28)}
+  .toastdark .bd{width:6px; height:6px; border-radius:99px; border:1px solid var(--ok); background:var(--ok); flex:none}
+  .toastdark .det{color:rgba(255,255,255,.62); font-size:10.5px}
+  .toastdark .act{border:1px solid rgba(255,255,255,.7); background:rgba(255,255,255,.2); border-radius:7px;
+    padding:4px 9px; font-size:11.5px; color:#fff}
+  .toastdark .x{color:rgba(255,255,255,.6); font-size:11px; margin-left:2px}
+  .pettoaststack{display:flex; flex-direction:column; gap:7px; width:266px}
+  .pettoast{display:flex; align-items:flex-start; gap:8px; background:#fff; border:1px solid var(--line);
+    border-radius:11px; padding:8px 10px; box-shadow:0 8px 20px rgba(27,34,51,.10); font-size:11px}
+  .pettoast .mark{width:18px; height:18px; border-radius:99px; display:flex; align-items:center; justify-content:center;
+    font-size:10px; font-weight:700; flex:none}
+  .pettoast.ok .mark{background:var(--ok-soft); color:var(--ok)}
+  .pettoast.info .mark{background:var(--brand-soft); color:var(--brand-dark)}
+  .pettoast.warn .mark{background:var(--warn-soft); color:var(--warn)}
+  .pettoast.danger .mark{background:var(--danger-soft); color:var(--danger)}
+  .pettoast .msg{font-weight:600; line-height:1.5}
+  .pettoast .dt{font-size:10px; color:var(--ink-faint); margin-top:1px; line-height:1.5}
+  .minitoast{display:flex; align-items:flex-start; gap:8px; width:340px; max-width:100%; border:1px solid var(--warn);
+    background:var(--warn-soft); border-radius:11px; padding:9px 10px; box-shadow:0 8px 24px rgba(0,0,0,.14); font-size:11px}
+  .minitoast .ic{width:22px; height:22px; border-radius:99px; border:1px solid var(--warn); color:var(--warn);
+    display:flex; align-items:center; justify-content:center; font-weight:700; font-size:11px; flex:none}
+  .minitoast .icx{width:22px; height:22px; border-radius:99px; background:var(--brand-soft); display:flex;
+    align-items:center; justify-content:center; font-size:12px; flex:none}
+  .minitoast .att{margin-left:auto; flex:none; border:1px solid var(--warn); background:#fff; border-radius:7px;
+    padding:3px 8px; font-size:10px; color:var(--ink-sub)}
+  .minitoast .sub{font-size:10px; color:var(--ink-sub); margin-top:2px}
+  .popover{width:236px; border:1px solid var(--line); border-radius:10px; background:#fff; padding:10px;
+    box-shadow:0 10px 28px rgba(27,34,51,.16)}
+  .popover .ph{font-size:10.5px; color:var(--ink-faint); line-height:1.6}
+  .popover .chips{display:flex; flex-wrap:wrap; gap:5px; margin-top:7px}
+  .popover .chips span{font-size:10.5px; border:1px solid var(--line); border-radius:6px; padding:3px 7px; color:var(--ink-sub)}
+  .popover .chips span.on{border-color:var(--brand); background:var(--brand-soft); color:var(--brand-dark); font-weight:600}
+
+  /* 常驻浮件 */
+  .cf{display:inline-flex; align-items:center; gap:9px; border:1px solid var(--line); border-radius:12px; background:#fff;
+    padding:8px 11px 8px 10px; box-shadow:0 1px 2px rgba(27,34,51,.06), 0 10px 28px rgba(27,34,51,.14); font-size:12px}
+  .cf .cico{width:26px; height:26px; border-radius:8px; background:var(--brand-soft); color:var(--brand-dark);
+    display:flex; align-items:center; justify-content:center; font-size:12px; flex:none}
+  .cf .tm{font-weight:700; font-size:14px; line-height:1}
+  .cf .bar{width:76px; height:5px; border-radius:99px; background:#edf0f5; overflow:hidden}
+  .cf .bar i{display:block; height:100%; width:62%; border-radius:99px; background:var(--brand)}
+  .cf .grip{color:var(--line-strong); font-size:12px; letter-spacing:1px}
+  .cf.red{border-color:rgba(220,38,38,.35)}
+  .cf.red .cico{background:var(--danger-soft); color:var(--danger)}
+  .cf.red .t1{color:var(--danger); font-weight:700; font-size:13px}
+  .cf.red .t2{color:rgba(220,38,38,.8); font-size:10px}
+  .rail{width:184px; border:1px solid var(--line); border-radius:8px; background:#fff; padding:11px; font-size:10.5px; color:var(--ink-sub)}
+  .rail .rh{display:flex; align-items:center; gap:6px}
+  .rail .rh b{font-size:11.5px; color:var(--ink); font-weight:700}
+  .rail .rank{margin-left:auto; border:1px solid rgba(59,130,246,.3); background:var(--brand-soft);
+    color:var(--brand-dark); border-radius:99px; padding:0 6px; font-size:10px}
+  .rail .big{margin-top:6px; display:flex; align-items:baseline; gap:4px}
+  .rail .big b{font-size:26px; line-height:1; color:var(--brand); font-weight:700}
+  .rail .big span{font-size:10px; color:var(--ink-faint)}
+  .rail .prow{margin-top:8px}
+  .rail .prow .r1{display:flex; align-items:center; gap:5px}
+  .rail .prow .r1 .n{margin-left:auto; color:var(--brand-dark)}
+  .rail .prow .pb{height:3px; border-radius:99px; background:#edf0f5; margin-top:3px; overflow:hidden}
+  .rail .prow .pb i{display:block; height:100%; border-radius:99px}
+  .rail .warnrow{margin-top:8px; border:1px solid rgba(220,38,38,.25); background:rgba(253,236,236,.6);
+    color:var(--danger); border-radius:7px; padding:4px 6px; font-size:9.5px; line-height:1.5}
+
+  /* ==================== 02 统一规范 ==================== */
+  .specgrid{display:flex; gap:18px; flex-wrap:wrap; align-items:stretch}
+  .spec{background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px; flex:1 1 300px;
+    box-shadow:0 8px 22px rgba(20,32,60,.04)}
+  .spec h3{font-size:13px; margin:0 0 4px; display:flex; align-items:center; gap:8px}
+  .spec h3 .tag{margin-left:auto}
+  .spec .sd{font-size:11.5px; color:var(--ink-sub); line-height:1.7; margin:0 0 10px}
+  .swatches{display:flex; gap:10px}
+  .swatch{flex:1; text-align:center; font-size:10.5px; color:var(--ink-sub)}
+  .swatch .box{height:62px; border-radius:9px; border:1px solid var(--line); margin-bottom:6px; position:relative; overflow:hidden;
+    background:linear-gradient(135deg,#f7f9fd, #e9eef7)}
+  .swatch .box i{position:absolute; inset:0; background:var(--ink); opacity:.22}
+  .swatch .box.b i{opacity:.40}
+  .swatch .box.c i{opacity:.55}
+  .swatch .box b{position:relative; display:block; fontSize:10px; color:#fff; mix-blend-mode:normal; padding-top:24px}
+  .swatch .nm{font-weight:600; color:var(--ink); font-size:11px}
+  .swatch .vv{font-family:"Cascadia Mono",monospace; font-size:9.5px; color:var(--ink-faint); margin-top:1px}
+
+  .sizebar{display:flex; align-items:flex-end; gap:14px; padding:4px 2px 0}
+  .sizebar .sb{text-align:center; font-size:10px; color:var(--ink-faint)}
+  .sizebar .sb i{display:block; margin:0 auto 5px; border:1px solid var(--line-strong); border-top:3px solid var(--brand);
+    border-radius:5px 5px 3px 3px; background:#fff}
+  .sizebar .sb b{display:block; color:var(--ink); font-size:10.5px; margin-bottom:1px}
+
+  .rules{display:grid; grid-template-columns:1fr 1fr; gap:9px 16px}
+  .rule{display:flex; gap:9px; font-size:11.5px; line-height:1.7; color:var(--ink-sub)}
+  .rule b{color:var(--ink); font-weight:600}
+  .rule .rn{width:17px; height:17px; border-radius:5px; background:var(--ink); color:#fff; font-size:10px;
+    display:flex; align-items:center; justify-content:center; flex:none; margin-top:2px; font-weight:700}
+
+  /* 规范表 */
+  .tb{width:100%; border-collapse:separate; border-spacing:0; background:#fff; border:1px solid var(--line);
+    border-radius:14px; overflow:hidden; box-shadow:0 8px 22px rgba(20,32,60,.04); font-size:11.5px}
+  .tb th{text-align:left; font-weight:600; color:var(--ink-faint); font-size:10.5px; padding:10px 12px;
+    background:var(--card-alt); border-bottom:1px solid var(--line); letter-spacing:.02em}
+  .tb td{padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; line-height:1.65; color:var(--ink-sub)}
+  .tb tr:last-child td{border-bottom:0}
+  .tb td.k{color:var(--ink); font-weight:600; white-space:nowrap}
+  .tb td .z{display:inline-flex; align-items:center; gap:5px; font-family:"Cascadia Mono","Consolas",monospace; font-size:10.5px; color:var(--ink); white-space:nowrap}
+  .tb td .z i{width:7px; height:7px; border-radius:2px; background:var(--brand); flex:none}
+  .tb td .z.g i{background:var(--z-sticky)} .tb td .z.b i{background:var(--z-modal)}
+  .tb td .z.v i{background:var(--z-ceremony)} .tb td .z.c i{background:var(--z-toast)}
+  .tb td .z.s i{background:var(--z-tooltip)}
+  .tb td .m{font-family:"Cascadia Mono",monospace; font-size:10px; color:var(--ink-faint)}
+
+  /* before → after */
+  .ba{display:flex; flex-direction:column; gap:7px}
+  .barow{display:flex; align-items:flex-start; gap:10px; background:#fff; border:1px solid var(--line);
+    border-radius:10px; padding:10px 12px; font-size:11.5px; line-height:1.65}
+  .barow .pri{flex:none; font-size:9.5px; font-weight:700; border-radius:5px; padding:2px 5px; margin-top:1px}
+  .barow .pri.p0{background:var(--danger-soft); color:var(--danger)}
+  .barow .pri.p1{background:var(--warn-soft); color:var(--warn)}
+  .barow .pri.p2{background:var(--card-alt); color:var(--ink-sub); border:1px solid var(--line)}
+  .barow .bt{flex:none; width:128px; font-weight:600; color:var(--ink)}
+  .barow .desc{flex:1; color:var(--ink-sub)}
+  .barow .desc b{color:var(--ink); font-weight:600}
+  .barow .arrow{color:var(--brand-dark); font-weight:600}
+
+  .foot{margin-top:48px; padding-top:16px; border-top:1px solid var(--line-strong); font-size:11px;
+    color:var(--ink-faint); line-height:1.9; display:flex; justify-content:space-between; gap:20px}
+  .foot .r{text-align:right; flex:none}
+
+  @media print { .board{width:100%; padding:16px} body{background:#fff} }
+</style>
+</head>
+<body>
+<div class="board">
+
+  <!-- ================= 页头 ================= -->
+  <div class="eye"><i></i>信考讲练 5.8.9 · 学生端 · 弹层系统盘点<i></i></div>
+  <div class="hdr">
+    <h1>所有会弹出来的东西，一次归位</h1>
+    <div class="stamp">盘点基线：工作区 5.8.9（含 5.8.5–5.8.9 改动）<br>来源：StudentMain / components 源码逐项核对</div>
+  </div>
+  <p class="lede">
+    学生端共有 <b>19 个在用浮层</b>（另有 1 个 5.8.0 后已由通知窗接管的遗留窗）。按「打断强度」归为 <b>6 类</b>：
+    独立原生窗、启动/身份关卡、Modal 族、Drawer、仪式反馈层、轻反馈；另列 2 个常驻挂件。
+    后半部分把 <b>层级 / 遮罩 / 卡片规格 / 关闭方式 / 动效</b> 收成一套规范，并给出 9 条现状不一致的改动清单。
+  </p>
+
+  <!-- ================= 00 层级天梯 ================= -->
+  <div class="sec">
+    <div class="sec-h">
+      <span class="no">00</span><h2>先看层级：一张天梯图</h2>
+      <span class="tag">z-index · 遮罩 · 谁盖谁</span>
+    </div>
+    <p class="note">
+      现状的 z 值散在各组件里（z-20 / 30 / 40 / 50 / 59 / 60 / 70 / 80），Modal 还是 <span class="mono">absolute z-30</span>；
+      倒计时浮窗用了 <span class="mono">z-50</span>，和抽屉面板同级，谁在上取决于 DOM 顺序。右侧的独立原生窗不走主窗口层级。
+    </p>
+
+    <div class="ladder">
+      <div class="stack">
+        <div class="tier">
+          <div class="z"><b>80</b><span>z-tooltip</span></div>
+          <div class="body">
+            <div class="lbl">悬停说明 <em>Tooltip</em></div>
+            <div class="chips"><span class="chip">深色气泡 · 不可交互 · 悬停即收</span></div>
+          </div>
+          <div class="sw c7"><i></i></div>
+        </div>
+        <div class="tier">
+          <div class="z"><b>70</b><span>z-toast</span></div>
+          <div class="body">
+            <div class="lbl">全局提示 <em>Toast · 底部居中</em></div>
+            <div class="chips"><span class="chip">深色胶囊</span><span class="chip">同屏一条</span><span class="chip">4–6s</span></div>
+          </div>
+          <div class="sw c6"><i></i></div>
+        </div>
+        <div class="tier">
+          <div class="z"><b>60</b><span>z-ceremony</span></div>
+          <div class="body">
+            <div class="lbl">仪式反馈层 <em>彩蛋 / 任务结算 · 互斥</em></div>
+            <div class="chips"><span class="chip">轻压暗 22%</span><span class="chip">560 深蓝卡</span><span class="chip">点任意处 / ESC / 自动收</span></div>
+          </div>
+          <div class="sw c5"><i></i></div>
+        </div>
+        <div class="tier">
+          <div class="z"><b>50</b><span>z-modal</span></div>
+          <div class="body">
+            <div class="lbl">模态弹窗 <em>Modal 族 · 居中</em></div>
+            <div class="chips"><span class="chip">标准遮罩 40%</span><span class="chip">S440 / M560 / L680 / XL1180</span><span class="chip">点蒙层不关</span></div>
+          </div>
+          <div class="sw c4"><i></i></div>
+        </div>
+        <div class="tier">
+          <div class="z"><b>45</b><span>z-drawer</span></div>
+          <div class="body">
+            <div class="lbl">抽屉 <em>评分明细 · 右侧 620</em><span style="font-weight:400;color:var(--ink-faint);font-size:10.5px">（遮罩 40%）</span></div>
+            <div class="chips"><span class="chip">边看边读</span><span class="chip">底部关闭 · ESC</span></div>
+          </div>
+          <div class="sw c3"><i></i></div>
+        </div>
+        <div class="tier">
+          <div class="z"><b>30</b><span>z-inline</span></div>
+          <div class="body">
+            <div class="lbl">局部提示 <em>跟随所在容器</em></div>
+            <div class="chips"><span class="chip">PetToast（面板内右上）</span><span class="chip">PetMini 提示（顶栏下）</span><span class="chip">计时编辑气泡</span></div>
+          </div>
+          <div class="sw c2"><i></i></div>
+        </div>
+        <div class="tier">
+          <div class="z"><b>20</b><span>z-sticky</span></div>
+          <div class="body">
+            <div class="lbl">常驻浮件 <em>不打断，但不消失</em></div>
+            <div class="chips"><span class="chip">下发倒计时浮窗（可拖动 · 位置记忆）</span><span class="chip">小组竞赛右栏（非浮层）</span></div>
+          </div>
+          <div class="sw c1"><i></i></div>
+        </div>
+        <div class="tier">
+          <div class="z" style="background:#fff"><b>0</b><span>base</span></div>
+          <div class="body">
+            <div class="lbl">主界面 <em>顶栏 / 左题目栏 / 右题面栏 / 状态栏</em></div>
+          </div>
+          <div class="sw"><i style="background:var(--line)"></i></div>
+        </div>
+      </div>
+
+      <div class="side">
+        <div class="os-card">
+          <div class="k">OS 独立置顶窗 <span>壳窗口 · 盖得住 Office</span></div>
+          <div class="d">不在主窗口 z 体系里；由 Tauri 壳单独建窗（置顶 / 不进任务栏 / 无边框）。</div>
+          <div class="win"><b>通知窗</b> <span class="sz">560 × 320</span></div>
+          <div class="win"><b>题面浮窗</b> <span class="sz">470 × 320</span></div>
+          <div class="win dead"><b>老师的消息窗</b> <span class="sz">520 × 340</span></div>
+          <div class="os-note" style="margin-top:8px">消息窗 5.8.0 起由通知窗接管，已无调用方，仅 <span class="mono">?call=1</span> 可达。</div>
+        </div>
+        <div class="os-card">
+          <div class="k">同一时刻最多叠几层？</div>
+          <div class="d">
+            典型：主界面 → 宠物面板（Modal）→ 局部 PetToast；或 做作业 → 通知窗（独立窗，压在 Office 上）。
+            仪式层可能盖在 Modal 之上（结算到达时面板正开着），所以仪式层必须高于 Modal。Toast 永远最高。
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 01 现状盘点 ================= -->
+  <div class="sec">
+    <div class="sec-h">
+      <span class="no">01</span><h2>现状盘点：6 类 · 19 个在用 + 1 个遗留</h2>
+      <span class="tag">按「打断强度」归类</span>
+    </div>
+    <p class="note">
+      每张卡都按 <b>真实尺寸 / 真实文案 / 真实关闭方式</b> 重画（不是示意图，尺寸取自组件与壳源码）。灰色标「遗留」的不在正常流程里。
+    </p>
+
+    <!-- ---------- A 类 ---------- -->
+    <div class="sub-h"><div class="k"><b>A</b>独立原生置顶窗</div><div class="d">能用通知打断 「正在 Office 里做题」的学生 · OS 层 · 3 个</div></div>
+    <div class="row">
+      <div class="frame wide">
+        <div class="cap"><span class="id">A1</span><span class="k">通知窗 NoticeWindow</span><span class="s">老师的呼叫 / 指导 / 回复 / 奖励 · 一次一条</span><span class="pill">560×320 · 屏幕正中 · 置顶</span></div>
+        <div class="meta">蓝标题条（可拖，无 ✕，必须处理）· 展示完成统一回执 <b>done=true</b> · 三态：确认型 / 网址型 / 钱包奖励倒计时</div>
+        <div class="shot">
+          <div class="nws">
+            <div class="nw">
+              <div class="nb">老师的消息 <span class="r">16:42</span></div>
+              <div class="nbd">
+                <div class="h">请把第 301001 题的小题再做一遍</div>
+                <div style="color:var(--ink-sub)">做完后保存并关闭文档，再点「评分上报」。</div>
+                <div class="actions"><span class="btn primary sm">确认</span></div>
+              </div>
+            </div>
+            <div class="nw">
+              <div class="nb">老师的消息 <span class="r">16:42</span></div>
+              <div class="nbd">
+                <div class="h">老师分享了一个练习网址</div>
+                <div style="color:var(--ink-sub)">复制不算完成，打开网址才会回执。</div>
+                <div class="urlbox">https://example.edu.cn/practice/301001</div>
+                <div class="actions"><span class="btn ghost sm">复制网址</span><span class="btn primary sm">打开网址</span></div>
+              </div>
+            </div>
+            <div class="nw">
+              <div class="nb">老师的消息 <span class="r">16:42</span></div>
+              <div class="nbd">
+                <div class="wallet">
+                  <div class="ck">✓</div>
+                  <div style="min-width:0;flex:1">
+                    <div class="h" style="font-size:11.5px;margin:0">收到 宠物蛋 × 1</div>
+                    <div style="font-size:10px;color:var(--ink-sub)">老师送来的奖励</div>
+                    <div class="bar"><i></i></div>
+                  </div>
+                  <div class="cd">8s</div>
+                </div>
+                <div style="font-size:10px;color:var(--ink-faint);margin-top:6px">10 秒倒计时到点自动回执并关窗</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame" style="flex:1 1 560px">
+        <div class="cap"><span class="id">A2</span><span class="k">题面浮窗 FloatWindow</span><span class="s">做题时边看边做</span><span class="pill">470×320 · 置顶 · 可拖动</span></div>
+        <div class="meta">蓝标题条 + 题面正文；主窗口点「看题面」唤起 · 关闭走标题条 ✕</div>
+        <div class="shot">
+          <div class="floatwin">
+            <div class="nb">WORD 第 301001 题 <span class="x">✕</span></div>
+            <div class="nbd">
+              打开「1.docx」，按下面要求完成操作并保存：<br>
+              1. 将标题「我的家乡」设为黑体、三号、居中；<br>
+              2. 正文首行缩进 2 字符，行距 1.5 倍；<br>
+              3. 在文末插入页码，居中显示。
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame" style="flex:1 1 480px; opacity:.78">
+        <div class="cap"><span class="id">A3</span><span class="k">老师的消息窗 CallWindow</span><span class="s">5.8.0 起被通知窗接管</span><span class="pill lg">遗留 · 无调用方</span></div>
+        <div class="meta">仍注册 <span class="mono">call_show/call_hide</span>，但前端已不再调用；仅 <span class="mono">?call=1</span> 调试可达</div>
+        <div class="shot">
+          <div class="native" style="width:330px; filter:grayscale(.5)">
+            <div class="nb">老师的消息 <span class="r">16:42</span></div>
+            <div class="nbd" style="font-size:11px; color:var(--ink-sub)">
+              · 老师点名：请回答第 3 小题<br>
+              · 老师指导：看清题目要求再保存<br>
+              <span class="tag gray" style="margin-top:6px">多消息列表 · 已下线</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ---------- B 类 ---------- -->
+    <div class="sub-h"><div class="k"><b>B</b>启动与身份关卡</div><div class="d">进软件必过 · 不可跳过 · 2 个</div></div>
+    <div class="row">
+      <div class="frame" style="flex:1 1 560px">
+        <div class="cap"><span class="id">B1</span><span class="k">启动过场 BootIntro</span><span class="s">圆环 → 对勾 → 产品名 → 邮箱</span><span class="pill">约 5.6s · 全屏</span></div>
+        <div class="meta">双 rAF 起播（避免窗口预热吃掉动画）· 隐藏窗口自动暂停</div>
+        <div class="shot">
+          <div class="boot">
+            <div class="ring">
+              <svg width="84" height="84" viewBox="0 0 84 84"><circle cx="42" cy="42" r="37" fill="none" stroke="rgba(255,255,255,.9)" stroke-width="3"/><path d="M27 43 L37 53 L58 31" fill="none" stroke="#9ff0cf" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="name">信考讲练</div>
+            <div class="mail">liyang_lssz@outlook.com</div>
+            <div class="hint">启动过场 · 约 5.6 秒</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame" style="flex:1 1 520px">
+        <div class="cap"><span class="id">B2</span><span class="k">登记 / 修改班级姓名 IdentityDialog</span><span class="s">教师端靠它认人</span><span class="pill">Modal 440 · 必填</span></div>
+        <div class="meta">登记态：<b>不给关闭按钮、不可 ESC、点蒙层不关</b>；修改态可取消（双击班级姓名进入）· 边填边问教师机名单</div>
+        <div class="shot">
+          <div class="modal" style="width:420px">
+            <div class="mh">
+              <div><div class="t">登记班级和姓名</div><div class="st">教师端靠这两项区分是谁做的题，两项都必填。</div></div>
+            </div>
+            <div class="mb">
+              <div class="idrows">
+                <div class="idrow"><span class="lb">班级：</span><div class="field ph">纯数字，例如 3 或 2310</div></div>
+                <div class="idrow"><span class="lb">姓名：</span><div class="field">张三</div></div>
+              </div>
+              <div class="idhint" style="margin-top:9px">✓ 在名单里，座位 12 号机，核对无误就点下面。</div>
+            </div>
+            <div class="mf"><span class="sp"></span><span class="btn primary">登记并开始</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ---------- C 类 ---------- -->
+    <div class="sub-h"><div class="k"><b>C</b>模态弹窗 Modal 族</div><div class="d">主窗口内 · 居中 · 点蒙层不关 · 6 个</div></div>
+    <div class="row">
+      <div class="frame" style="flex:1 1 620px">
+        <div class="cap"><span class="id">C1</span><span class="k">请教老师 HelpDialog</span><span class="s">左科目 · 右题目 · 可搜索</span><span class="pill">Modal 620</span></div>
+        <div class="meta">草稿自动保存（关掉再开还在）· 已选题目实时显示 · 无题目时禁用「发送请教」</div>
+        <div class="shot">
+          <div class="modal" style="width:620px">
+            <div class="mh">
+              <div><div class="t">请教老师</div><div class="st">把你在哪道题上卡住了告诉老师，老师会看到并回复你。</div></div>
+              <button class="x">关闭</button>
+            </div>
+            <div class="mb">
+              <div class="tag brand" style="font-size:11.5px; padding:5px 10px">26班　张三</div>
+              <div style="font-size:12px;margin-top:9px">请教题目：</div>
+              <div class="helpbox">
+                <div class="left">
+                  <div class="s on"><i style="background:#2563eb"></i>Word<span style="margin-left:auto;font-size:10px;color:var(--ink-faint)">20</span></div>
+                  <div class="s"><i style="background:#059669"></i>Excel<span style="margin-left:auto;font-size:10px;color:var(--ink-faint)">17</span></div>
+                  <div class="s"><i style="background:#d97706"></i>PPT<span style="margin-left:auto;font-size:10px;color:var(--ink-faint)">11</span></div>
+                  <div class="s"><i style="background:#7c3aed"></i>Windows</div>
+                  <div class="s"><i style="background:#0891b2"></i>网络</div>
+                </div>
+                <div class="right">
+                  <div class="srch"><div class="field ph">在「Word」里搜题号 / 关键词</div></div>
+                  <div class="qs"><b>301001</b>　　<b>301002</b>　　301003<br><span style="color:var(--ink-faint)">已选：301001（Word）</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="mf"><span class="btn ghost">取消</span><span class="sp"></span><span class="btn primary">发送请教</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame" style="flex:1 1 500px">
+        <div class="cap"><span class="id">C2</span><span class="k">教师机连接 TeacherLinkDialog</span><span class="s">点顶栏「教师机」徽标</span><span class="pill">Modal 440</span></div>
+        <div class="meta">草稿自动保存 · 端口校验 1–65535 · 留空回到自动发现</div>
+        <div class="shot">
+          <div class="modal" style="width:430px">
+            <div class="mh">
+              <div><div class="t">教师机连接</div><div class="st">机房内学生端会自动发现教师机；发现不到时可手填教师机 IP。</div></div>
+              <button class="x">关闭</button>
+            </div>
+            <div class="mb">
+              <div class="linkrows">
+                <div class="status"><span class="dot"></span><span>已连接教师机 192.168.1.5</span></div>
+                <div class="lrow"><span class="lb">教师机 IP：</span><div class="field ph">留空 = 自动发现</div></div>
+                <div class="lrow"><span class="lb">端口：</span><div class="field" style="max-width:140px">19100</div><span style="font-size:10.5px;color:var(--ink-faint)">默认 19100</span></div>
+                <div class="lrow"><span class="lb">上报开关：</span><span class="sw-wrap"><span class="sw-b"></span>已开启（教师端开着就自动生效）</span></div>
+              </div>
+            </div>
+            <div class="mf"><span class="btn ghost">取消</span><span class="sp"></span><span class="btn primary">保存并连接</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame" style="flex:1 1 500px">
+        <div class="cap"><span class="id">C3</span><span class="k">重置本题确认 ConfirmDialog</span><span class="s">唯一 danger 确认</span><span class="pill">Modal 440 · ESC 可取消</span></div>
+        <div class="meta">按钮写动词「重置」不写「确定」· 点蒙层不关 · ESC = 取消</div>
+        <div class="shot">
+          <div class="modal" style="width:420px">
+            <div class="mh">
+              <div><div class="t">重置本题</div></div>
+              <button class="x">关闭</button>
+            </div>
+            <div class="mb">
+              <div class="confirmbody">将把本题恢复到初始状态：
+
+　· 练习盘上的素材恢复到刚发卷的样子
+　· 本题的成绩记录被清空
+
+此操作不可撤销。</div>
+            </div>
+            <div class="mf"><span class="btn ghost">取消</span><span class="sp"></span><span class="btn danger">重置</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame" style="flex:1 1 560px">
+        <div class="cap"><span class="id">C4</span><span class="k">关于 AboutDialog</span><span class="s">原「设置」改名</span><span class="pill">Modal 680 · 三页签</span></div>
+        <div class="meta">功能 / 致谢 / 免责声明 · 正文由内核 <span class="mono">/api/about</span> 下发（单一真源）</div>
+        <div class="shot">
+          <div class="modal" style="width:640px">
+            <div class="mh"><div><div class="t">关于</div></div><button class="x">关闭</button></div>
+            <div class="mb">
+              <div style="font-size:18px;font-weight:700">信考讲练学生端</div>
+              <div style="font-size:11px;color:var(--brand-dark);margin-top:4px">版本 v5.8.9　内核 API 1.x　默认练习环境：Windows 10/11 Office 2010</div>
+              <div class="abouttabs"><span class="on">功能</span><span>致谢</span><span>免责声明</span></div>
+              <div class="aboutbody">
+                信考讲练学生端：装在学生机上，用来做题、判分、看自己的薄弱点。<br>
+                1. 题库练习：Word / Excel / PPT / Windows / 因特网等题型……<br>
+                2. 自动判分：保存并关闭文档后点「评分上报」，逐点给分并说明失分原因；<br>
+                3. 练习盘：启动时挂载，每题一个独立目录，退出自动卸载……
+              </div>
+            </div>
+            <div class="mf"><span class="btn ghost">复制联系方式</span><span style="font-size:11px;color:var(--ink-faint)">liyang_lssz@outlook.com</span><span class="sp"></span><span class="btn primary">关闭</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame" style="flex:1 1 640px">
+        <div class="cap"><span class="id">C5</span><span class="k">我的宠物 PetDialog</span><span class="s">最大的模态 · 内含 4 页签</span><span class="pill">Modal min(1180px, 92vw)</span></div>
+        <div class="meta">抽奖 / 养成 / 商店 / 羁绊（任务页 5.8.7 已删）· 钱包条置顶 · 面板内自带 PetToastStack（右上）· 未解禁时显示锁定横幅</div>
+        <div class="shot">
+          <div class="petpanel">
+            <div class="mh"><div><div class="t">我的宠物</div><div class="st">抽奖 / 养成 / 商店 / 羁绊共用星与碎片</div></div><button class="x" style="margin-left:auto;border:0;background:transparent;font-size:12px;color:var(--ink-sub)">关闭</button></div>
+            <div class="petwallet"><span>当前钱包</span><span>★ <b>12</b></span><span>碎片 <b>30</b></span><span>宠物蛋 <b>2</b></span><span style="margin-left:auto">老师配置的余额实时同步</span></div>
+            <div class="pettabs"><span class="on">抽奖</span><span>养成</span><span>商店</span><span>羁绊</span></div>
+            <div class="petbody">
+              <div class="pcard">抽卡区 / 蛋座</div>
+              <div class="pcard">保底进度</div>
+              <div class="pcard">图鉴 / 兑换</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame" style="flex:1 1 480px">
+        <div class="cap"><span class="id">C6</span><span class="k">兑换确认（商店内嵌卡片）</span><span class="s">不是 Modal / Popconfirm</span><span class="pill">400 卡片 · 页内展开</span></div>
+        <div class="meta">先看「当前 / 消耗 / 兑换后」，不足时禁用并写差额；成功后写流水并弹 Toast</div>
+        <div class="shot">
+          <div class="shopconfirm">
+            <div class="sh"><span style="color:#a16207;font-size:13px">◆</span>确认兑换「宠物盲盒」？</div>
+            <div style="margin-top:8px">
+              <div class="srow"><span>当前碎片</span><b>30</b></div>
+              <div class="srow"><span>本次消耗</span><b style="color:#a16207">−20</b></div>
+              <div class="srow"><span>兑换后</span><b style="color:var(--ok)">10 碎片</b></div>
+            </div>
+            <div class="acts"><span class="btn ghost">再想想</span><span class="btn primary">确认兑换</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ---------- D 类 ---------- -->
+    <div class="sub-h"><div class="k"><b>D</b>抽屉 Drawer</div><div class="d">右侧 · 边看边读 · 1 个</div></div>
+    <div class="row">
+      <div class="frame wide">
+        <div class="cap"><span class="id">D1</span><span class="k">评分明细 Drawer</span><span class="s">判分后随时回看</span><span class="pill">Drawer 620 · 右侧 · 底部关闭</span></div>
+        <div class="meta">关闭入口放底部左侧「关闭明细」（避开系统标题栏右上 ✕ 误触）· ESC 可关 · 点蒙层不关</div>
+        <div class="shot" style="padding:14px">
+          <div class="drawerstage">
+            <div class="mask"></div>
+            <div class="dr">
+              <div class="dh"><div class="t">评分明细</div><div class="st">题 301001 · 4 / 10 分</div><div style="margin-left:auto;font-size:10px;color:var(--ink-faint)">按 ESC 也可关闭</div></div>
+              <div class="db">
+                <div class="drow"><span class="k">小题 1</span><span class="v">标题设为黑体、三号、居中</span><span class="pts">2 / 2</span></div>
+                <div class="drow"><span class="k">小题 2</span><span class="v">首行缩进 2 字符（未生效）</span><span class="pts">0 / 2</span></div>
+                <div class="drow"><span class="k">小题 3</span><span class="v">行距 1.5 倍</span><span class="pts">2 / 2</span></div>
+                <div class="drow"><span class="k">小题 4</span><span class="v">页脚页码居中</span><span class="pts">0 / 4</span></div>
+                <div style="font-size:10.5px;color:var(--ink-faint);line-height:1.7;margin-top:2px">失分原因：正文段落缩进未设置为「首行缩进 2 字符」；页码未居中。</div>
+              </div>
+              <div class="df"><span class="btn ghost sm">关闭明细</span><span class="esc">按 ESC 也可关闭</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ---------- E 类 ---------- -->
+    <div class="sub-h"><div class="k"><b>E</b>仪式反馈层</div><div class="d">全窗轻压暗 · 自动收 · 互斥 · 2 个</div></div>
+    <div class="row">
+      <div class="frame" style="flex:1 1 580px">
+        <div class="cap"><span class="id">E1</span><span class="k">单题彩蛋 CelebrationOverlay</span><span class="s">满分且用时 ≤120s</span><span class="pill">560×380 · z-60 · 3.8s</span></div>
+        <div class="meta">深蓝渐变卡 · 圆环 → 对勾 → 标题 → 金句 → 分数/星 · 点任意处 / ESC 跳过 · 遮罩硬编码 22%</div>
+        <div class="shot">
+          <div class="ceremony">
+            <span class="spark" style="left:14%; top:18%; width:5px; height:5px"></span>
+            <span class="spark" style="left:78%; top:26%; width:4px; height:4px"></span>
+            <span class="spark" style="left:30%; top:72%; width:4px; height:4px"></span>
+            <span class="spark" style="left:86%; top:64%; width:5px; height:5px"></span>
+            <div class="eggcard">
+              <div class="ring">
+                <svg width="82" height="82" viewBox="0 0 96 96"><circle cx="48" cy="48" r="43" fill="none" stroke="rgba(255,255,255,.9)" stroke-width="3"/><path d="M31 49 L43 61 L66 36" fill="none" stroke="#9ff0cf" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="title">精准且优雅</div>
+              <div class="quote">一气呵成</div>
+              <div class="score">
+                <span><b class="tnum">4</b> / 10 分 · 用时 02:10</span>
+                <span class="sep"></span>
+                <span class="starc">★</span><span class="starn tnum">+1</span><span style="font-size:10px;color:rgba(255,233,184,.8)">共 3</span>
+              </div>
+              <div class="hint">3.8 秒后自动收起 · 点击任意处或按 ESC 跳过</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame" style="flex:1 1 560px">
+        <div class="cap"><span class="id">E2</span><span class="k">本轮任务结算 TaskSettleOverlay</span><span class="s">完成 / 截止按比例</span><span class="pill">520 · z-59 · 7s</span></div>
+        <div class="meta">与彩蛋同族（5.8.8 对齐）· 进度环 + 已存入币 · 5.8.9 按 reason 分说法（deadline / endclass / 完成）</div>
+        <div class="shot">
+          <div class="ceremony" style="background:rgba(27,34,51,.28)">
+            <div class="settlecard">
+              <div class="ring">
+                <svg width="78" height="78" viewBox="0 0 88 88"><circle cx="44" cy="44" r="34" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="4"/><circle cx="44" cy="44" r="34" fill="none" stroke="#ffd98a" stroke-width="4" stroke-linecap="round" stroke-dasharray="213.6 0" transform="rotate(-90 44 44)"/></svg>
+                <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:22px">🏆</div>
+              </div>
+              <div class="title">本轮任务全部完成</div>
+              <div class="sub">全对 10/10 题，本轮奖励全部拿下</div>
+              <div class="pill"><span class="star">★</span><span class="n tnum">+10</span><span class="lbl">已存入钱包</span></div>
+              <div class="enc">星已经到账，打开宠物面板就能用（抽奖 / 培养 / 商店）。</div>
+              <div class="hint">点击任意处或按 ESC 关闭 · 7 秒后自动收起</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ---------- F 类 ---------- -->
+    <div class="sub-h"><div class="k"><b>F</b>轻反馈 Toast / 气泡</div><div class="d">不打断 · 4 套并存 · 4 个</div></div>
+    <div class="row">
+      <div class="frame" style="flex:1 1 500px">
+        <div class="cap"><span class="id">F1</span><span class="k">全局 Toast</span><span class="s">ToastProvider</span><span class="pill">底部居中 · z-70 · 5s</span></div>
+        <div class="meta">深色胶囊 · 同屏只留最新一条 · 可带「撤销 / 查看明细」动作 · 关闭热区 ≥28px</div>
+        <div class="shot">
+          <div style="display:flex;flex-direction:column;gap:9px;align-items:center;width:100%">
+            <div class="toastdark"><span class="bd"></span><span>已重置本题</span><span class="det">成绩记录已清空</span><span class="act">查看明细</span><span class="x">✕</span></div>
+            <div class="toastdark" style="opacity:.86"><span class="bd" style="background:var(--warn);border-color:var(--warn)"></span><span>已向老师求助</span><span class="x">✕</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame" style="flex:1 1 360px">
+        <div class="cap"><span class="id">F2</span><span class="k">宠物面板内 PetToast</span><span class="s">PetToastStack</span><span class="pill">面板右上 · 最多 3 条</span></div>
+        <div class="meta">白卡 + 色点图标 · 悬停暂停 · ok 2.4s / info 3s / warn·danger 4s</div>
+        <div class="shot">
+          <div class="pettoaststack">
+            <div class="pettoast ok"><span class="mark">✓</span><div><div class="msg">抽到宠物蛋！</div><div class="dt">去养成页孵化新伙伴</div></div></div>
+            <div class="pettoast info"><span class="mark">i</span><div><div class="msg">重复的星尘狐已转碎片 +3</div></div></div>
+            <div class="pettoast warn"><span class="mark">!</span><div><div class="msg">随机培养未成功，属性不变</div><div class="dt">本次消耗 2★</div></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame" style="flex:1 1 390px">
+        <div class="cap"><span class="id">F3</span><span class="k">PetMini 顶栏提示</span><span class="s">未解禁 / 全班祝贺</span><span class="pill">顶栏下 · 3.2s / 10s</span></div>
+        <div class="meta">两态同一位置；未解禁（warn）3.2s；祝贺带宠物头像 + 「成长日记」按钮</div>
+        <div class="shot">
+          <div style="display:flex;flex-direction:column;gap:9px;align-items:center;width:100%">
+            <div class="minitoast">
+              <div class="ic">!</div>
+              <div style="flex:1">功能未解禁，请在老师指导下使用</div>
+              <div class="att" style="margin-left:0;padding:3px 5px;border:0;background:transparent">✕</div>
+            </div>
+            <div class="minitoast">
+              <div class="icx">🐾</div>
+              <div style="flex:1"><b>星尘狐 进化成功</b><div class="sub">05 号机 张三同学 · 全班祝贺</div></div>
+              <div class="att">成长日记</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame" style="flex:1 1 300px">
+        <div class="cap"><span class="id">F4</span><span class="k">计时编辑气泡</span><span class="s">状态栏「本轮」旁</span><span class="pill">236 · 点外关闭</span></div>
+        <div class="meta">fixed 遮罩 z-20 + 气泡 z-30 · 五档预设 + 自定义</div>
+        <div class="shot">
+          <div class="popover">
+            <div class="ph">按题型自动 06:00（2 题）</div>
+            <div class="chips"><span>5 分</span><span class="on">10 分</span><span>15 分</span><span>20 分</span><span>30 分</span></div>
+            <div class="field ph" style="height:26px;font-size:10.5px;margin-top:7px">自定义分钟</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ---------- G 类 ---------- -->
+    <div class="sub-h"><div class="k"><b>G</b>常驻挂件</div><div class="d">不在 6 类弹层里 · 但会被当成「浮着的」· 2 个</div></div>
+    <div class="row">
+      <div class="frame" style="flex:1 1 520px">
+        <div class="cap"><span class="id">G1</span><span class="k">下发计时浮窗 CountdownFloat</span><span class="s">可拖动 · 位置记忆</span><span class="pill">fixed z-50 · 目前比 Modal 高</span></div>
+        <div class="meta">到点切「时间截止 · 可继续作答」保留 5s 淡出 · 不锁作答 · 红色态 ≤60s 呼吸</div>
+        <div class="shot">
+          <div style="display:flex;flex-direction:column;gap:12px;align-items:center">
+            <div class="cf"><span class="cico">◷</span><span class="tm tnum">23:15</span><span class="bar"><i></i></span><span class="grip">⠿</span></div>
+            <div class="cf red"><span class="cico">◷</span><div><div class="t1">时间截止</div><div class="t2">可继续作答</div></div><span class="grip">⠿</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame" style="flex:1 1 340px">
+        <div class="cap"><span class="id">G2</span><span class="k">小组竞赛右栏 GroupRaceRail</span><span class="s">老师开启才出现</span><span class="pill">侧栏 184</span></div>
+        <div class="meta">不是浮层 · 名次变化整卡闪绿 800ms · 不打断作答</div>
+        <div class="shot">
+          <div class="rail">
+            <div class="rh"><b>第 1 组</b><span class="rank">第 1 / 6 组</span></div>
+            <div class="big"><b class="tnum">92</b><span>综合</span></div>
+            <div class="prow"><div class="r1"><span>正确率</span><span class="n tnum">88% · 第 2</span></div><div class="pb"><i style="width:88%;background:var(--ok)"></i></div></div>
+            <div class="prow"><div class="r1"><span>课堂表现</span><span class="n tnum">9.5 分 · 第 1</span></div><div class="pb"><i style="width:95%;background:var(--brand)"></i></div></div>
+            <div class="warnrow">本组错题 2 道 · 301001 扣 1 分</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 02 统一规范 ================= -->
+  <div class="sec">
+    <div class="sec-h">
+      <span class="no">02</span><h2>统一设计：层级 · 遮罩 · 规格 · 行为</h2>
+      <span class="tag">提案 · 未改代码</span>
+    </div>
+    <p class="note">
+      目标不是把 19 个东西做成一个样，而是让「该重的时候重、该轻的时候轻」成为一套可查表执行的规则：
+      同一层的东西共用同一组 token，新加一个弹层不用再想 z 值和圆角。
+    </p>
+
+    <table class="tb" style="margin-bottom:18px">
+      <thead><tr><th style="width:120px">层</th><th style="width:164px">z token</th><th>成员</th><th style="width:118px">遮罩</th><th style="width:230px">容器规格</th><th style="width:152px">关闭方式</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="k">L1 常驻浮件</td>
+          <td><span class="z g"><i></i>--z-sticky · 20</span></td>
+          <td>倒计时浮窗、计时编辑气泡</td>
+          <td class="m">无</td>
+          <td>可拖小卡 r12；气泡 236 r10</td>
+          <td>自管 / 点外关</td>
+        </tr>
+        <tr>
+          <td class="k">L2 局部提示</td>
+          <td><span class="z"><i></i>--z-inline · 30</span></td>
+          <td>PetToast（面板右上）、PetMini 提示（顶栏下）</td>
+          <td class="m">无</td>
+          <td>容器内定位 · 卡 r10–12</td>
+          <td>自动 2.4–10s / ✕</td>
+        </tr>
+        <tr>
+          <td class="k">L3 抽屉</td>
+          <td><span class="z"><i></i>--z-drawer · 45</span></td>
+          <td>评分明细</td>
+          <td class="m">scrim-base 40%</td>
+          <td>右侧 620 · 贴边 · 阴影 -12/36</td>
+          <td>底部按钮 + ESC</td>
+        </tr>
+        <tr>
+          <td class="k">L4 模态</td>
+          <td><span class="z b"><i></i>--z-modal · 50</span></td>
+          <td>身份登记 / 请教 / 连接 / 重置确认 / 关于 / 宠物 / 兑换确认</td>
+          <td class="m">scrim-base 40%<br>（关卡用 strong 55%）</td>
+          <td>居中 S440 · M560 · L680 · XL1180 · r12</td>
+          <td>头部「关闭」＋ESC（可取消）/ 不可关</td>
+        </tr>
+        <tr>
+          <td class="k">L5 仪式层</td>
+          <td><span class="z v"><i></i>--z-ceremony · 60</span></td>
+          <td>单题彩蛋、任务结算（互斥）</td>
+          <td class="m">scrim-soft 22%</td>
+          <td>居中 560 宽 · r14 · 深蓝渐变 · 金色强调</td>
+          <td>任意处 / ESC / 自动 3.8s·7s</td>
+        </tr>
+        <tr>
+          <td class="k">L6 全局提示</td>
+          <td><span class="z c"><i></i>--z-toast · 70</span></td>
+          <td>全局 Toast</td>
+          <td class="m">无</td>
+          <td>底部居中 · 深色胶囊 r10</td>
+          <td>自动 5s / ✕</td>
+        </tr>
+        <tr>
+          <td class="k">L7 悬停说明</td>
+          <td><span class="z s"><i></i>--z-tooltip · 80</span></td>
+          <td>Tooltip</td>
+          <td class="m">无</td>
+          <td>深色气泡 · 自动翻转</td>
+          <td>移出即收</td>
+        </tr>
+        <tr>
+          <td class="k">OS 层</td>
+          <td class="m">壳窗口 · 不在 z 体系</td>
+          <td>通知窗 560×320、题面浮窗 470×320（遗留消息窗归档）</td>
+          <td class="m">—</td>
+          <td>原生无边框置顶窗 · r12 · 蓝标题条 34</td>
+          <td>处理动作 / 标题条 ✕</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="specgrid">
+      <div class="spec">
+        <h3>遮罩三档 <span class="tag gray">禁止硬编码 rgba</span></h3>
+        <p class="sd">现在有 5 个值（overlay/35、/40、rgba .22、.28、black/45）。收成三档 token，浅深主题各自给值。</p>
+        <div class="swatches">
+          <div class="swatch"><div class="box"><i></i><b>soft</b></div><div class="nm">轻压 · 仪式层</div><div class="vv">22%</div></div>
+          <div class="swatch"><div class="box b"><i></i><b>base</b></div><div class="nm">标准 · Modal / Drawer</div><div class="vv">40%</div></div>
+          <div class="swatch"><div class="box c"><i></i><b>strong</b></div><div class="nm">重 · 身份关卡</div><div class="vv">55%</div></div>
+        </div>
+      </div>
+
+      <div class="spec">
+        <h3>容器四档 <span class="tag gray">Modal size</span></h3>
+        <p class="sd">现在宽度散在 440 / 620 / 680 / 1180。给 Modal 加 <span class="mono">size</span> 四档，内容页不再手写宽度。</p>
+        <div class="sizebar">
+          <div class="sb"><b>S · 440</b><i style="width:44px;height:44px"></i>身份 / 连接 / 确认</div>
+          <div class="sb"><b>M · 560</b><i style="width:56px;height:52px"></i>请教</div>
+          <div class="sb"><b>L · 680</b><i style="width:68px;height:60px"></i>关于</div>
+          <div class="sb"><b>XL · 1180</b><i style="width:118px;height:68px"></i>我的宠物</div>
+        </div>
+      </div>
+
+      <div class="spec">
+        <h3>行为硬规则 <span class="tag gray">6 条</span></h3>
+        <div class="rules">
+          <div class="rule"><span class="rn">1</span><div><b>点蒙层永不关闭</b> Modal / Drawer / 通知窗；只有仪式层「点任意处」= 跳过。</div></div>
+          <div class="rule"><span class="rn">2</span><div><b>ESC 只认可取消场景</b> 可取消的 Modal（escClosable 默认）/ 抽屉 / 仪式层；身份登记传 false 禁用。</div></div>
+          <div class="rule"><span class="rn">3</span><div><b>关闭按钮按位置分工</b> Modal 头部「关闭」；Drawer 底部按钮（避开系统 ✕）；通知窗无 ✕。</div></div>
+          <div class="rule"><span class="rn">4</span><div><b>按钮写动词</b> 左「取消」右主操作（重置 / 发送请教 / 保存并连接）；danger 用红。</div></div>
+          <div class="rule"><span class="rn">5</span><div><b>卡片三段固定节奏</b> 头 border-b py-4 → 身 py-4 → 脚 bg-card-alt border-t。</div></div>
+          <div class="rule"><span class="rn">6</span><div><b>动效只走两档</b> 进场 240ms ease-enter（淡入 + 6px 上浮 / .98→1）；退出 140ms；reduced-motion 落终帧。</div></div>
+        </div>
+      </div>
+
+      <div class="spec" style="flex:1 1 560px">
+        <h3>仪式层同族 <span class="tag gray">彩蛋 = 结算</span></h3>
+        <p class="sd">5.8.8 已经把结算卡片"对齐彩蛋"（同渐变、同金色、同动效），但还差两点：<b>圆角 12 vs 14、宽度 560 vs 520</b>。统一为同一规格：560 宽 · r14 · 同渐变 · 同金色 #ffd98a · 同一组关键帧；只是停留时长不同（3.8s / 7s）。</p>
+        <div class="ceremony" style="padding:12px">
+          <div style="display:flex; gap:8px; align-items:center; width:100%; justify-content:center">
+            <div style="flex:1; max-width:220px; border-radius:12px; padding:10px; text-align:center; color:#fff; background:linear-gradient(140deg,var(--egg1),var(--egg2) 58%,var(--egg3)); box-shadow:0 0 0 1px rgba(255,255,255,.12)">
+              <div style="font-size:12px;font-weight:700;letter-spacing:2px">精准且优雅</div>
+              <div style="font-size:10px;color:#cfe0ff;margin-top:2px">4 / 10 分 · ★ +1</div>
+            </div>
+            <div style="color:var(--ink-faint);font-size:12px">＝</div>
+            <div style="flex:1; max-width:220px; border-radius:12px; padding:10px; text-align:center; color:#fff; background:linear-gradient(140deg,var(--egg1),var(--egg2) 58%,var(--egg3)); box-shadow:0 0 0 1px rgba(255,255,255,.12)">
+              <div style="font-size:12px;font-weight:700;letter-spacing:2px">本轮任务全部完成</div>
+              <div style="font-size:10px;color:#cfe0ff;margin-top:2px">★ +10 已存入钱包</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="spec" style="flex:1 1 300px">
+        <h3>轻反馈统一 <span class="tag gray">三套并一套</span></h3>
+        <p class="sd">全局 Toast / PetToast / PetMini 提示现在是三种视觉语言。统一为「同一套 tone 色带 + 图标 + 圆角 10 + 时长档」，位置按归属容器决定。</p>
+        <div style="display:flex; flex-direction:column; gap:6px">
+          <div class="pettoast ok"><span class="mark">✓</span><div><div class="msg">成功 · ok</div><div class="dt">2.4s · 绿</div></div></div>
+          <div class="pettoast info"><span class="mark">i</span><div><div class="msg">提示 · info</div><div class="dt">3s · 蓝</div></div></div>
+          <div class="pettoast warn"><span class="mark">!</span><div><div class="msg">警告 · warn</div><div class="dt">4s · 琥珀</div></div></div>
+          <div class="pettoast danger"><span class="mark">×</span><div><div class="msg">失败 · danger</div><div class="dt">4s · 红</div></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 03 不一致清单 ================= -->
+  <div class="sec">
+    <div class="sec-h">
+      <span class="no">03</span><h2>盘点出的 9 个不一致 · 改动清单</h2>
+      <span class="tag">P0 → P1 → P2</span>
+    </div>
+    <p class="note">先统一「底层规则」（P0），再统一「上层外观」（P1），最后是打磨（P2）。全部待你拍板，本轮未改任何代码。</p>
+    <div class="ba">
+      <div class="barow">
+        <span class="pri p0">P0</span><span class="bt">层级没有 token</span>
+        <span class="desc">z 值散落 8 个数字；Modal 是 <span class="mono">absolute z-30</span>，倒计时浮窗 <span class="mono">z-50</span> 与抽屉面板同级（DOM 靠后者胜）。<span class="arrow">→</span> 收进 tokens：sticky 20 / inline 30 / drawer 40·45 / modal 50 / ceremony 60 / toast 70 / tooltip 80；Modal 改 fixed + 焦点管理不变。</span>
+      </div>
+      <div class="barow">
+        <span class="pri p0">P0</span><span class="bt">遮罩 5 个写死值</span>
+        <span class="desc">overlay/35、overlay/40、<span class="mono">rgba(27,34,51,.22)</span>、<span class="mono">.28</span>、black/45；仪式层两处硬编码不跟随深色主题。<span class="arrow">→</span> 三档 scrim token：soft 22% / base 40% / strong 55%，深浅主题各出一组值。</span>
+      </div>
+      <div class="barow">
+        <span class="pri p0">P0</span><span class="bt">仪式层两张卡规格不一</span>
+        <span class="desc">彩蛋 560×380 r12，结算 520 r14；5.8.8 说"对齐"但圆角与宽度仍未统一。<span class="arrow">→</span> 统一 560 宽 · r14 · 同渐变/金色/关键帧；只保留时长差（3.8s / 7s）。</span>
+      </div>
+      <div class="barow">
+        <span class="pri p1">P1</span><span class="bt">轻反馈三套视觉</span>
+        <span class="desc">全局 Toast（底部深色胶囊）、PetToast（白卡右上）、PetMini（顶栏下 warn 浅卡）各自定圆角/图标/时长，一屏最多同时出现两套。<span class="arrow">→</span> 统一 tone 色带 + 图标 + 圆角 10 + 2.4/3/4/5s 时长档；位置按归属容器。</span>
+      </div>
+      <div class="barow">
+        <span class="pri p1">P1</span><span class="bt">Modal 宽度无档位</span>
+        <span class="desc">440 / 620 / 680 / <span class="mono">min(1180px,92vw)</span> 手写在每个调用点。<span class="arrow">→</span> Modal 加 <span class="mono">size</span>：S 440 / M 560 / L 680 / XL 1180，调用处不再写数字。</span>
+      </div>
+      <div class="barow">
+        <span class="pri p1">P1</span><span class="bt">兑换确认不在体系里</span>
+        <span class="desc">PetShop 的「确认兑换」是页内 400 卡片（<span class="mono">mx-auto mt-4</span>），既不是 Popconfirm 也不是 Modal。<span class="arrow">→</span> 改标准 Popconfirm（就近轻确认）或 S 档 Modal，三行金额摘要保持不变。</span>
+      </div>
+      <div class="barow">
+        <span class="pri p1">P1</span><span class="bt">可取消的 Modal 不响应 ESC</span>
+        <span class="desc">Modal 刻意不接 ESC（为身份登记这种不可跳过场景）；但「请教老师 / 教师机连接 / 关于 / 我的宠物 / 修改身份」这些可取消的也只补了 ConfirmDialog 一套 ESC。<span class="arrow">→</span> Modal 加 <span class="mono">escClosable</span>（默认 true，仅身份登记态传 false），把 ESC 收进同一处。</span>
+      </div>
+      <div class="barow">
+        <span class="pri p1">P1</span><span class="bt">遗留消息窗还挂着路由</span>
+        <span class="desc">CallWindow（520×340）自 5.8.0 起无调用方，仅 <span class="mono">?call=1</span> 可达，但仍在构建里。<span class="arrow">→</span> 归档或移除路由与 <span class="mono">call_show</span> 命令，盘点口径不再多一个。</span>
+      </div>
+      <div class="barow">
+        <span class="pri p2">P2</span><span class="bt">动效时长各写各的</span>
+        <span class="desc">240ms（Modal/Drawer）之外还有 pet2-toast-in 260ms、240ms、settle-pop 等独立值，且多数没有退出动效。<span class="arrow">→</span> 统一进场 <span class="mono">--motion-overlay 240ms</span>（fade + 6px rise），退出 <span class="mono">--motion-exit 140ms</span>；reduced-motion 落终帧。</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div>
+      盘点文件：<span class="mono">desktop/src/screens/StudentMain.tsx</span>、<span class="mono">desktop/src/components/*</span>、
+      <span class="mono">desktop/src-tauri/src/lib.rs</span>（窗口尺寸）。<br>
+      配套文档：<span class="mono">docs/5.8.9-学生端弹窗盘点与统一设计.md</span>（逐项规格表 + 统一规范文字版）
+    </div>
+    <div class="r">信考讲练 · 学生端弹层系统 · 5.8.9<br>2026-12-16 · 仅盘点与设计提案，未改代码</div>
+  </div>
+</div>
+</body>
+</html>

@@ -39,11 +39,11 @@ export default function RewardDrawer({
     <>
       <div
         onClick={onClose}
-        className="anim-mask-in fixed inset-0 z-40 bg-overlay/20"
+        className="anim-mask-in fixed inset-0 z-[var(--z-drawer-mask)] scrim-base"
         aria-hidden
       />
       <aside
-        className="anim-drawer-in fixed top-0 right-0 z-50 flex h-full w-[min(1000px,92vw)] max-w-[96vw] flex-col border-l border-line bg-card shadow-[-8px_0_24px_rgba(27,34,51,.10)]"
+        className="anim-drawer-in fixed top-0 right-0 z-[var(--z-drawer)] flex h-full w-[min(1000px,92vw)] max-w-[96vw] flex-col border-l border-line bg-card shadow-[-8px_0_24px_rgba(27,34,51,.10)]"
         role="dialog"
         aria-label="发礼包"
       >

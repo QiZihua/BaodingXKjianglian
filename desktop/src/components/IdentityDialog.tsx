@@ -102,8 +102,9 @@ export default function IdentityDialog({
     <Modal
       title={isRegister ? "登记班级和姓名" : "修改班级和姓名"}
       subtitle="教师端靠这两项区分是谁做的题，两项都必填。"
-      width={440}
+      size="S"
       dismissible={!isRegister}
+      escClosable={!isRegister}
       onClose={onCancel}
       footer={
         <>

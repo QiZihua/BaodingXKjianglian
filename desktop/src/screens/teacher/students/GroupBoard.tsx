@@ -728,7 +728,7 @@ export default function GroupBoard({
                       >
                         ⋯
                       </summary>
-                      <div className="absolute right-0 top-6 z-30 w-[116px] rounded-[8px] border border-line bg-card p-1 shadow-[0_10px_24px_rgba(15,23,42,.14)]">
+                      <div className="absolute right-0 top-6 z-[var(--z-inline)] w-[116px] rounded-[8px] border border-line bg-card p-1 shadow-[0_10px_24px_rgba(15,23,42,.14)]">
                         {onPushGroup ? (
                           <button
                             type="button"
@@ -879,7 +879,7 @@ export default function GroupBoard({
             const dragVariant = dg && dg.members.length > 12 ? "tile" : "row";
             return (
               <div
-                className="pointer-events-none fixed z-50"
+                className="pointer-events-none fixed z-[var(--z-toast)]"
                 style={{
                   left: 0,
                   top: 0,

@@ -54,7 +54,7 @@ export default function AboutDialog({
   return (
     <Modal
       title="关于"
-      width={680}
+      size="L"
       onClose={onClose}
       footer={
         <>

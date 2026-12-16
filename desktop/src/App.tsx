@@ -7,11 +7,10 @@ const TeacherOverview = lazy(() => import("@/screens/TeacherOverview"));
 const TeacherStudents = lazy(() => import("@/screens/TeacherStudents"));
 const DesignSystem = lazy(() => import("@/screens/DesignSystem"));
 import FloatWindow from "@/components/FloatWindow";
-import CallWindow from "@/components/CallWindow";
 import NoticeWindow from "@/components/NoticeWindow";
 import BootIntro from "@/components/BootIntro";
 import { cn } from "@/lib/cn";
-import { isCallWindow, isFloatWindow, isNoticeWindow, isTeachWindow } from "@/lib/tauri";
+import { isFloatWindow, isNoticeWindow, isTeachWindow } from "@/lib/tauri";
 import { Entry } from "@/app/Entry";
 
 type BoardDef = {
@@ -220,14 +219,8 @@ export default function App() {
   if (isFloatWindow() || params.get("float") === "1") {
     return <FloatWindow />;
   }
-  /* 「老师的消息」窗：壳开的**第三个原生窗口**（置顶）。
-     老师点名时学生正在 Office 里做题，主窗口被盖住 —— 消息必须能独立弹出。
-     浏览器里调试用 ?call=1。 */
-  if (isCallWindow() || params.get("call") === "1") {
-    return <CallWindow />;
-  }
   /* 屏幕正中的「通知窗」：5.8.0 起呼叫/指导/奖励都走这个独立置顶窗，
-     一次一条、必须处理，和 call 窗的多消息列表语义分开。
+     一次一条、必须处理，替换了旧的「老师的消息」列表窗（CallWindow 5.8.9 已归档）。
      浏览器里调试用 ?notice=1。 */
   if (isNoticeWindow() || params.get("notice") === "1") {
     return <NoticeWindow />;

@@ -1,5 +1,5 @@
 /* ------------------------------------------------------------------
-   本轮任务结算弹窗（★ 5.8.7 → 5.8.8 视觉对齐彩蛋层）
+   本轮任务结算弹窗（★ 5.8.7 → 5.8.8 → 5.8.9 仪式层同族）
 
    背景：课堂任务改成"完成即结算 / 截止按比例结算"之后，学生端宠物面板里的
    「任务」页被删掉了 —— 学生不再需要查看进度、更不用点"领取"。结算结果
@@ -8,22 +8,17 @@
    · 全对完成 → 恭喜，拿满本轮总星数；
    · 没全对（含限时到点）→ 鼓励语 + 按 floor(S×全对题数/T) 结算到的星。
 
-   ★ 5.8.9：按 reason 分说法（deadline 显示「本轮时间到」，不再和"你自己
-   做完"共用一套文案）；0 星时胶囊改中性「本轮未产生星」，不再显示
-   "+0 已存入钱包"。
-
-   ★ 5.8.8：5.8.7 这张卡是米白底 + 🏆，跟彩蛋层深蓝卡放在一起像两个产品
-   （用户原话"好突兀"）。现在改成与彩蛋层同一族：同深蓝渐变、同圆角、
-   同金色强调、同弹入动效，只把"成绩"换成"进度环 + 已存入星"。
-
-   星已经直接进钱包（教师端在结算那一刻入账），这里只是"告知"，
-   所以文案写"已存入"，不写"领取"。
+   ★ 5.8.9：与彩蛋层收成同一族规格 —— 560 宽 · r14 · 同渐变/金色/关键帧
+   （anim-ceremony-*）· 同 z（--z-ceremony）· 同 scrim-soft；按 reason 分说法
+   （deadline 显示「本轮时间到」）；0 星时胶囊改中性「本轮未产生星」。
    ------------------------------------------------------------------ */
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { TaskSettleItem } from "@/lib/apiPets";
 
 /** 结算播报停留时长：比单题彩蛋长，因为要看两行数字 + 鼓励语 */
 const HOLD_MS = 7000;
+/** 离场动画（5.8.9 统一 --motion-exit） */
+const EXIT_MS = 140;
 
 export default function TaskSettleOverlay({
   item,
@@ -32,18 +27,40 @@ export default function TaskSettleOverlay({
   item: TaskSettleItem | null;
   onClose: () => void;
 }) {
+  const [leaving, setLeaving] = useState(false);
+  const leavingRef = useRef(false);
+
+  const beginLeave = useCallback(() => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    setLeaving(true);
+  }, []);
+
+  /* 5.8.9：与彩蛋层同一套进场/离场规格；到点、点击、ESC 都先播 140ms 收起 */
   useEffect(() => {
-    if (!item) return;
-    const t = window.setTimeout(onClose, HOLD_MS);
+    if (!item) {
+      setLeaving(false);
+      leavingRef.current = false;
+      return;
+    }
+    setLeaving(false);
+    leavingRef.current = false;
+    const t = window.setTimeout(beginLeave, HOLD_MS);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") beginLeave();
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.clearTimeout(t);
       window.removeEventListener("keydown", onKey);
     };
-  }, [item, onClose]);
+  }, [item, beginLeave]);
+
+  useEffect(() => {
+    if (!leaving) return;
+    const t = window.setTimeout(onClose, EXIT_MS);
+    return () => window.clearTimeout(t);
+  }, [leaving, onClose]);
 
   if (!item) return null;
 
@@ -72,12 +89,11 @@ export default function TaskSettleOverlay({
     <div
       role="status"
       aria-live="polite"
-      onClick={onClose}
-      className="anim-fade-in fixed inset-0 z-[59] flex cursor-pointer items-center justify-center"
-      style={{ background: "rgba(27,34,51,.28)" }}
+      onClick={beginLeave}
+      className={`anim-fade-in fixed inset-0 z-[var(--z-ceremony)] flex cursor-pointer items-center justify-center scrim-soft ${leaving ? "anim-ceremony-mask-out" : ""}`}
     >
       <div
-        className="anim-settle-pop w-[520px] overflow-hidden rounded-[14px] px-7 py-6 text-center text-white"
+        className={`w-[560px] overflow-hidden rounded-[14px] px-7 py-6 text-center text-white ${leaving ? "anim-ceremony-out" : "anim-ceremony-pop"}`}
         style={{
           background:
             "radial-gradient(circle at 18% 8%, rgba(120,160,255,.28), transparent 50%),"

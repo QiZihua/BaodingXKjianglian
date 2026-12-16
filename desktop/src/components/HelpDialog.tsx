@@ -103,7 +103,7 @@ export default function HelpDialog({
     <Modal
       title="请教老师"
       subtitle="把你在哪道题上卡住了告诉老师，老师会看到并回复你。"
-      width={620}
+      size="M"
       onClose={onCancel}
       footer={
         <>

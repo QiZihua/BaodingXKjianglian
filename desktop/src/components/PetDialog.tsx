@@ -175,7 +175,7 @@ export default function PetDialog({
     : [];
 
   return (
-    <Modal title="我的宠物" subtitle="抽奖 / 养成 / 任务 / 商店 / 羁绊共用星与碎片" width="min(1180px, 92vw)" onClose={onClose}>
+    <Modal title="我的宠物" subtitle="抽奖 / 养成 / 商店 / 羁绊共用星与碎片" size="XL" onClose={onClose}>
       <PetToastStack items={toasts.items} onRemove={toasts.remove} />
 
       <PetWalletBar state={state} />

@@ -158,7 +158,7 @@ export default function CountdownFloat({
       onPointerCancel={endDrag}
       style={{ left: pos?.left ?? 0, top: pos?.top ?? 0, opacity: pos ? 1 : 0 }}
       className={cn(
-        "fixed z-50 flex select-none items-center gap-2.5 rounded-[12px] border border-line bg-card py-2 pl-3 pr-2.5",
+        "fixed z-[var(--z-sticky)] flex select-none items-center gap-2.5 rounded-[12px] border border-line bg-card py-2 pl-3 pr-2.5",
         "touch-none",
         dragging
           ? "cursor-grabbing shadow-[0_2px_6px_rgba(27,34,51,.10),0_18px_44px_rgba(27,34,51,.22)]"

@@ -93,8 +93,8 @@ export default function PetMini({ enabled, onOpen }: Props) {
 
       {/* 未解禁提示：与祝贺 toast 同款位置，避免被宠物面板盖住 */}
       {lockToast ? (
-        <div role="status" className="anim-pop-in absolute right-5 top-16 z-50 flex max-w-[420px] items-center gap-2 rounded-[12px] border border-warn bg-warn-soft px-3 py-2 text-[12px] text-warn shadow-[0_8px_30px_rgba(0,0,0,.18)]">
-          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-warn text-[13px] font-semibold">!</span>
+        <div role="status" className="anim-pop-in absolute right-5 top-16 z-[var(--z-inline)] flex max-w-[420px] items-center gap-2 rounded-[10px] border border-warn bg-warn-soft px-3 py-2 text-[12px] text-warn shadow-[0_8px_30px_rgba(0,0,0,.18)]">
+          <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-warn text-[11px] font-bold leading-none">!</span>
           <span className="min-w-0">{LOCK_TEXT}</span>
           <button type="button" aria-label="关闭提示" onClick={() => setLockToast(false)}
             className="ml-auto shrink-0 px-1 text-ink-sub hover:text-ink">✕</button>
@@ -102,7 +102,7 @@ export default function PetMini({ enabled, onOpen }: Props) {
       ) : null}
 
       {toast ? (
-        <div className="anim-pop-in absolute right-5 top-16 z-40 flex max-w-[420px] items-center gap-3 rounded-[12px] border border-warn bg-warn-soft px-3 py-2 shadow-[0_8px_30px_rgba(0,0,0,.18)]">
+        <div className="anim-pop-in absolute right-5 top-16 z-[var(--z-inline)] flex max-w-[420px] items-center gap-3 rounded-[10px] border border-warn bg-warn-soft px-3 py-2 shadow-[0_8px_30px_rgba(0,0,0,.18)]">
           <img src={`/pets/${toast.petId}.png`} alt="" className="h-10 w-10 object-contain" />
           <div className="min-w-0 text-[12px] leading-5">
             <div className="font-medium">{toast.text}</div>

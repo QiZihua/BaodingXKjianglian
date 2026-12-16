@@ -22,8 +22,9 @@ export function usePetToasts() {
     message: string; detail?: string; tone?: PetToastTone; duration?: number;
   }) => {
     const tone = o.tone || "info";
+    /* 5.8.9：轻反馈统一时长档（与全局 Toast 同口径） */
     const duration = o.duration ?? (
-      tone === "ok" ? 2400 : tone === "info" ? 3000 : 4000
+      tone === "ok" ? 2400 : tone === "info" ? 3000 : tone === "warn" ? 4000 : 5000
     );
     seq.current += 1;
     const item: PetToastItem = {
@@ -70,7 +71,7 @@ function PetToast({ item, onRemove }: { item: PetToastItem; onRemove: () => void
   const close = useCallback(() => {
     clear();
     setLeaving(true);
-    window.setTimeout(onRemove, 180);
+    window.setTimeout(onRemove, 140);
   }, [clear, onRemove]);
 
   const start = useCallback(() => {
@@ -114,7 +115,7 @@ function PetToast({ item, onRemove }: { item: PetToastItem; onRemove: () => void
         {item.detail ? <small>{item.detail}</small> : null}
       </span>
       <button type="button" className="close" aria-label="关闭提示" onClick={close}>×</button>
-      <span className="bar" aria-hidden />
+      <span className="bar" aria-hidden style={{ animationDuration: `${item.duration}ms` }} />
     </div>
   );
 }

@@ -67,7 +67,7 @@ export default function TeacherLinkDialog({
     <Modal
       title="教师机连接"
       subtitle="机房内学生端会自动发现教师机；发现不到时可手填教师机 IP。"
-      width={440}
+      size="S"
       onClose={onCancel}
       footer={
         <>

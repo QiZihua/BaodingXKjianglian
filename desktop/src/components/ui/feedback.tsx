@@ -67,6 +67,20 @@ const toneStyle: Record<Tone, string> = {
   danger: "border-danger/50 text-danger",
 };
 
+/** 轻反馈统一（5.8.9）：tone 决定图标与时长的同一套口径，与 PetToast 对齐 */
+const TOAST_MARK: Record<Tone, string> = {
+  ok: "✓",
+  info: "i",
+  warn: "!",
+  danger: "×",
+};
+const TOAST_DURATION: Record<Tone, number> = {
+  ok: 2400,
+  info: 3000,
+  warn: 4000,
+  danger: 5000,
+};
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [item, setItem] = useState<ToastItem | null>(null);
   const seq = useRef(0);
@@ -87,7 +101,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       setItem({ ...o, id: seq.current });
       timer.current = window.setTimeout(
         () => setItem(null),
-        o.duration ?? 5000,
+        o.duration ?? TOAST_DURATION[o.tone ?? "info"],
       );
     },
     [],
@@ -117,14 +131,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           key={item.id}
           role="status"
           aria-live="polite"
-          className="anim-fade-in fixed bottom-4 left-1/2 z-[70] flex max-w-[min(92vw,560px)] -translate-x-1/2 items-center gap-3 rounded-[8px] bg-overlay/95 px-3.5 py-2.5 text-[13px] text-white shadow-[0_10px_28px_rgba(27,34,51,.28)]"
+          className="anim-fade-in fixed bottom-4 left-1/2 z-[var(--z-toast)] flex max-w-[min(92vw,560px)] -translate-x-1/2 items-center gap-3 rounded-[10px] bg-overlay/95 px-3.5 py-2.5 text-[13px] text-white shadow-[0_10px_28px_rgba(27,34,51,.28)]"
         >
           <span
+            aria-hidden
             className={cn(
-              "h-1.5 w-1.5 shrink-0 rounded-full border",
+              "grid h-5 w-5 shrink-0 place-items-center rounded-full border text-[11px] font-bold leading-none",
               toneStyle[item.tone ?? "info"],
             )}
-          />
+          >
+            {TOAST_MARK[item.tone ?? "info"]}
+          </span>
           <span className="min-w-0 truncate" title={item.detail || item.message}>
             {item.message}
           </span>
@@ -252,7 +269,7 @@ export function Tooltip({
         ? createPortal(
             <span
               ref={tip}
-              className="pointer-events-none fixed z-[80] block max-w-[min(320px,calc(100vw-24px))] whitespace-pre-line break-words rounded-[8px] bg-overlay px-2.5 py-1.5 text-left text-[12px] leading-5 text-white shadow-lg"
+              className="pointer-events-none fixed z-[var(--z-tooltip)] block max-w-[min(320px,calc(100vw-24px))] whitespace-pre-line break-words rounded-[8px] bg-overlay px-2.5 py-1.5 text-left text-[12px] leading-5 text-white shadow-lg"
               style={{
                 left: pos.x,
                 top: pos.y,
@@ -329,49 +346,85 @@ export function Popconfirm({
   okText,
   cancelText = "取消",
   danger = false,
+  disabled = false,
+  okDisabled = false,
+  okTitle,
   onConfirm,
   children,
+  className,
 }: {
   title: string;
-  description?: string;
+  /** 5.8.9：可传节点 —— 兑换/扣分这类多行金额摘要也能放进就近确认 */
+  description?: ReactNode;
   /** 必须写具体动作，例如「结束下发」而不是「确定」 */
   okText: string;
   cancelText?: string;
   danger?: boolean;
+  /** 5.8.9：触发器不可用（如碎片不足）时不展开确认 */
+  disabled?: boolean;
+  /** 5.8.9：确认按钮禁用（差额不足等），与 okTitle 配合写明原因 */
+  okDisabled?: boolean;
+  okTitle?: string;
   onConfirm: () => void;
   children: ReactNode;
+  /** 5.8.9：需要铺满父容器时传 w-full（如商品卡片里的「兑换」按钮） */
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [up, setUp] = useState(false);
+  const anchorRef = useRef<HTMLSpanElement>(null);
+
+  /* 5.8.9：触发器在视口下半部时向上弹 —— 宠物面板等滚动容器里不会被裁掉 */
+  useLayoutEffect(() => {
+    if (!open) return;
+    const r = anchorRef.current?.getBoundingClientRect();
+    setUp(!!r && window.innerHeight - r.bottom < 200);
+  }, [open]);
+
+  const toggle = () => {
+    if (!disabled) setOpen((v) => !v);
+  };
+
   return (
-    <span className="relative inline-flex">
+    <span ref={anchorRef} className={cn("relative inline-flex", className)}>
       {/* ★ 审计 P1：触发器改为键盘可达。children 自身常是 <button>，
           这里不再包一层 button（避免按钮嵌套非法 DOM），用 role/tabIndex/keydown 补齐。 */}
       <span
         role="button"
-        tabIndex={0}
+        tabIndex={disabled ? -1 : 0}
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        aria-disabled={disabled || undefined}
+        onClick={toggle}
         onKeyDown={(e) => {
+          if (disabled) return;
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            setOpen((v) => !v);
+            toggle();
           } else if (e.key === "Escape" && open) {
             e.stopPropagation();
             setOpen(false);
           }
         }}
-        className="inline-flex cursor-pointer rounded-[8px] outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+        className={cn(
+          "inline-flex w-full cursor-pointer rounded-[8px] outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
+          disabled && "cursor-not-allowed",
+        )}
       >
         {children}
       </span>
       {open ? (
         <>
           <span
-            className="fixed inset-0 z-[40]"
+            className="fixed inset-0 z-[var(--z-drawer-mask)]"
             onClick={() => setOpen(false)}
           />
-          <span className="anim-fade-in absolute left-0 top-[calc(100%+6px)] z-[50] block w-[232px] rounded-[8px] border border-line bg-card p-3 text-left text-[12px] shadow-[0_10px_28px_rgba(27,34,51,.18)]">
+          <span
+            className={cn(
+              "anim-fade-in absolute left-0 z-[var(--z-modal)] block w-[232px] rounded-[8px] border border-line bg-card p-3 text-left text-[12px] shadow-[0_10px_28px_rgba(27,34,51,.18)]",
+              up ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
+            )}
+          >
             <span className="block font-medium text-ink">{title}</span>
             {description ? (
               <span className="mt-1 block leading-5 text-ink-sub">
@@ -388,11 +441,14 @@ export function Popconfirm({
               </button>
               <button
                 type="button"
+                disabled={okDisabled}
+                title={okTitle}
                 className={cn(
-                  "rounded-[8px] px-2 py-1 text-[12px] text-white",
+                  "rounded-[8px] px-2 py-1 text-[12px] text-white disabled:cursor-not-allowed disabled:opacity-50",
                   danger ? "bg-danger hover:opacity-90" : "bg-brand hover:opacity-90",
                 )}
                 onClick={() => {
+                  if (okDisabled) return;
                   setOpen(false);
                   onConfirm();
                 }}
@@ -446,13 +502,13 @@ export function Drawer({
   if (!open) return null;
   return (
     <>
-      <div className="anim-mask-in fixed inset-0 z-[40] bg-overlay/35" />
+      <div className="anim-mask-in fixed inset-0 z-[var(--z-drawer-mask)] scrim-base" />
       <div
         ref={trapRef}
         role="dialog"
         aria-modal="true"
         tabIndex={-1}
-        className="anim-drawer-in fixed right-0 top-0 z-[50] flex h-full flex-col border-l border-line bg-card shadow-[-12px_0_36px_rgba(27,34,51,.18)] outline-none"
+        className="anim-drawer-in fixed right-0 top-0 z-[var(--z-drawer)] flex h-full flex-col border-l border-line bg-card shadow-[-12px_0_36px_rgba(27,34,51,.18)] outline-none"
         style={{ width: `min(100vw, ${width}px)` }}
       >
         <div className="flex shrink-0 items-start gap-3 border-b border-line px-4 py-3">
