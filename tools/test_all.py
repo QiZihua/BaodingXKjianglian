@@ -31,6 +31,8 @@ SUITES = [
     ("5.6.0 内核重启修复", "tools/test_560_restart_fix.py"),
     # P0-3：19100 会话票据 / 摘要 / 合理性 / 去重
     ("19100 鉴权加固", "tools/test_auth_19100.py"),
+    # 5.8.6：轮询认人（「记」与「查」同一身份；班级名/姓名差一个字也读得到星）
+    ("5.8.6 轮询认人", "tools/test_poll_identity.py"),
     # 原先游离在统一入口之外，登记后“统一回归”名副其实
     ("计时与起点", "tools/verify_timer.py"),
     ("彩蛋文案一致性", "tools/verify_eggs.py"),

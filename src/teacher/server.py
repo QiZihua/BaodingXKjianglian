@@ -560,6 +560,24 @@ class TeacherServer:
         """
         klass = msg.get("klass") or ""
         student = msg.get("student") or ""
+        # ★ 5.8.6：轮询也要认人。
+        #   上报（db.add）把成绩和星记在「上课班级 + 名单姓名」名下，这里原来
+        #   拿学生自报的班级名/姓名原样去查 —— 两边差一个字（"99" 与 "99班"、
+        #   姓名末尾多个空格）整条链路就断了：学生端 0 星、图鉴空、券用不了，
+        #   而老师那边一切正常。认人规则见 db.poll_identity（只读，不改数据）。
+        #   · 教师机本机（回环）演示态不认：本机 IP 末段是 1，硬认会被当成 1 号机。
+        #   · 认人失败不能拖垮轮询，出错就按原值查。
+        if student and ip not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            try:
+                k2, s2, _how = await asyncio.to_thread(
+                    self.db.poll_identity, klass, student, ip)
+                if s2:
+                    klass, student = k2, s2
+                if _how != "as-is":
+                    diaglog.log("poll_identity", "ip=%s %r→%r how=%s" %
+                                (ip, msg.get("student"), student, _how))
+            except Exception:  # noqa: BLE001
+                pass
         # 老师下发的题目：**按人判断**这位同学是不是都做满分了 ——
         # 满分了就不再下发给它（学生端题目栏恢复成普通样子），
         # 没做完的继续只显示这批题。

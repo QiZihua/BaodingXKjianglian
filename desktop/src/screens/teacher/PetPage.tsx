@@ -86,7 +86,7 @@ export default function PetPage({ klass, filter, inClass }: {
   const [fkey, setFkey] = useState<FilterKey>("all");
   const [sort, setSort] = useState<SortKey>("stars");
   const [search, setSearch] = useState("");
-  const [picked, setPicked] = useState<{ klass: string; student: string } | null>(null);
+  const [picked, setPicked] = useState<{ klass: string; student: string; seat?: string } | null>(null);
   const [detail, setDetail] = useState<PetStudentDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -136,7 +136,7 @@ export default function PetPage({ klass, filter, inClass }: {
 
   /* 选中学生 → 拉学生卡（klass+student 双键，避免同名跨班串号） */
   const openStudent = useCallback(async (row: PetOverviewRow) => {
-    const next = { klass: row.klass, student: row.student };
+    const next = { klass: row.klass, student: row.student, seat: row.seat };
     setPicked(next);
     setDetailLoading(true);
     try {
@@ -221,6 +221,13 @@ export default function PetPage({ klass, filter, inClass }: {
   }), [rows, avg]);
 
   const petOf = (id: string) => catalog.find((p) => p.id === id);
+  /* 头像块显示机号（机房里老师按座号叫人，姓氏认不出是哪台机）；
+     名单没排座位时才退回姓氏。 */
+  const seatLabel = (seat: string | undefined | null, student: string) => {
+    const digits = String(seat ?? "").replace(/\D/g, "");
+    if (digits) return digits.padStart(2, "0").slice(-2);
+    return String(student || "?").slice(0, 1);
+  };
   const petNameNode = (id: string) => {
     if (!id) return <span className="text-ink-faint">—</span>;
     const p = petOf(id);
@@ -375,8 +382,9 @@ export default function PetPage({ klass, filter, inClass }: {
           ) : (
             <>
               <div className="flex items-center gap-2.5 border-b border-line px-3.5 py-2.5">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-brand-soft text-[13px] font-semibold text-brand-dark">
-                  {picked.student.slice(0, 1)}
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-brand-soft text-[13px] font-semibold tabular-nums text-brand-dark"
+                  title={picked.seat ? `${picked.seat} 号机` : picked.student}>
+                  {seatLabel(picked.seat, picked.student)}
                 </span>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-[13px] font-semibold">
@@ -389,10 +397,19 @@ export default function PetPage({ klass, filter, inClass }: {
                   title="关闭详情" onClick={() => { setPicked(null); setDetail(null); }}>✕</button>
               </div>
 
+              {/* 快捷补发：钉在详情卡顶部。原来放在流水下面，补发一次多一条流水，
+                  按钮就被越顶越远；放到姓名下方后，按钮位置固定不动。 */}
+              <div className="flex flex-wrap gap-1.5 border-b border-line bg-card-alt/40 px-3.5 py-2">
+                <Button size="sm" variant="primary" onClick={() => void grant("points", 1)}>＋1 ★</Button>
+                <Button size="sm" onClick={() => void grant("points", 5)}>＋5 ★</Button>
+                <Button size="sm" onClick={() => void grant("eggs", 1)}>发蛋</Button>
+                <Button size="sm" onClick={() => void grant("shards", 5)}>发碎片</Button>
+              </div>
+
               {detailLoading ? (
                 <div className="px-3.5 py-8 text-center text-[11px] text-ink-faint">读取中…</div>
               ) : (
-                <div className="thin-scroll min-h-0 flex-1 overflow-auto">
+                <div className="thin-scroll max-h-[520px] min-h-0 flex-1 overflow-auto">
                   {/* 钱包三数 */}
                   <div className="grid grid-cols-3 divide-x divide-line border-b border-line">
                     {[
@@ -478,14 +495,7 @@ export default function PetPage({ klass, filter, inClass }: {
                   </div>
                 </div>
               )}
-              {/* 快捷补发 */}
-              <div className="flex flex-wrap gap-1.5 border-t border-line px-3.5 py-2">
-                <Button size="sm" variant="primary" disabled={!picked} onClick={() => void grant("points", 1)}>＋1 ★</Button>
-                <Button size="sm" disabled={!picked} onClick={() => void grant("points", 5)}>＋5 ★</Button>
-                <Button size="sm" disabled={!picked} onClick={() => void grant("eggs", 1)}>发蛋</Button>
-                <Button size="sm" disabled={!picked} onClick={() => void grant("shards", 5)}>发碎片</Button>
-              </div>
-            </>
+              </>
           )}
         </aside>
       </div>

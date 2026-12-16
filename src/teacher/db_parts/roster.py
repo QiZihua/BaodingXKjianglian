@@ -14,7 +14,7 @@ from pathlib import Path
 from .base import CALL_KEEP, INDEXES, SCHEMA, UNSORTED_SUB, _DAY, _day_range
 
 
-__all__ = ("roster", "klass_book", "remember_klass", "forget_klass", "classes", "roster_strict", "roster_set_strict", "roster_rows", "roster_counts", "roster_has", "roster_check", "seat_of_student", "canonical_student", "_roster_next_seq", "roster_add", "roster_update", "roster_delete", "roster_import", "roster_undo", "roster_orphans", "roster_history", "_roster_touch", "roster_ver")
+__all__ = ("roster", "klass_book", "remember_klass", "forget_klass", "classes", "roster_strict", "roster_set_strict", "roster_rows", "roster_counts", "roster_has", "roster_check", "seat_of_student", "canonical_student", "poll_identity", "_roster_next_seq", "roster_add", "roster_update", "roster_delete", "roster_import", "roster_undo", "roster_orphans", "roster_history", "_roster_touch", "roster_ver")
 
 
 def roster(_db, sk=None, since=0, klass=None, day=None):
@@ -399,5 +399,66 @@ def canonical_student(_db, klass, student, ip=""):
     except Exception:
         pass
     return k, n
+
+
+def poll_identity(_db, klass, student, ip=""):
+    """轮询认人：让「查」和「记」用同一个身份（5.8.6）。
+
+    上报走 ``canonical_student``，成绩和星都记在「上课班级 + 名单姓名」名下；
+    轮询却把学生自报的班级名/姓名原样拿去查，两边差一个字（``99`` 与
+    ``99班``、姓名末尾多个空格）就读不到 —— 学生端 0 星、图鉴空、券用不了，
+    老师那边一切正常，最难查。
+
+    口径分两级，都是只读、不改任何数据：
+
+    1. 本班名单里这台机（IP 末段后两位=机号）有人 → 用名单姓名；
+    2. 本班查不到这个人的钱包，且上课班级的同一机号上有人 → 认到上课班级去
+       （机房里一台机一个人，与上报归账的口径一致）。
+
+    返回 ``(klass, student, how)``；``how`` 为 ``as-is`` / ``roster`` / ``seat``，
+    供日志与前端提示区分，不参与业务判断。
+    """
+    k = str(klass or "").strip()
+    n = str(student or "").strip()
+    if not n:
+        return k, n, "as-is"
+    no = _db.seat_no(ip) if ip else None
+
+    def _name_at(klass_name):
+        """某个班里这个机号的学生姓名；没有就空串。"""
+        if not klass_name or not no:
+            return ""
+        try:
+            rows = _db.q.execute(
+                "SELECT student,seat FROM roster WHERE klass=? ORDER BY seq",
+                (klass_name,)).fetchall()
+        except Exception:  # noqa: BLE001
+            return ""
+        for who, raw in rows:
+            key = _db._seat_key(raw)
+            if key.isdigit() and int(key) == no:
+                return str(who or "").strip()
+        return ""
+
+    if k:
+        hit = _name_at(k)
+        if hit:
+            return k, hit, ("roster" if hit != n else "as-is")
+
+    try:
+        session = json.loads(_db.get_flag("session") or "{}") or {}
+        sk = str(session.get("klass") or "").strip()
+    except Exception:  # noqa: BLE001
+        sk = ""
+    if sk and sk != k and no:
+        try:
+            w = _db.pet_wallet(k, n)
+        except Exception:  # noqa: BLE001
+            w = {}
+        if not int(w.get("updatedAt") or 0):
+            hit = _name_at(sk)
+            if hit:
+                return sk, hit, "seat"
+    return k, n, "as-is"
 
 
