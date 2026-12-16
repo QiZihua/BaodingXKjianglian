@@ -247,7 +247,10 @@ def check_env():
         add(WARN, "程序版本", "读不出来：%s" % e)
     add(OK, "系统", "%s / Python %s" % (platform.platform(), platform.python_version()))
 
-    # 冻结版 sidecar 是否存在、版本对不对
+    # 冻结版 sidecar 是否存在、版本对不对（体检 exe 自带精简环境，跳过）
+    if getattr(sys, "frozen", False):
+        add(OK, "运行形态", "自带运行库的体检 exe（不检查 sidecar）")
+        return
     bins = list(ROOT.glob("desktop/src-tauri/binaries/xk-core*.exe"))
     if bins:
         add(OK, "内核文件", "、".join("%s %.1f MB" % (b.name, b.stat().st_size / 1024 / 1024)
@@ -280,7 +283,24 @@ def report_text(mode):
     return "\n".join(lines), bad, warn
 
 
+def _fix_console():
+    """Windows 控制台默认 GBK，中文会乱码；把输出切成 UTF-8。"""
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+            ctypes.windll.kernel32.SetConsoleCP(65001)
+        except Exception:
+            pass
+    for stream in ("stdout", "stderr"):
+        try:
+            getattr(sys, stream).reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
 def main():
+    _fix_console()
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=["auto", "teacher", "student"], default="auto")
     ap.add_argument("--pack", action="store_true", help="打成 zip 放到桌面")
