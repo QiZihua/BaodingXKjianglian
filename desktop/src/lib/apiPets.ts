@@ -133,6 +133,19 @@ export type PetBond = {
   pets: PetBondPet[];
 };
 export type PetTasksData = { items: PetTask[] };
+/**
+ * ★ 5.8.7 本轮任务结算结果（教师端算好、学生端只播报）。
+ * `allDone=true` 走"恭喜完成"，否则走"鼓励 + 按比例拿到的星"。
+ */
+export type TaskSettleItem = {
+  id: number;
+  taskId: string;
+  stars: number;
+  done: number;
+  total: number;
+  allDone: boolean;
+  reason: "complete" | "deadline" | "endclass" | "manual" | string;
+};
 export type PetShopData = { items: PetShopItem[] };
 export type PetBondsData = { items: PetBond[] };
 /** ★ 5.8.1：已兑换未使用 —— 学生在商店页「我的兑换」里点「使用」才到账 */
@@ -401,6 +414,15 @@ export const petApi = {
   /** sku 为教师端商品配置里的唯一标识；兑换后进「我的兑换」，不直接到账 */
   buy: (sku: string) =>
     post<PetOpResult>("/api/student/pet/op", { action: "buy", sku, reqId: rid() }),
+  /**
+   * ★ 5.8.7：取走本轮任务的结算播报（完成彩蛋 / 截止结算）。
+   * 取一次即清空 —— 教师端那边同步置"已播"，断线重连不会重复弹。
+   */
+  taskSettle: async (): Promise<TaskSettleItem[]> => {
+    const r = await request<{ items?: TaskSettleItem[] }>(
+      "/api/student/tasks/settle");
+    return Array.isArray(r.items) ? r.items : [];
+  },
   /** ★ 5.8.1：已兑换未使用的物品（应用户要求：看得见才不像吞积分） */
   pending: async () => ({
     items: (await request<unknown>("/api/student/pending") as { items?: unknown[] })

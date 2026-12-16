@@ -25,7 +25,7 @@ def main():
     db = TeacherDB(os.path.join(tempfile.mkdtemp(prefix="xk-560-op-"), "t.db"))
     K, S = "测试班", "甲"
     db.task_create(K, "question", "完成301001", 301001,
-                   reward_points=2, reward_shards=3, audience="all", task_id="T1")
+                   reward_points=2, audience="all", task_id="T1")
     db.shop_set([{"sku": "ticket", "name": "盲盒券", "kind": "draw_ticket",
                   "priceShards": 16, "limitPer": "3/day", "stock": -1, "enabled": 1}])
     db.bond_set([{"bondId": "B1", "name": "森林之友",
@@ -46,23 +46,22 @@ def main():
     assert len(res.get("bonds", [])) == 1, "羁绊应 1 条"
     assert res["tasks"][0]["target"] == 301001, "题号被截断: %r" % res["tasks"][0]
 
-    # 2. 未达成不可领
+    # 2. ★ 5.8.7：手动结算接口仍要求"已达成"（误调用不能把任务标成已结算）
+    base = db.pet_wallet(K, S)["points"]
     bad = op({"klass": K, "student": S, "action": "claim_task", "taskId": "T1"}).get("result", {})
-    assert not bad.get("ok"), "未达成却领取成功: %r" % bad
+    assert not bad.get("ok"), "未达成却结算成功: %r" % bad
+    assert db.pet_wallet(K, S)["points"] == base
 
-    # 3. 交卷达成 → 领取发奖
+    # 3. 交卷达成 → 当场结算发星（不用再点领取）
     db.task_report(K, S, "301001", is_full=True, streak=0, accuracy=100)
-    before = db.pet_wallet(K, S)
-    r1 = op({"klass": K, "student": S, "action": "claim_task", "taskId": "T1"}).get("result", {})
-    assert r1.get("ok"), "领取失败: %r" % r1
     after = db.pet_wallet(K, S)
-    assert after["points"] == before["points"] + 2, "星未入账"
-    assert after["shards"] == before["shards"] + 3, "碎片未入账"
+    assert after["points"] == base + 2, "任务达成未自动入账: %r" % after
+    assert after["shards"] == db.pet_wallet(K, S)["shards"], "5.8.7 任务只发星"
 
-    # 4. 幂等：重复领取不重复发
+    # 4. 幂等：重复结算不重复发
     r2 = op({"klass": K, "student": S, "action": "claim_task", "taskId": "T1"}).get("result", {})
-    assert r2.get("ok") and r2.get("duplicate"), "重复领取未幂等: %r" % r2
-    assert db.pet_wallet(K, S)["shards"] == after["shards"], "重复领取重复发了奖"
+    assert r2.get("ok") and r2.get("duplicate"), "重复结算未幂等: %r" % r2
+    assert db.pet_wallet(K, S)["points"] == after["points"], "重复结算重复发了星"
 
     # 5. 商店购买：先扣碎片进背包，点「使用」才发货（5.8.1 起）
     pre = db.pet_wallet(K, S)

@@ -27,11 +27,19 @@ const SPARKS = [
   { left: "46%", delay: "1.85s", size: 3 },
 ];
 
+export type EggStar = {
+  /** pending=已判分、等教师端入账；paid=已到账；wait=还没连上教师端 */
+  state: "pending" | "paid" | "wait";
+  delta: number;
+  total: number;
+};
+
 export default function CelebrationOverlay({
   report,
   onClose,
   points = 0,
   persist = false,
+  star = null,
 }: {
   report: GradeReport | null;
   onClose: () => void;
@@ -39,6 +47,12 @@ export default function CelebrationOverlay({
   points?: number;
   /** 评审钩子 ?egg=mock 时常驻、不自动收起，方便走查与截图 */
   persist?: boolean;
+  /**
+   * ★ 5.8.7 本题彩蛋星（只有满分且用时 ≤120 秒才有）。
+   *   判分在本机、入账在教师端，中间是异步的，所以必须分三态显示，
+   *   不能一判完就写「+1」—— 那正是以前"彩蛋弹了但星没到"的根源。
+   */
+  star?: EggStar | null;
 }) {
   const [leaving, setLeaving] = useState(false);
   /* 分数行 540ms 才浮现，数字滚动也延后到那一刻才开始 */
@@ -150,6 +164,31 @@ export default function CelebrationOverlay({
           {report.timeText ? ` · 用时 ${report.timeText}` : ""}
           {points > 0 ? ` · 本堂 ★ ${points} 轮全对` : ""}
         </div>
+
+        {/* ★ 5.8.7 本题加星：三态。没有星（满分但超时 / 重复交卷）就整条不出现 */}
+        {star && (star.state === "paid" || star.delta > 0) ? (
+          <div
+            className="anim-egg-rise mt-2 inline-flex items-center gap-2 rounded-full border border-[#ffd98a]/45 bg-[#ffd98a]/15 px-4 py-1.5 text-[15px] font-semibold text-[#ffe6ad]"
+            style={{ animationDelay: "620ms" }}
+          >
+            <span className="text-[17px]">★</span>
+            <span className="tnum">+{star.delta}</span>
+            {star.total > 0 ? (
+              <span className="text-[12px] font-normal text-[#ffe6ad]/80">
+                共 {star.total} ★
+              </span>
+            ) : null}
+          </div>
+        ) : star && star.state === "pending" ? (
+          <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-[13px] text-[#cfe0ff]">
+            <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-white/30 border-t-white/90" />
+            本题星星结算中…
+          </div>
+        ) : star && star.state === "wait" ? (
+          <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-[13px] text-[#cfe0ff]">
+            已记录，连上教师端后自动到账
+          </div>
+        ) : null}
         <div className="mt-4 text-[11px] text-white/50">
           {persist
             ? "评审预览 · 点击任意处关闭"

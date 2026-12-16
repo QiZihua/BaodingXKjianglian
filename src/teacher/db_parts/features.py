@@ -22,6 +22,8 @@ log = logging.getLogger("xk.features")
 __all__ = (
     "task_create", "task_list", "task_progress", "task_claim", "task_report",
     "task_end_class",
+    # ★ 5.8.7 任务结算（完成/截止/下课三处共用一套口径）
+    "task_settle", "task_settle_due", "task_settle_take",
     "shop_list", "shop_set", "shop_buy", "shop_pending", "shop_use",
     "bond_list", "bond_set", "bond_effective",
     "seed_defaults",
@@ -80,11 +82,16 @@ def _task_dict(r):
         "status": _s(r[11]) or "active", "active": _s(r[11]) == "active",
         "createdAt": _i(r[12]), "endedAt": _i(r[13]),
         "assignTs": float(r[14] or 0),
+        # ★ 5.8.7 批次快照：结算发生在截止之后，那时 assign 可能已被换掉
+        "qids": [int(x) for x in _s(r[15]).split(",") if x.strip().isdigit()],
+        "baseId": _i(r[16]),
+        "deadlineTs": float(r[17] or 0),
     }
 
 
 _TASK_COLS = ("id,task_id,klass,template,name,target,reward_points,reward_shards,"
-              "reward_eggs,audience,round_key,status,created_at,ended_at,assign_ts")
+              "reward_eggs,audience,round_key,status,created_at,ended_at,assign_ts,"
+              "qids,base_id,deadline_ts")
 
 
 def _get_task(_db, task_id):
@@ -96,11 +103,14 @@ def _get_task(_db, task_id):
 # ------------------------------------------------------------------ 课堂任务
 def task_create(_db, klass, template, name, target, reward_points=0,
                 reward_shards=0, reward_eggs=0, audience="all", task_id="",
-                assign_ts=0) -> dict:
+                assign_ts=0, qids=None, base_id=0, deadline_ts=0) -> dict:
     """创建任务；task_id 全局唯一（缺省自动生成 uuid）。
 
     ★ 5.7.0：``assign_ts`` 传下发批次时刻 → 任务绑定该批下发的题，
       判定只统计"这批题 + 下发之后交的卷"；0 表示独立任务（5.6.x 老行为）。
+    ★ 5.8.7：``qids``/``base_id``/``deadline_ts`` 是批次快照。结算写在截止之后，
+      那时 ``assign`` 表很可能已被下一轮下发覆盖，所以建任务当场把题号与水位线
+      抄到任务行上，结算不依赖 assign 的当前值。
     """
     klass, tid = _s(klass), _s(task_id) or uuid.uuid4().hex
     template = _s(template)
@@ -118,16 +128,18 @@ def task_create(_db, klass, template, name, target, reward_points=0,
             return {"ok": False, "error": "BAD_CONFIG"}
         audience = json.dumps(arr, ensure_ascii=False)
     now = _now()
+    _qids = ",".join(str(int(q)) for q in (qids or []) if str(q).strip().isdigit())
     try:
         with _db._lock:
             _db.con.execute(
                 "INSERT INTO class_task(klass,task_id,template,name,target,"
                 "reward_points,reward_shards,reward_eggs,audience,round_key,"
-                "status,created_at,ended_at,assign_ts)"
-                " VALUES(?,?,?,?,?,?,?,?,?,0,'active',?,0,?)",
+                "status,created_at,ended_at,assign_ts,qids,base_id,deadline_ts)"
+                " VALUES(?,?,?,?,?,?,?,?,?,0,'active',?,0,?,?,?,?)",
                 (klass, tid, template, name, target, _i(reward_points),
                  _i(reward_shards), _i(reward_eggs), audience, now,
-                 float(assign_ts or 0)))
+                 float(assign_ts or 0), _qids, _i(base_id),
+                 float(deadline_ts or 0)))
             _db.con.commit()
     except sqlite3.IntegrityError:
         return {"ok": False, "error": "DUPLICATE"}
@@ -322,104 +334,235 @@ def task_report(_db, klass, student, qid, is_full=False, streak=0,
                     " VALUES(?,?,?,?,0,?)",
                     (tid, _s(klass), student, progress, achieved_at))
         _db.con.commit()
+    # ★ 5.8.7：达成即结算 —— 学生不用再去宠物面板点「领取」，
+    #   星在这里直接进钱包，播报留给下一轮轮询取走（离线也能补）。
+    for tid in achieved:
+        t = _get_task(_db, tid)
+        if not t:
+            continue
+        try:
+            _settle_locked(_db, t, _s(klass), student, "complete", now, _db.con)
+            _db.con.commit()
+        except Exception:      # noqa: BLE001  结算失败不能影响收卷
+            pass
     return {"ok": True, "achieved": achieved}
 
 
-def task_claim(_db, klass, student, task_id) -> dict:
-    """领取任务奖励：幂等；未达成拒绝；发放走 ledger 唯一键兜底。"""
-    student, tid = _s(student), _s(task_id)
-    if not student or not tid:
-        return {"ok": False, "error": "EMPTY"}
-    with _db._lock:
-        task = _get_task(_db, tid)
-        if not task or _s(task[2]) != _s(klass) or _s(task[11]) != "active":
-            return {"ok": False, "error": "NOT_FOUND"}
-        if not _audience_ok(_s(task[9]), student):
-            return {"ok": False, "error": "NOT_ALLOWED"}
-        row = _db.q.execute(
-            "SELECT claimed,achieved_at FROM class_task_progress"
-            " WHERE task_id=? AND klass=? AND student=?",
-            (tid, _s(klass), student)).fetchone()
-        if row and _i(row[0]) == 1:
-            return {"ok": True, "duplicate": True}
-        if not row or _i(row[1]) == 0:
-            return {"ok": False, "error": "NOT_ACHIEVED"}
-        pts, shards, eggs = _i(task[6]), _i(task[7]), _i(task[8])
-        ref = "task:%s:%s:%s" % (tid, _s(klass), student)
+def _task_ratio(tpl, target, full, progress, achieved_at):
+    """把任务换算成「已完成题数 / 本轮题数」，结算只靠这两个数。
+
+    ★ 5.8.7：新模型只有一种（``correct_n``：本轮 T 题，全对 k 题）。
+      老模板（正确率 / 连击 / 指定题）仍可能存在于老库，按同样口径折算，
+      避免存量任务在截止结算时炸掉。
+    """
+    target = max(1, _i(target))
+    if tpl in ("accuracy", "streak"):
+        return min(target, _i(progress)), target
+    if tpl == "question":
+        return (1 if _i(achieved_at) else 0), 1
+    return min(target, _i(full)), target
+
+
+def _settle_locked(_db, t, klass, student, reason, now, conn=None):
+    """写锁内结算一条任务；已结算过返回 None。
+
+    ★ 5.8.7 规则：总星数 S 写在 ``reward_points``，本轮题数 T 写在 ``target``。
+      全对完成 → 拿满 S；否则 ``floor(S × 完成题数 / T)``（全对必给全额）。
+      幂等靠 ledger 唯一键 ``task:<tid>:<klass>:<student>`` —— 与 5.6/5.8.4 的
+      ``task_claim``、下课结算同一个键，升级后老账不会被重复发一次。
+    """
+    tid = _s(t[1])
+    tpl, target, S = _s(t[3]), _i(t[5]), _i(t[6])
+    aud, created = _s(t[9]), _i(t[12])
+    if not _audience_ok(aud, student):
+        return None
+    cx = conn if conn is not None else _db.con
+    old = cx.execute(
+        "SELECT progress,claimed,achieved_at FROM class_task_progress"
+        " WHERE task_id=? AND klass=? AND student=?",
+        (tid, klass, student)).fetchone()
+    if old and _i(old[1]) == 1:
+        return None
+    prog = _i(old[0]) if old else 0
+    ach = _i(old[2]) if old else 0
+    # 批次快照优先；老任务没有快照时退回"当前批次且 assign_ts 对得上"
+    qids = [int(x) for x in _s(t[15]).split(",") if x.strip().isdigit()]
+    base_id = _i(t[16])
+    if not qids:
+        ats = float(t[14] or 0)
+        batch = _assign_batch(_db, cx)
+        if ats and batch and abs(float(batch["ts"]) - ats) <= 1e-6:
+            qids, base_id = batch["ids"], batch["base_id"]
+        else:
+            qids, base_id = [], 0
+    full, _samples = _full_stats(_db, klass, student, created,
+                                qids or None, base_id or None, conn=cx)
+    done, total = _task_ratio(tpl, target, full, prog, ach)
+    if ach and done < total:
+        # 已达成的记录优先：达成那一刻就代表"本轮做完"。
+        # 老库/人工铺底只有 achieved_at 没有 reports 明细，按比例算会发成 0 星。
+        done = total
+    all_done = done >= total
+    stars = S if all_done else (S * done // total if S > 0 else 0)
+    paid = 0
+    ref = "task:%s:%s:%s" % (tid, klass, student)
+    if stars > 0:
         _ensure_wallet(_db, klass, student)
         try:
-            _ledger(_db, klass, student, "task_claim", dpts=pts, dshards=shards,
-                    deggs=eggs, ref_id=ref,
-                    detail={"taskId": tid, "template": _s(task[3])},
+            _ledger(_db, klass, student, "task_settle", dpts=stars, ref_id=ref,
+                    detail={"taskId": tid, "reason": reason,
+                            "done": done, "total": total},
                     operator="system")
+            cx.execute(
+                "UPDATE pet_wallet SET points=points+?,updated_at=?"
+                " WHERE klass=? AND student=?",
+                (stars, now, klass, student))
+            paid = stars
         except sqlite3.IntegrityError:
-            _db.con.execute(
-                "UPDATE class_task_progress SET claimed=1 WHERE task_id=?"
-                " AND klass=? AND student=?", (tid, _s(klass), student))
-            _db.con.commit()
-            return {"ok": True, "duplicate": True}
-        _db.con.execute(
-            "UPDATE pet_wallet SET points=points+?,shards=shards+?,eggs=eggs+?,"
-            "updated_at=? WHERE klass=? AND student=?",
-            (pts, shards, eggs, _now(), _s(klass), student))
-        _db.con.execute(
-            "UPDATE class_task_progress SET claimed=1 WHERE task_id=?"
-            " AND klass=? AND student=?", (tid, _s(klass), student))
+            paid = 0      # 老账已发过（并发/重复结算），静默
+    cx.execute(
+        "INSERT INTO class_task_progress(task_id,klass,student,progress,"
+        "claimed,achieved_at) VALUES(?,?,?,?,1,?)"
+        " ON CONFLICT(task_id,klass,student) DO UPDATE SET"
+        " progress=excluded.progress, claimed=1,"
+        " achieved_at=CASE WHEN class_task_progress.achieved_at>0"
+        " THEN class_task_progress.achieved_at ELSE excluded.achieved_at END",
+        (tid, klass, student, max(prog, done), now if all_done else 0))
+    cx.execute(
+        "INSERT INTO task_settle_notice(task_id,klass,student,stars,done,total,"
+        "all_done,reason,seen,created_at) VALUES(?,?,?,?,?,?,?,?,0,?)",
+        (tid, klass, student, paid, done, total, 1 if all_done else 0,
+         _s(reason), now))
+    return {"taskId": tid, "stars": paid, "done": done, "total": total,
+            "allDone": all_done, "reason": _s(reason)}
+
+
+def task_settle(_db, klass, student, task_id=None, reason="complete") -> dict:
+    """结算本轮任务（5.8.7）。``reason``：complete/deadline/endclass/manual。
+
+    一次可结算全部 active 任务（``task_id`` 为空）或指定一条；已结算的跳过。
+    返回 ``{"ok", "settled": [...], "wallet"}``，结算结果同时写播报表。
+    """
+    klass, student = _s(klass), _s(student)
+    if not klass or not student:
+        return {"ok": False, "error": "EMPTY"}
+    now = _now()
+    out = []
+    with _db._lock:
+        if _s(task_id):
+            rows = [_get_task(_db, task_id)]
+        else:
+            rows = _db.q.execute(
+                "SELECT " + _TASK_COLS + " FROM class_task"
+                " WHERE klass=? AND status='active'", (klass,)).fetchall()
+        for t in rows:
+            if not t or _s(t[2]) != klass:
+                continue
+            r = _settle_locked(_db, t, klass, student, reason, now, _db.con)
+            if r:
+                out.append(r)
         _db.con.commit()
-    return {"ok": True, "duplicate": False,
-            "reward": {"points": pts, "shards": shards, "eggs": eggs},
-            "wallet": pet_wallet(_db, klass, student)}
+    return {"ok": True, "settled": out, "wallet": pet_wallet(_db, klass, student)}
+
+
+def task_settle_due(_db, klass, student) -> list:
+    """限时到点的兜底结算：只碰"已过截止时间且还没结算"的任务。
+
+    每轮轮询都会调一次，所以先做一次极便宜的检查（本班有没有过期未结算任务），
+    没有就直接返回，不产生写事务。
+    """
+    klass, student = _s(klass), _s(student)
+    if not klass or not student:
+        return []
+    now = _now()
+    try:
+        rows = _db.q.execute(
+            "SELECT 1 FROM class_task WHERE klass=? AND status='active'"
+            " AND COALESCE(deadline_ts,0)>0 AND deadline_ts<=? LIMIT 1",
+            (klass, now)).fetchone()
+    except Exception:      # noqa: BLE001  老库没这列也不能挡住轮询
+        return []
+    if not rows:
+        return []
+    return task_settle(_db, klass, student, None, "deadline").get("settled") or []
+
+
+def task_settle_take(_db, klass, student, limit=5) -> list:
+    """取走该生未播报的结算通知（取一次即置 seen=1，断线重连不重复弹）。"""
+    klass, student = _s(klass), _s(student)
+    if not klass or not student:
+        return []
+    out = []
+    with _db._lock:
+        rows = _db.q.execute(
+            "SELECT id,task_id,stars,done,total,all_done,reason"
+            " FROM task_settle_notice WHERE klass=? AND student=? AND seen=0"
+            " ORDER BY id ASC LIMIT ?", (klass, student, max(1, _i(limit, 5)))
+        ).fetchall()
+        for r in rows:
+            out.append({"id": _i(r[0]), "taskId": _s(r[1]), "stars": _i(r[2]),
+                        "done": _i(r[3]), "total": _i(r[4]),
+                        "allDone": bool(_i(r[5])), "reason": _s(r[6])})
+            _db.con.execute("UPDATE task_settle_notice SET seen=1 WHERE id=?",
+                            (_i(r[0]),))
+        _db.con.commit()
+    return out
+
+
+def task_claim(_db, klass, student, task_id) -> dict:
+    """兼容旧调用：等价于"手动结算这一条"（学生端已无领取按钮）。
+
+    ★ 5.8.7：手动结算**必须先达成**，否则拒绝 —— 否则一次误调用就会把任务
+      标成已结算（0 星），学生真做完时反而拿不到，等于把奖励吞了。
+    """
+    tid = _s(task_id)
+    if not _s(student) or not tid:
+        return {"ok": False, "error": "EMPTY"}
+    row = _db.q.execute(
+        "SELECT achieved_at FROM class_task_progress"
+        " WHERE task_id=? AND klass=? AND student=?",
+        (tid, _s(klass), _s(student))).fetchone()
+    if not row or _i(row[0]) == 0:
+        return {"ok": False, "error": "NOT_ACHIEVED"}
+    res = task_settle(_db, klass, student, tid, "manual")
+    if not res.get("ok"):
+        return res
+    items = res.get("settled") or []
+    return {"ok": True, "duplicate": not items,
+            "reward": {"points": items[0]["stars"] if items else 0,
+                       "shards": 0, "eggs": 0},
+            "wallet": res.get("wallet")}
 
 
 def task_end_class(_db, klass) -> dict:
-    """下课：先自动结算未领取的任务奖励，再结束全部 active 任务并清零轮次。
+    """下课：把还没结算的学生逐个结算掉，再结束全部 active 任务并清零轮次。
 
-    ★ 5.8.4 修复（S14）：以前这里只把 status 置 ended，而 ``task_claim`` 只认
-      active —— 达成了却没来得及点「领取」的学生，奖励下课即作废（结课铃一响
-      就下课，这是常态而不是例外）。现在先按"已达成 + 未领"逐个入账，复用
-      ``task_claim`` 同一套 ledger 唯一键（``task:<tid>:<klass>:<student>``），
-      重复下课、并发领取都不会多发。
+    ★ 5.8.4 修复（S14）：以前只把 status 置 ended，而 ``task_claim`` 只认
+      active —— 达成了却没点「领取」的学生，奖励下课即作废。
+    ★ 5.8.7：不再有「领取」动作，结算按完成比例自动发；下课只兜底
+      「截止时间没到就先下课」的那批人，口径与截止结算完全一致。
+      没交过任何答卷的学生（没有 progress 行）不结算、不播报。
     """
     now = _now()
     settled = []
     with _db._lock:
         tasks = _db.q.execute(
-            "SELECT task_id,reward_points,reward_shards,reward_eggs,audience"
-            " FROM class_task WHERE klass=? AND status='active'",
-            (_s(klass),)).fetchall()
-        ids = [_s(t[0]) for t in tasks]
+            "SELECT " + _TASK_COLS + " FROM class_task"
+            " WHERE klass=? AND status='active'", (_s(klass),)).fetchall()
+        ids = [_s(t[1]) for t in tasks]
         for t in tasks:
-            tid, aud = _s(t[0]), _s(t[4])
-            pts, shards, eggs = _i(t[1]), _i(t[2]), _i(t[3])
-            if not (pts or shards or eggs):
-                continue
+            tid = _s(t[1])
             rows = _db.q.execute(
                 "SELECT student FROM class_task_progress WHERE task_id=?"
-                " AND klass=? AND claimed=0 AND achieved_at>0",
-                (tid, _s(klass))).fetchall()
+                " AND klass=? AND claimed=0", (tid, _s(klass))).fetchall()
             for (stu,) in rows:
                 stu = _s(stu)
-                if not stu or not _audience_ok(aud, stu):
+                if not stu:
                     continue
-                _ensure_wallet(_db, klass, stu)
-                try:
-                    _ledger(_db, klass, stu, "task_claim",
-                            dpts=pts, dshards=shards, deggs=eggs,
-                            ref_id="task:%s:%s:%s" % (tid, _s(klass), stu),
-                            detail={"taskId": tid, "auto": True},
-                            operator="system")
-                    settled.append({"student": stu, "taskId": tid,
-                                    "points": pts, "shards": shards, "eggs": eggs})
-                    # _ledger 只记账不动作，钱包必须由调用方加（同 task_claim）
-                    _db.con.execute(
-                        "UPDATE pet_wallet SET points=points+?,shards=shards+?,"
-                        "eggs=eggs+?,updated_at=? WHERE klass=? AND student=?",
-                        (pts, shards, eggs, now, _s(klass), stu))
-                except sqlite3.IntegrityError:
-                    pass  # 已经领过（并发/重复下课），静默跳过
-                _db.con.execute(
-                    "UPDATE class_task_progress SET claimed=1 WHERE task_id=?"
-                    " AND klass=? AND student=?", (tid, _s(klass), stu))
+                r = _settle_locked(_db, t, _s(klass), stu, "endclass", now,
+                                   _db.con)
+                if r:
+                    settled.append(dict(r, student=stu))
         _db.con.execute(
             "UPDATE class_task SET status='ended',ended_at=?,round_key=0"
             " WHERE klass=? AND status='active'", (now, _s(klass)))

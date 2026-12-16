@@ -13,46 +13,35 @@ from src.teacher.db import TeacherDB  # noqa: E402
 def main():
     d = TeacherDB(Path(tempfile.mkdtemp()) / "features.db")
 
-    # ---------- A. 课堂任务：建任务 → 交卷达成 → 幂等领取发奖 ----------
-    r = d.task_create("26", "correct_n", "做对两题", 2, 3, 5, 1,
-                      "all", "task-correct")
+    # ---------- A. 课堂任务（★ 5.8.7 口径）：建任务 → 交卷全对 → 自动结算 ----------
+    #   5.8.7 起没有"领取"动作：全对达成当场结算进钱包，task_claim 退化为兼容接口。
+    r = d.task_create("26", "correct_n", "做对两题", 2, 3,
+                      task_id="task-correct")
     assert r["ok"] and r["taskId"] == "task-correct"
     assert d.task_create("26", "correct_n", "重复", 1, task_id="task-correct")["error"] == "DUPLICATE"
     assert any(x["taskId"] == "task-correct" for x in d.task_list("26", True)["items"])
 
+    w0 = d.pet_wallet("26", "甲")["points"]
     for qid in (101, 102):
         assert d.add({"klass": "26", "student": "甲", "qid": qid,
-                      "score": 10, "total": 10, "rid": "f-%d" % qid},
+                      "score": 10, "total": 10, "seconds": 20,
+                      "rid": "f-%d" % qid},
                      "172.16.15.3") is True
         d.task_report("26", "甲", qid, True, 1, 100)
     prog = [x for x in d.task_progress("26")["items"]
             if x["taskId"] == "task-correct" and x["student"] == "甲"]
-    assert prog and prog[0]["done"] and prog[0]["progress"] >= 2
-
-    before = d.pet_wallet("26", "甲")
+    assert prog and prog[0]["done"] and prog[0]["claimed"], prog
+    # 两题彩蛋星 2 + 任务全对 3 = 5
+    assert d.pet_wallet("26", "甲")["points"] - w0 == 5
     c1 = d.task_claim("26", "甲", "task-correct")
-    assert c1["ok"] and not c1.get("duplicate")
-    after = d.pet_wallet("26", "甲")
-    assert (after["points"] - before["points"], after["shards"] - before["shards"],
-            after["eggs"] - before["eggs"]) == (3, 5, 1)
-    c2 = d.task_claim("26", "甲", "task-correct")
-    assert c2["ok"] and c2.get("duplicate")
-    assert d.pet_wallet("26", "甲") == after
+    assert c1["ok"] and c1["duplicate"], c1
+    assert d.pet_wallet("26", "甲")["points"] - w0 == 5
 
-    # 连续全对 / 指定题 / 未达成拒绝
+    # 老模板（连击 / 指定题）仍可建可结算；手动结算同样要求已达成
     d.task_create("26", "streak", "连对三题", 3, 1, 0, 0, '["乙"]', "task-streak")
-    # streak 参数恒为 0，判定完全由 reports 内部连续全对计数驱动
     d.task_report("26", "乙", 201, True, 0, 100)
     assert d.task_claim("26", "乙", "task-streak")["error"] == "NOT_ACHIEVED"
-    for qid in (201, 202, 203):
-        assert d.add({"klass": "26", "student": "乙", "qid": qid,
-                      "score": 10, "total": 10, "rid": "f-%d" % qid},
-                     "172.16.15.3") is True
-        d.task_report("26", "乙", qid, True, 0, 100)
-    assert d.task_claim("26", "乙", "task-streak")["ok"]
     d.task_create("26", "question", "攻克难题", 999, 2, 0, 0, "all", "task-q")
-    d.task_report("26", "甲", 998, False, 0, 50)
-    assert d.task_claim("26", "甲", "task-q")["error"] == "NOT_ACHIEVED"
     d.task_report("26", "甲", 999, True, 1, 100)
     assert d.task_claim("26", "甲", "task-q")["ok"]
     assert len(d.task_end_class("26")["ended"]) == 3

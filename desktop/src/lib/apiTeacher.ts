@@ -680,6 +680,11 @@ export type TeacherTaskCreateBody = {
   reward_shards: number;
   reward_eggs: number;
   audience: TeacherTaskAudience;
+  /** ★ 5.8.7：绑定下发批次；不传则由内核按"当前这一批下发"自动补齐 */
+  assign_ts?: number;
+  qids?: number[];
+  base_id?: number;
+  deadline_ts?: number;
 };
 
 /** 碎片商店商品（字段与 features._shop_dict 一致）。 */

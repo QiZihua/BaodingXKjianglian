@@ -588,13 +588,33 @@ def teacher_task_create(body: dict = Body(...)):
         audience = "all" if not audience_value else str(audience_value)
     try:
         # ★ 5.6.0：奖励字段同时兼容下划线（前端 TaskDrawer）与驼峰（设计稿/其他调用方）
+        # ★ 5.8.7：只发星。没显式指定批次时，自动绑「当前这一批下发」——
+        #   下发弹窗只填总星数 S（target=T 题、reward_points=S），批次快照由
+        #   这里补齐，结算（截止后）才不依赖 assign 表还在不在。
+        ats = float(d.get("assign_ts") or d.get("assignTs") or 0)
+        qids = d.get("qids")
+        base_id = int(d.get("base_id") or d.get("baseId") or 0)
+        deadline_ts = float(d.get("deadline_ts") or d.get("deadlineTs") or 0)
+        if not qids:
+            try:
+                a = db().assign_get() or {}
+            except Exception:      # noqa: BLE001
+                a = {}
+            if a.get("ids"):
+                qids = a.get("ids")
+                ats = ats or float(a.get("ts") or 0)
+                base_id = base_id or int(a.get("base_id") or 0)
+                deadline_ts = deadline_ts or float(a.get("deadline_ts") or 0)
         result = db().task_create(
             klass, template, name, target,
             int(d.get("reward_points") or d.get("rewardPoints") or 0),
             int(d.get("reward_shards") or d.get("rewardShards") or 0),
             int(d.get("reward_eggs") or d.get("rewardEggs") or 0),
             audience,
-            assign_ts=float(d.get("assign_ts") or d.get("assignTs") or 0),
+            assign_ts=ats,
+            qids=qids if isinstance(qids, list) else None,
+            base_id=base_id,
+            deadline_ts=deadline_ts,
         )
     except (TypeError, ValueError):
         return _fail("BAD_REWARD", "奖励数量必须是整数。")

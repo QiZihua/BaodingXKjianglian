@@ -53,6 +53,7 @@ _points = 0              # 本堂积分：每轮下发题全部满分 +1（4.3.1
 _pet = {}                # 5.3.1 宠物钱包（poll_ack 带回）
 _pet_celebrations = []   # 5.3.1 最近全班祝贺
 _pet_seen = 0            # 已消费的祝贺最大 id
+_task_settles = []       # ★ 5.8.7 待播报的任务结算（完成/截止）
 _feature_cache = {}      # ★ 5.8.4：任务/商店/羁绊只读快照（2 秒 TTL，见 feature_info）
 _feature_ts = 0.0
 _last_poll = 0.0         # 最近一次成功轮询的时间（诊断用）
@@ -647,6 +648,7 @@ def start_call_watch(on_calls, on_help=None, on_assign=None, on_ban=None,
 
     def _loop():
         global _last_poll, _help_open, _ban_help, _points, _pet, _pet_celebrations, _pet_seen
+        global _task_settles
         while True:
             try:
                 if enabled():
@@ -700,6 +702,13 @@ def start_call_watch(on_calls, on_help=None, on_assign=None, on_ban=None,
                                                     max(int(x.get("id") or 0) for x in ce))
                                 except Exception:
                                     pass
+                            # ★ 5.8.7：本轮任务的结算播报（完成 / 截止）。
+                            #   教师端"取走即置已播"，这里只负责攒住，
+                            #   等界面来收（界面可能还没起来，不能直接丢）。
+                            ts_notice = rep.get("task_settle") or []
+                            if isinstance(ts_notice, list) and ts_notice:
+                                _task_settles.extend(
+                                    [x for x in ts_notice if isinstance(x, dict)])
                             ban = bool(rep.get("ban_help"))
                             if ban != _ban_help:
                                 _ban_help = ban
@@ -746,6 +755,19 @@ def pet_info():
 def pet_celebrations():
     """最近一次轮询带回的全班祝贺（10 秒由前端计时）。"""
     return list(_pet_celebrations or [])
+
+
+def task_settles():
+    """取走待播报的任务结算（★ 5.8.7）。
+
+    取一次就清空：同一条结算只弹一次窗。教师端那边已经置 seen，
+    所以即便这里丢了（进程被杀），也不会再来一遍 —— 宁可少弹不可重弹。
+    """
+    global _task_settles
+    with _lock:
+        out = list(_task_settles)
+        _task_settles = []
+    return out
 
 
 def pet_op(action, **kwargs):

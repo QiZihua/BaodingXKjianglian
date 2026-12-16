@@ -384,11 +384,13 @@ export const api = {
       ids, klass,
       ...(duration === undefined ? {} : { duration }),
     }),
-  /** ★ 5.7.0：下发时顺手配的「达标奖励」——任务绑定当前下发批次。 */
+  /** ★ 5.7.0：下发时顺手配的「达标奖励」——任务绑定当前下发批次。
+      ★ 5.8.7：只发星；`qids` 让任务行自带批次快照，结算不再依赖 assign 现状。 */
   taskCreate: (body: {
     klass?: string; template: string; name: string; target: number;
     reward_points?: number; reward_shards?: number; reward_eggs?: number;
     audience?: string; assign_ts?: number;
+    qids?: number[]; base_id?: number; deadline_ts?: number;
   }) => post<{ taskId: string }>("/api/teacher/tasks", body),
   /** 结束下发（学生端恢复普通题目列表） */
   clearAssign: () => post<{ message: string }>("/api/assign/clear", {}),

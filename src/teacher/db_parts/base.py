@@ -321,6 +321,17 @@ CREATE TABLE IF NOT EXISTS class_task_progress(
     progress INTEGER DEFAULT 0, claimed INTEGER DEFAULT 0,
     achieved_at INTEGER DEFAULT 0,
     PRIMARY KEY(task_id, klass, student));
+-- ★ 5.8.7 任务结算播报：结算自动到账后，学生端下次轮询取走一次就置 seen=1。
+--   单独一张表而不是复用 progress，是因为"到账"与"播报"是两件事：
+--   学生离线时结算照样发生，等它回来再把弹窗补上（只播一次）。
+CREATE TABLE IF NOT EXISTS task_settle_notice(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id TEXT NOT NULL, klass TEXT NOT NULL, student TEXT NOT NULL,
+    stars INTEGER DEFAULT 0, done INTEGER DEFAULT 0, total INTEGER DEFAULT 0,
+    all_done INTEGER DEFAULT 0, reason TEXT DEFAULT '',
+    seen INTEGER DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_task_notice_who
+    ON task_settle_notice(klass, student, seen);
 -- ★ 5.6.0 碎片商店与羁绊：限购流水 + 教师配置。
 CREATE TABLE IF NOT EXISTS shop_item(
     id INTEGER PRIMARY KEY AUTOINCREMENT, sku TEXT NOT NULL UNIQUE,

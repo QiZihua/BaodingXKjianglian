@@ -7,13 +7,16 @@ import Modal from "@/components/Modal";
 import HelpDialog from "@/components/HelpDialog";
 import IdentityDialog from "@/components/IdentityDialog";
 import ReportDialog from "@/components/ReportDialog";
-import CelebrationOverlay from "@/components/CelebrationOverlay";
+import CelebrationOverlay, { type EggStar } from "@/components/CelebrationOverlay";
+import TaskSettleOverlay from "@/components/TaskSettleOverlay";
+import type { TaskSettleItem } from "@/lib/apiPets";
 import Empty from "@/components/ui/Empty";
 import { Drawer, useToast } from "@/components/ui/feedback";
 import GroupRaceRail from "@/components/GroupRaceRail";
 import TeacherLinkDialog from "@/components/TeacherLinkDialog";
 import PetDialog from "@/components/PetDialog";
 import PetMini from "@/components/PetMini";
+import { petApi } from "@/lib/apiPets";
 import { CheckIcon, CrossIcon } from "@/components/icons";
 import { cn } from "@/lib/cn";
 import { klassLabel } from "@/lib/format";
@@ -159,6 +162,16 @@ export default function StudentMain({ mode = "student", offline = false, progres
   const [celebrate, setCelebrate] = useState<GradeReport | null>(
     demoEgg ? EGG_DEMO_REPORT : null,
   );
+  /* ★ 5.8.7 本题彩蛋星三态：判分在本机、加星在教师端，两者异步。
+     判完先显示「结算中…」，钱包涨了翻成「★ +1 · 共 N★」，
+     一直没涨（离线 / 重复交卷）就转成「已记录，连上后到账」。 */
+  const [eggStar, setEggStar] = useState<EggStar | null>(null);
+  /* ★ 5.8.7 本轮任务结算播报：教师端算好在轮询里带回来，这里一次弹一个。
+     宠物面板的「任务」页已删除，学生只在这个窗里知道"本轮拿了多少星"。 */
+  const [settle, setSettle] = useState<TaskSettleItem | null>(null);
+  const settleQueue = useRef<TaskSettleItem[]>([]);
+  const celebrateRef = useRef<GradeReport | null>(null);
+  useEffect(() => { celebrateRef.current = celebrate; }, [celebrate]);
   /** 上一次判分的用时文案（底部步骤条要显示，关掉报告窗后也还在） */
   const [lastTimeText, setLastTimeText] = useState("");  const [records, setRecords] = useState<Records | null>(null);
 
@@ -217,6 +230,45 @@ export default function StudentMain({ mode = "student", offline = false, progres
   const [helpBusy, setHelpBusy] = useState(false);
   const [helpErr, setHelpErr] = useState<string | null>(null);
 
+  /* ---------------- 本轮任务结算播报（★ 5.8.7）----------------
+     教师端把结算结果放在轮询回包里（取走即置"已播"），这里 4 秒取一次。
+     一次只弹一个：弹窗开着时先排队，关掉再弹下一个，不叠窗。
+     彩蛋层还在（刚判完满分那题）时也先压住 —— 两个窗叠一起学生会懵。 */
+  const closeSettle = useCallback(() => {
+    setSettle(settleQueue.current.shift() ?? null);
+  }, []);
+
+  useEffect(() => {
+    if (isOffline) return;
+    let alive = true;
+    const tick = async () => {
+      if (!alive) return;
+      try {
+        const items = await petApi.taskSettle();
+        if (items.length) settleQueue.current.push(...items);
+      } catch {
+        return;                 // 内核重启 / 教师端离线：下一轮再取
+      }
+      setSettle((cur) => {
+        if (cur) return cur;
+        if (celebrateRef.current) return cur;   // 让彩蛋窗先说完
+        return settleQueue.current.shift() ?? null;
+      });
+    };
+    void tick();
+    const t = window.setInterval(() => { void tick(); }, 4000);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+    };
+  }, [isOffline]);
+
+  /* 彩蛋关掉后，把排队中的结算补弹出来（否则要等下一轮 4 秒） */
+  useEffect(() => {
+    if (celebrate) return;
+    setSettle((cur) => cur ?? (settleQueue.current.shift() ?? null));
+  }, [celebrate]);
+
   /* ---------------- 关于（3.x 的「设置」改名而来）---------------- */
   const [aboutOpen, setAboutOpen] = useState(false);
   const [petOpen, setPetOpen] = useState(false);
@@ -260,9 +312,9 @@ export default function StudentMain({ mode = "student", offline = false, progres
      "推题 + 限时 + 建任务（绑定本批）"，不再有独立的任务入口。 */
   const [assignDlg, setAssignDlg] = useState(false);
   const [dlgMin, setDlgMin] = useState<number | null>(null);
-  const [dlgTarget, setDlgTarget] = useState<number | "">("");
-  const [dlgPoints, setDlgPoints] = useState<number | "">("");
-  const [dlgShards, setDlgShards] = useState<number | "">("");
+  /* ★ 5.8.7：弹窗只填一个"本轮总星数"。本轮题数 T 就是下发的题数，
+     全对拿满 S，没全对按 floor(S×全对题数/T) 结算（见 docs/5.8.7 §2）。 */
+  const [dlgStars, setDlgStars] = useState<number | "">("");
   const togglePick = (id: number) =>
     setPicked((ks) => (ks.includes(id) ? ks.filter((k) => k !== id) : [...ks, id]));
   useEffect(() => {
@@ -559,9 +611,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
     if (!targets.length) return;
     setAssignDlg(true);
     setDlgMin(customMin);
-    setDlgTarget("");
-    setDlgPoints("");
-    setDlgShards("");
+    setDlgStars("");
     pendingAssignRef.current = targets;
   };
 
@@ -574,28 +624,28 @@ export default function StudentMain({ mode = "student", offline = false, progres
       const sec = dlgMin === null ? undefined : Math.max(0, Math.round(dlgMin * 60));
       const r = await A.setAssign(targets, "", sec);
       const tMin = Math.round((r.duration_sec || 0) / 60);
-      // 手填了奖励 → 建一条绑定本批的任务（答对 N 题）
+      // ★ 5.8.7：只有一处奖励设置 —— 本轮总星数 S（本轮题数 T = 下发的题数）。
+      //   结算完全在教师端自动完成：全对当场结算，没全对等到截止按比例结算。
       let taskNote = "";
-      const target = Number(dlgTarget) || 0;
-      const pts = Number(dlgPoints) || 0;
-      const shards = Number(dlgShards) || 0;
-      if (target > 0 && (pts > 0 || shards > 0) && r.assign_ts) {
+      const stars = Math.max(0, Math.min(50, Number(dlgStars) || 0));
+      if (stars > 0 && r.assign_ts) {
         try {
           await A.taskCreate({
             klass: (r as { klass?: string }).klass || "",
             template: "correct_n",
-            name: `答对 ${target} 题`,
-            target,
-            reward_points: pts,
-            reward_shards: shards,
+            name: `本轮 ${targets.length} 题 · 全对 ${stars} 星`,
+            target: targets.length,
+            reward_points: stars,
+            reward_shards: 0,
+            reward_eggs: 0,
             audience: "all",
             assign_ts: r.assign_ts,
+            qids: targets,
           });
-          taskNote = ` · 达标奖励：答对 ${target} 题 → ${pts ? `${pts} 星` : ""}${
-            pts && shards ? " + " : ""}${shards ? `${shards} 碎片` : ""}`;
+          taskNote = ` · 本轮奖励：全对 ${targets.length} 题得 ${stars} 星（不够全对按完成比例结算）`;
         } catch (e) {
           // 任务建失败不影响下发本身，只提示
-          taskNote = " · 但达标奖励没设置成功，可稍后重试";
+          taskNote = " · 但本轮奖励没设置成功，可稍后重试";
           console.warn("task create failed", e);
         }
       }
@@ -683,6 +733,39 @@ export default function StudentMain({ mode = "student", offline = false, progres
     }
   };
 
+  /* ★ 5.8.7：判完后的"星到没到"—— 判分在本机，加星在教师端，走一趟异步上报。
+     这里以"钱包余额涨了"为准翻状态，绝不先写 +1（那正是以前对不上的根源）。 */
+  const trackEggStar = async () => {
+    setEggStar({ state: "pending", delta: 0, total: 0 });
+    let base = -1;
+    try {
+      base = (await petApi.state()).wallet.points;
+    } catch {
+      base = -1;
+    }
+    if (base < 0) {
+      setEggStar({ state: "wait", delta: 0, total: 0 });
+      return;
+    }
+    for (let i = 0; i < 8; i += 1) {
+      await new Promise((r) => window.setTimeout(r, 700));
+      try {
+        const s = await petApi.state();
+        if (s.wallet.points > base) {
+          setEggStar({
+            state: "paid",
+            delta: s.wallet.points - base,
+            total: s.wallet.points,
+          });
+          return;
+        }
+      } catch {
+        /* 内核重启或教师端离线：继续等下一轮，最终落到 wait 态 */
+      }
+    }
+    setEggStar({ state: "wait", delta: 0, total: 0 });
+  };
+
   const doGrade = async (ans?: string) => {
     if (!detail || !live) return;
     setBusy("grade");
@@ -730,7 +813,10 @@ export default function StudentMain({ mode = "student", offline = false, progres
           },
         });
         if (isTeach || !egg) setReportOpen(true);
-        else setCelebrate(rep);
+        else {
+          setCelebrate(rep);
+          void trackEggStar();
+        }
       }
       // 用时记在步骤条上（3.x 是底部那行「用时 3 分 25 秒」）
       setLastTimeText(detail.is_choice ? "" : rep.timeText ?? "");
@@ -2165,10 +2251,14 @@ export default function StudentMain({ mode = "student", offline = false, progres
       <CelebrationOverlay
         report={celebrate}
         points={points}
+        star={eggStar}
         /* ?egg=mock 评审钩子常驻；真实判分 3.8 秒自动收起 */
         persist={demoEgg}
-        onClose={() => setCelebrate(null)}
+        onClose={() => { setCelebrate(null); setEggStar(null); }}
       />
+
+      {/* ★ 5.8.7 本轮任务结算：完成=恭喜拿满，未完成=鼓励 + 按比例到的星 */}
+      <TaskSettleOverlay item={settle} onClose={closeSettle} />
 
       {/* 登记 / 修改班级姓名（启动必弹；双击班级姓名可改） */}
       {!isOffline && identityOpen && (
@@ -2289,35 +2379,40 @@ export default function StudentMain({ mode = "student", offline = false, progres
               </div>
             </div>
 
-            {/* 达标奖励 */}
+            {/* 本轮任务奖励（★ 5.8.7：只填总星数） */}
             <div className="rounded-[9px] border border-line bg-card-alt p-2.5">
               <div className="mb-1.5 flex items-center gap-2">
-                <span className="text-[12.5px] font-medium">额外奖励</span>
+                <span className="text-[12.5px] font-medium">本轮任务奖励</span>
                 <Badge tone="warn">可选</Badge>
                 <span className="text-[11px] text-ink-faint">
                   只统计这批下发的题
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[12px] text-ink-sub">答对</span>
-                <input type="number" min={1} max={100} placeholder="N"
-                  value={dlgTarget}
-                  onChange={(e) => setDlgTarget(e.target.value === "" ? "" : Number(e.target.value))}
-                  className="h-7 w-[62px] rounded-[7px] border border-line px-2 text-center text-[12px] outline-none focus:border-brand" />
-                <span className="text-[12px] text-ink-sub">题，奖励</span>
-                <input type="number" min={0} placeholder="星"
-                  value={dlgPoints}
-                  onChange={(e) => setDlgPoints(e.target.value === "" ? "" : Number(e.target.value))}
-                  className="h-7 w-[62px] rounded-[7px] border border-line px-2 text-center text-[12px] outline-none focus:border-brand" />
-                <span className="text-[12px] text-ink-sub">星</span>
-                <input type="number" min={0} placeholder="碎片"
-                  value={dlgShards}
-                  onChange={(e) => setDlgShards(e.target.value === "" ? "" : Number(e.target.value))}
-                  className="h-7 w-[70px] rounded-[7px] border border-line px-2 text-center text-[12px] outline-none focus:border-brand" />
-                <span className="text-[12px] text-ink-sub">碎片</span>
+                <span className="text-[12px] text-ink-sub">全对</span>
+                <span className="tnum rounded-[6px] border border-line bg-card px-2 py-0.5 text-[12px]">
+                  {pendingAssignRef.current.length} 题
+                </span>
+                <span className="text-[12px] text-ink-sub">得</span>
+                <input type="number" min={0} max={50} placeholder="星"
+                  value={dlgStars}
+                  onChange={(e) => setDlgStars(e.target.value === "" ? "" : Number(e.target.value))}
+                  className="h-7 w-[66px] rounded-[7px] border border-line px-2 text-center text-[12px] outline-none focus:border-brand" />
+                <span className="text-[12px] text-ink-sub">星（0–50）</span>
               </div>
               <div className="mt-1.5 text-[10.5px] leading-4 text-ink-faint">
-                留空 = 只下发题目、不发奖励。达标后学生在宠物面板「任务」页领取。
+                {Number(dlgStars) > 0 ? (
+                  <>
+                    全对拿满 <b className="text-ink">{Number(dlgStars)} ★</b>；只做对一部分
+                    按比例给（如对 3/{pendingAssignRef.current.length} 题 ≈{" "}
+                    <b className="text-ink">
+                      {Math.floor((Number(dlgStars) * 3) / Math.max(1, pendingAssignRef.current.length))} ★
+                    </b>
+                    ）。完成或限时到点<b className="text-ink">自动到账</b>，学生端会弹结算窗。
+                  </>
+                ) : (
+                  "留空 = 只下发题目、不发星。填了总星数后，完成或截止时自动结算到账。"
+                )}
               </div>
             </div>
           </div>

@@ -24,11 +24,21 @@ def main():
     assert d.pet_award_points("26", "甲", 1, "r1") == 0
     assert d.pet_wallet("26", "甲")["points"] == 1
 
-    # 报告链路：全对自动入账，重复 rid 不重复
+    # 报告链路：全对 + 用时在彩蛋门槛内 → 自动入账，重复 rid 不重复
+    # ★ 5.8.7：单题星收紧为"彩蛋制"（满分且 ≤120 秒才给星），所以这里必须带 seconds
     msg = {"klass": "26", "student": "乙", "qid": 1, "score": 10,
-           "total": 10, "rid": "report-1"}
+           "total": 10, "seconds": 30, "rid": "report-1"}
     assert d.add(msg, "172.16.15.3") is True
     assert d.add(msg, "172.16.15.3") is False
+    assert d.pet_wallet("26", "乙")["points"] == 1
+    # 满分但超时 / 根本没有用时 → 不出彩蛋，也不加星
+    m_slow = {"klass": "26", "student": "乙", "qid": 2, "score": 10,
+              "total": 10, "seconds": 200, "rid": "report-slow"}
+    assert d.add(m_slow, "172.16.15.3") is True
+    assert "_award" not in m_slow, m_slow
+    m_nosec = {"klass": "26", "student": "乙", "qid": 3, "score": 10,
+               "total": 10, "rid": "report-nosec"}
+    assert d.add(m_nosec, "172.16.15.3") is True
     assert d.pet_wallet("26", "乙")["points"] == 1
 
     # 盲盒：0% 蛋 + 3 抽保底
@@ -215,13 +225,15 @@ def main():
     # S1：客户端自报"张三"、12 号机名单是"张三丰" → 认人必须落到名单名，
     #     且回写给 task_report（否则星到账、任务进度写丢、领奖 NOT_ACHIEVED）
     msg2 = {"klass": KL, "student": "张三", "qid": 7, "score": 10,
-            "total": 10, "rid": "s1-report"}
+            "total": 10, "seconds": 40, "rid": "s1-report"}
     assert d.add(msg2, "192.168.5.12") is True
     assert msg2["_c_student"] == "张三丰", msg2
     assert d.pet_wallet(KL, "张三丰")["points"] == 1
     assert d.pet_wallet(KL, "张三")["points"] == 0
     # S1 的另一半：任务进度必须记在规范名下，否则"星到账、任务永远未达成"
-    d.task_create(KL, "correct_n", "全对 1 题", 1, 5)
+    # ★ 5.8.7：任务达成会当场自动结算（不再等领取），为了让下面 S5/S6 的
+    #   流水口径仍是"人工发放"，这里的任务只验进度、不给星。
+    d.task_create(KL, "correct_n", "全对 1 题", 1, 0)
     d.task_report(KL, msg2["_c_student"], msg2["qid"], True, 0, 100)
     prog = {p["student"]: p for p in d.task_progress(KL)["items"]}
     assert prog.get("张三丰", {}).get("progress", 0) >= 1, prog
@@ -311,12 +323,14 @@ def main():
     assert not [x for x in d.shop_pending(KL, "王五")["items"]
                 if x["sku"] in ("gone", "pick")]
 
-    # S14：下课自动结算未领奖励；重复下课不重复发
+    # S14（5.8.7 改写）：达成即自动结算，下课只兜底"没结算的"，
+    #   所以这里下课不应再发一次；重复下课也不重复。
+    #   结算金额与比例口径见 tools/test_587_settle.py。
     w_before = d.pet_wallet(KL, "张三丰")["points"]
     end1 = d.task_end_class(KL)
-    assert end1["settled"] and end1["settled"][0]["points"] == 5, end1
-    assert d.pet_wallet(KL, "张三丰")["points"] == w_before + 5
-    assert not d.task_end_class(KL)["settled"]
+    assert end1["ended"] and end1["settled"] == [], end1
+    assert d.pet_wallet(KL, "张三丰")["points"] == w_before
+    assert not d.task_end_class(KL)["ended"]
 
     print("OK pets: award/draw/pity/egg/train/upgrade/tcp/access/dashboard/"
           "shop-use/fix-5.8.4")

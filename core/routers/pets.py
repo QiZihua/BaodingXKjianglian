@@ -148,6 +148,24 @@ def _feature_items(key: str) -> list:
     return []
 
 
+@router.get("/student/tasks/settle")
+def student_task_settle():
+    """★ 5.8.7：取走待播报的任务结算（完成彩蛋 / 截止结算）。
+
+    取一次即清空 —— 学生端一次只弹一个窗，不重复。这条不走教师机 TCP，
+    读的是轮询线程刚收回来的缓存（reporter.task_settles），所以断网也不卡。
+    """
+    from src import reporter
+    getter = getattr(reporter, "task_settles", None)
+    items = []
+    if callable(getter):
+        try:
+            items = getter() or []
+        except Exception:
+            items = []
+    return {"ok": True, "data": {"items": items}}
+
+
 @router.get("/student/tasks")
 def student_tasks():
     """当前学生可见的课堂任务（完成判定在教师机，本地只做展示）。"""

@@ -1,10 +1,12 @@
-/* 学生端宠物面板（5.6.0）：抽卡 / 养成 / 任务 / 商店 / 羁绊共用星与碎片。 */
+/* 学生端宠物面板（5.6.0）：抽卡 / 养成 / 商店 / 羁绊共用星与碎片。
+   ★ 5.8.7：删掉「任务」页 —— 课堂任务改成截止或全对时自动结算、彩蛋窗播报，
+     学生在这里既不用"查看进度"也不用"点领取"（见 docs/5.8.7 设计稿 §2）。 */
 import { useCallback, useEffect, useState } from "react";
 import Modal from "@/components/Modal";
-import { BoltIcon, BondLinkIcon, PawIcon, StoreIcon, TaskTargetIcon } from "@/components/icons";
+import { BoltIcon, BondLinkIcon, PawIcon, StoreIcon } from "@/components/icons";
 import PetDrawPage from "@/components/pet/PetDrawPage";
 import PetTrainPage from "@/components/pet/PetTrainPage";
-import PetTaskPage, { PetWalletBar } from "@/components/pet/PetTaskPage";
+import { PetWalletBar } from "@/components/pet/PetTaskPage";
 import PetShopPage from "@/components/pet/PetShopPage";
 import PetBondPage from "@/components/pet/PetBondPage";
 import PetToastStack, { usePetToasts, type PetToastTone } from "@/components/pet/PetToast";
@@ -12,11 +14,10 @@ import {
   isPetOfflineError, petApi, petNum, type PetOpResult, type PetResult, type PetState,
 } from "@/lib/apiPets";
 
-type Tab = "draw" | "train" | "task" | "shop" | "bond";
+type Tab = "draw" | "train" | "shop" | "bond";
 const TAB_ITEMS: { key: Tab; label: string; hint: string }[] = [
   { key: "draw", label: "抽奖", hint: "召集新伙伴" },
   { key: "train", label: "养成", hint: "培养当前伙伴" },
-  { key: "task", label: "任务", hint: "课堂任务与奖励" },
   { key: "shop", label: "商店", hint: "碎片兑换" },
   { key: "bond", label: "羁绊", hint: "收集进度与激活效果" },
 ];
@@ -28,7 +29,6 @@ const OP_LABELS: Record<string, string> = {
 function TabIcon({ tab, className }: { tab: Tab; className?: string }) {
   if (tab === "draw") return <BoltIcon className={className} />;
   if (tab === "train") return <PawIcon className={className} />;
-  if (tab === "task") return <TaskTargetIcon className={className} />;
   if (tab === "shop") return <StoreIcon className={className} />;
   return <BondLinkIcon className={className} />;
 }
@@ -234,11 +234,6 @@ export default function PetDialog({
             onInherit={(fromPetId, toPetId) => void run(
               "inherit", () => petApi.inherit(fromPetId, toPetId), "培养已按 80% 继承")}
             onGoDraw={() => setTab("draw")}
-          />
-        ) : tab === "task" ? (
-          <PetTaskPage
-            state={state} access={access} busy={busy} showWallet={false}
-            onClaim={(taskId) => runPetOp("claim_task", () => petApi.claimTask(taskId), "奖励已领取")}
           />
         ) : tab === "shop" ? (
           <PetShopPage

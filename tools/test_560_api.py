@@ -38,25 +38,26 @@ def main():
     # correct_n 模板从 reports 权威数据算；用 task_report 的 question 模板
     # 验证"通知→达成"链路（correct_n 需真实交卷记录，另由 features 测试覆盖）
     db.task_create(K, "question", "完成301001", 301001,
-                   reward_points=2, reward_shards=3, audience="all", task_id="T-002")
+                   reward_points=2, audience="all", task_id="T-002")
+    # ★ 5.8.7：任务只发星，且达成即自动结算（不再有"领取"）
+    before = db.pet_wallet(K, S)
     db.task_report(K, S, "301001", is_full=True, streak=0, accuracy=100)
     prog = db.task_progress(K)
     row = next((x for x in prog.get("items", [])
                 if x.get("taskId") == "T-002" and x.get("student") == S), None)
     must(row and row.get("achievedAt"), "task_report 后未标记达成: %r" % row)
+    must(row.get("claimed"), "达成后未自动结算: %r" % row)
     # T-001（correct_n）此刻未达成，不应可领
     t1 = next((x for x in prog.get("items", [])
                if x.get("taskId") == "T-001" and x.get("student") == S), None)
     must(t1 and not t1.get("achievedAt"), "correct_n 无成绩却标记达成: %r" % t1)
 
-    before = db.pet_wallet(K, S)
-    claim1 = db.task_claim(K, S, "T-002")
-    must(claim1.get("ok"), "task_claim 失败: %r" % claim1)
-    claim2 = db.task_claim(K, S, "T-002")
-    must(claim2.get("ok") and claim2.get("duplicate"), "重复领取未幂等: %r" % claim2)
     after = db.pet_wallet(K, S)
-    must(after["points"] == before["points"] + 2, "星奖励未入账")
-    must(after["shards"] == before["shards"] + 3, "碎片奖励未入账")
+    must(after["points"] == before["points"] + 2, "任务达成未自动入账: %r" % after)
+    must(after["shards"] == before["shards"], "5.8.7 任务只发星，不该发碎片")
+    claim2 = db.task_claim(K, S, "T-002")
+    must(claim2.get("ok") and claim2.get("duplicate"), "重复结算未幂等: %r" % claim2)
+    must(db.pet_wallet(K, S)["points"] == after["points"], "重复结算多发了一次星")
 
     # ---------- 碎片商店 ----------
     db.shop_set([{"sku": "egg-1", "name": "稀有蛋", "kind": "egg",

@@ -497,6 +497,11 @@ class TeacherServer:
                             )
                         except Exception:  # noqa: BLE001  任务引擎不能拖垮收成绩
                             diaglog.log("task_report_error", "rid=%s" % rid)
+                        # ★ 5.8.7：这题按彩蛋入了星 → 回给学生端（彩蛋窗据此
+                        #   从「结算中…」翻成「★ +1」）；没入星就不带这个字段。
+                        aw = msg.get("_award")
+                        if isinstance(aw, dict):
+                            reply["award"] = aw
                 except Exception as e:
                     self.stats["report_errors"] += 1
                     diaglog.log("report_db_error",
@@ -681,12 +686,26 @@ class TeacherServer:
         except Exception:
             pass
 
+        # ★ 5.8.7：任务结算走轮询这一趟。
+        #   · 先兜底"到点还没结算"的（老师设了限时，学生没全对也不会漏）；
+        #   · 再把本人还没播报的结算结果取走一次 —— 取即置 seen，
+        #     学生端断线重连不会重复弹，离线时也会留着回来补播。
+        settles = []
+        try:
+            await asyncio.to_thread(self.db.task_settle_due, klass, student)
+            settles = await asyncio.to_thread(
+                self.db.task_settle_take, klass, student)
+        except Exception as e:  # noqa: BLE001
+            diaglog.log("task_settle_error", "%r" % (e,))
+
         # ★ 5.1.1：带上教师机的当前时间 —— 学生端用它算时钟偏移，
         #   倒计时才对得上（机房机器各自时钟不准，不能用各自的本机时间）。
         return {"type": "poll_ack", "magic": netproto.MAGIC,
                 "calls": calls, "help": help_state, "assign": assign,
                 "ban_help": ban_help, "race": race, "points": points,
                 "pet": pet_data, "pet_celebrations": celebrations,
+                # ★ 5.8.7：本轮任务结算播报（完成彩蛋 / 截止结算）
+                "task_settle": settles,
                 # ★ 5.4.0：不再带 content_version —— 题库热更新随内容服务一起下线，
                 #   学生端用自己安装目录里的题库判分。
                 "server_now": time.time(),
@@ -746,6 +765,9 @@ class TeacherServer:
                     "claimed": bool(p.get("claimed")),
                     "achievedAt": p.get("achievedAt", 0),
                     "done": bool(p.get("done")),
+                    # ★ 5.8.7：结算按"全对题数 / 本轮题数"给，学生端要知道总数与截止
+                    "total": t.get("target"),
+                    "deadlineTs": t.get("deadlineTs", 0),
                 })
         except Exception as e:  # noqa: BLE001
             diaglog.log("feature_tasks_error", "%r" % (e,))

@@ -18,6 +18,11 @@ from pathlib import Path
 from .db_parts.base import (CALL_KEEP, INDEXES, SCHEMA, UNSORTED_SUB, _DAY,
                             _STU_SQL, _day_range)
 
+# ★ 5.8.7：单题加星的彩蛋门槛（秒）。必须与 src/timer.py 的 EGG_LIMIT 一致：
+#   学生端"出彩蛋"和教师端"给星"是同一条线，差一秒就会出现
+#   "彩蛋弹了但没加星"或"没彩蛋却悄悄加星"。回归里有对拍用例守着这一条。
+_EGG_LIMIT = 120.0
+
 
 class _Conn(sqlite3.Connection):
     """连接级兜底：**任何一条语句失败都先回滚再抛**。
@@ -124,6 +129,11 @@ class TeacherDB:
             "ALTER TABLE assign ADD COLUMN on_expire TEXT DEFAULT 'none'",
             # ★ 5.7.0：任务绑定下发批次（老库平滑升级）
             "ALTER TABLE class_task ADD COLUMN assign_ts REAL DEFAULT 0",
+            # ★ 5.8.7：把"这一批题"落到任务行上 —— 结算发生在截止之后，
+            #   那时 assign 表可能已被下一轮下发覆盖，只剩这里能还原 qids。
+            "ALTER TABLE class_task ADD COLUMN qids TEXT DEFAULT ''",
+            "ALTER TABLE class_task ADD COLUMN base_id INTEGER DEFAULT 0",
+            "ALTER TABLE class_task ADD COLUMN deadline_ts REAL DEFAULT 0",
         ):
             try:
                 self.con.execute(_sql)
@@ -371,10 +381,19 @@ class TeacherDB:
         #   去重键改为「下发轮次 + 题号 + 班级 + 姓名」，防止同一题反复交卷刷星；
         #   老师重新下发同一题（base_id 变化）才算新一轮。任何宠物侧异常都不能
         #   反过来影响成绩入库。
+        # ★ 5.8.7：收紧为"彩蛋制" —— 只有满分 **且用时 ≤ 彩蛋门槛**（与
+        #   src/timer.py 的 EGG_LIMIT 同一口径）才给星，也就是学生看到的那个
+        #   彩蛋窗里才有星；满分但超时只剩「本题用时」，不给星。
+        #   没有用时（sec=None，判分时没在计时）同样不给星：那种情况学生端
+        #   也不会出彩蛋，不能出现"没彩蛋却悄悄加了星"。
         try:
             total = float(msg.get("total") or 0)
             score = float(msg.get("score") or 0)
-            if total > 0 and score >= total and not msg.get("demo"):
+            try:
+                fast = float(msg.get("seconds")) <= _EGG_LIMIT
+            except (TypeError, ValueError):
+                fast = False
+            if total > 0 and score >= total and fast and not msg.get("demo"):
                 who = str(reported_student or "").strip()
                 qid = str(msg.get("qid") or "").strip()
                 row = self.con.execute(
@@ -390,9 +409,15 @@ class TeacherDB:
                 amount = int(cfg.get("points_per_question", 1) or 0)
                 amount = max(0, min(100, amount))
                 if amount:
-                    self.pet_award_points(
+                    paid = self.pet_award_points(
                         klass, who, amount, pref,
-                        {"qid": msg.get("qid"), "ts": ts, "rid": rid or ""})
+                        {"qid": msg.get("qid"), "ts": ts, "rid": rid or "",
+                         "egg": True, "seconds": msg.get("seconds")})
+                    if paid:
+                        # 回给 ack：学生端彩蛋窗据此确认"这题确实加了星"
+                        w = self.pet_wallet(klass, who) or {}
+                        msg["_award"] = {"points": paid,
+                                         "wallet": int(w.get("points") or 0)}
         except Exception as exc:                      # noqa: BLE001
             logging.getLogger("xk.pet").warning("pet award failed: %r", exc)
         # 清单缓存失效放在锁外（_note_new 要拿 _cache_lock，避免锁套锁）
@@ -825,6 +850,8 @@ _WRITE_FALLBACK = frozenset({
     "pet_set_config", "pet_train", "pet_upgrade", "teach_progress_set",
     # 5.6.0 写方法（冻结版无源码，必须显式登记，否则写守卫不会生效）
     "task_create", "task_claim", "task_report", "task_end_class",
+    # ★ 5.8.7：结算写钱包 + 写播报表，都算写方法
+    "task_settle", "task_settle_due", "task_settle_take",
     "shop_set", "shop_buy", "shop_use", "bond_set",
 })
 
