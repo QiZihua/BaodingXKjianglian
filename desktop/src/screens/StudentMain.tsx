@@ -2257,8 +2257,13 @@ export default function StudentMain({ mode = "student", offline = false, progres
         onClose={() => { setCelebrate(null); setEggStar(null); }}
       />
 
-      {/* ★ 5.8.7 本轮任务结算：完成=恭喜拿满，未完成=鼓励 + 按比例到的星 */}
-      <TaskSettleOverlay item={settle} onClose={closeSettle} />
+      {/* ★ 5.8.9 本轮任务结算：完成=恭喜拿满，未完成=鼓励 + 按比例到的星。
+          item 在彩蛋窗开着时一律传 null —— 5.8.7 只用 ref 判断"彩蛋在不在"，
+          而 ref 要等渲染提交后才更新：最后一题触发彩蛋、同时轮询刚好取回
+          本轮结算时，两个 setState 落在同一批，ref 还是 null，两张卡会同时出现
+          （结算卡在彩蛋下面，3.8 秒后彩蛋一收，它已经烧掉一半停留时间）。
+          改成渲染层互斥：彩蛋在 → 结算不渲染也不计时；彩蛋收 → 重新计满 7 秒。 */}
+      <TaskSettleOverlay item={celebrate ? null : settle} onClose={closeSettle} />
 
       {/* 登记 / 修改班级姓名（启动必弹；双击班级姓名可改） */}
       {!isOffline && identityOpen && (

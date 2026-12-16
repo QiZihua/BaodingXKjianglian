@@ -84,7 +84,7 @@ export default function PetRulesDrawer({
       title="宠物规则（内置）"
       subtitle="数值随版本固定，这里是说明，不可修改"
       width={560}
-      footer={<Badge tone="ok">5.8.8 内置规则 · 教师端只读</Badge>}
+      footer={<Badge tone="ok">5.8.9 内置规则 · 教师端只读</Badge>}
     >
       <div className="space-y-2.5">
         <div className="rounded-[10px] border border-brand/20 bg-brand-soft/40 px-3 py-2 text-[11.5px] leading-5 text-ink-sub">

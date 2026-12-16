@@ -432,6 +432,11 @@ body {
   from { opacity: 0; transform: translate(-50%, -46%) scale(.88); }
   to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 }
+/* 结算卡专用：不带 translate，纯"原地弹入"，flex 居中后不会偏移 */
+@keyframes xk-settle-pop {
+  from { opacity: 0; transform: translateY(10px) scale(.96); }
+  to   { opacity: 1; transform: none; }
+}
 @keyframes xk-egg-ring {
   from { stroke-dashoffset: 270; }
   to   { stroke-dashoffset: 0; }
@@ -463,6 +468,10 @@ body {
 }
 
 .anim-egg-pop { animation: xk-egg-pop 620ms var(--ease-enter) both; }
+/* ★ 5.8.9：结算卡是 flex 居中的普通块，不能复用 xk-egg-pop ——
+   那套关键帧的终帧带 translate(-50%,-50%)（给 absolute left-1/2 的彩蛋卡用的），
+   套到 flex 卡上会把卡整体往左上挪半张卡，实际运行就"没居中"。 */
+.anim-settle-pop { animation: xk-settle-pop 420ms var(--ease-enter) both; }
 .anim-egg-ring { animation: xk-egg-ring 600ms var(--ease-standard) 120ms both; }
 .anim-egg-tick {
   animation: xk-egg-tick 240ms var(--ease-enter) 660ms both;

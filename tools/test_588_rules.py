@@ -96,6 +96,27 @@ def main():
     must(teacher_router.teacher_bonds().get("ok"), "羁绊读取坏了")
     must(pets_router.teacher_pet_config().get("ok"), "参数读取坏了")
 
+    # ---------- 5. 5.8.9：碎片 ↔ 星折算不再自杀 ----------
+    # 5.8.8 是 18 碎片 = 1★，而 16 碎片能直接买 1 抽（10★），差 11 倍；
+    # 5.8.9 改 2 碎片 = 1★，并且守住"碎片换星再抽"永远比"直接买券"贵，
+    # 否则学生会把碎片绕一圈换星，商店的盲盒券就废了。
+    must(pet_rules.SHARD_PER_STAR == 2, pet_rules.SHARD_PER_STAR)
+    must(pet_rules.SHOP[1]["sku"] == "stars_1"
+         and pet_rules.SHOP[1]["priceShards"] == 2, pet_rules.SHOP[1])
+    stars_via_shards = pet_rules.DRAW_COST_STARS * pet_rules.SHARD_PER_STAR
+    must(stars_via_shards >= pet_rules.SHARD_PER_DRAW,
+         "碎片换星再抽比买券便宜，出现套利：%d < %d"
+         % (stars_via_shards, pet_rules.SHARD_PER_DRAW))
+    must(pet_rules.SHARD_PER_DRAW == 16, pet_rules.SHARD_PER_DRAW)
+    must(sum(1 for s in pet_rules.SHOP if s["enabled"]) == 3, "启用商品数变了")
+    must([s for s in pet_rules.SHOP if s["sku"] == "pet_pick"][0]["priceShards"] == 120,
+         "指定稀有宠物价格被改")
+    # 老库若还留着 5.8.8 的 18，也要被版本号重刷掉
+    db.set_flag("pet_rules_version", "5.8.8")
+    must(pet_rules.apply_builtin(db).get("applied"), "版本号前进没触发重刷")
+    shop_now = {x["sku"]: x for x in db.shop_list(False)["items"]}
+    must(shop_now["stars_1"]["priceShards"] == 2, shop_now["stars_1"])
+
     print("OK 588: 经济参数/商品/羁绊内置，写入口已锁，老库可自动复位")
 
 

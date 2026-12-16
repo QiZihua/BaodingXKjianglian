@@ -172,7 +172,8 @@ def task_progress(_db, klass) -> dict:
     } for r in rows]}
 
 
-def _full_stats(_db, klass, student, since, qids=None, base_id=None, conn=None):
+def _full_stats(_db, klass, student, since, qids=None, base_id=None, conn=None,
+                until=None):
     """since 之后该生全对题数（按 qid 去重）与样本数。
 
     ★ 5.7.0 任务绑定下发后：额外限定
@@ -187,6 +188,9 @@ def _full_stats(_db, klass, student, since, qids=None, base_id=None, conn=None):
     cx = conn if conn is not None else _db.q
     where = ["klass=?", "student=?", "ts>=?", "COALESCE(demo,0)=0"]
     args = [_s(klass), _s(student), int(since)]
+    if until:                      # ★ 5.8.9 截止封口：晚交的卷不计入本轮
+        where.append("ts<=?")
+        args.append(int(until))
     if base_id:
         where.append("id>?")
         args.append(int(base_id))
@@ -375,6 +379,7 @@ def _settle_locked(_db, t, klass, student, reason, now, conn=None):
     tid = _s(t[1])
     tpl, target, S = _s(t[3]), _i(t[5]), _i(t[6])
     aud, created = _s(t[9]), _i(t[12])
+    deadline = _i(t[17])
     if not _audience_ok(aud, student):
         return None
     cx = conn if conn is not None else _db.con
@@ -397,11 +402,13 @@ def _settle_locked(_db, t, klass, student, reason, now, conn=None):
         else:
             qids, base_id = [], 0
     full, _samples = _full_stats(_db, klass, student, created,
-                                qids or None, base_id or None, conn=cx)
+                                qids or None, base_id or None, conn=cx,
+                                until=deadline or None)
     done, total = _task_ratio(tpl, target, full, prog, ach)
-    if ach and done < total:
+    if ach and done < total and not (deadline and ach > deadline):
         # 已达成的记录优先：达成那一刻就代表"本轮做完"。
         # 老库/人工铺底只有 achieved_at 没有 reports 明细，按比例算会发成 0 星。
+        # ★ 5.8.9：但"达成"发生在截止之后就作数不得 —— 那是限时之外的完成。
         done = total
     all_done = done >= total
     stars = S if all_done else (S * done // total if S > 0 else 0)

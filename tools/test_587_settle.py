@@ -35,6 +35,15 @@ def _report(d, stu, qid, full=True, sec=20, rid=None):
     return msg
 
 
+def _backdate(d, stu, secs=600):
+    """把"任务开始 + 该生成绩"整体往前拨（模拟"截止前就做完了"，教师端 ts 不可伪造）。"""
+    d.con.execute("UPDATE reports SET ts=ts-? WHERE klass=? AND student=?",
+                  (int(secs), K, stu))
+    d.con.execute("UPDATE class_task SET created_at=created_at-?, assign_ts=assign_ts-?"
+                  " WHERE klass=?", (int(secs), int(secs), K))
+    d.con.commit()
+
+
 def case_award_egg():
     """A. 单题星：彩蛋制（满分 + ≤EGG_LIMIT）。"""
     d = _db()
@@ -88,7 +97,9 @@ def case_ratio():
 
 def case_deadline(d):
     """C. 截止兜底：按比例结算 + 播报一次性。"""
-    # 让任务过期
+    # 让"截止前就交的卷"落在截止之前，再把任务置为过期
+    _backdate(d, "乙")
+    _backdate(d, "丙")
     d.con.execute("UPDATE class_task SET deadline_ts=?", (time.time() - 5,))
     d.con.commit()
     got = d.task_settle_due(K, "乙")
@@ -121,6 +132,7 @@ def case_batch_snapshot():
                   deadline_ts=time.time() - 1)
     for q in (21, 22, 23):
         _report(d, "丁", q, sec=12)
+    _backdate(d, "丁")
     got = d.task_settle_due(K, "丁")
     assert got and got[0]["stars"] == 6, got          # 8*3//4
     assert d.pet_wallet(K, "丁")["points"] == 3 + 6
@@ -168,6 +180,7 @@ def case_poll_transport():
     d.add({"klass": K, "student": "庚", "qid": 51, "score": 10, "total": 10,
            "seconds": 10, "rid": "g-51"}, "172.16.15.5")
     d.task_report(K, "庚", 51, True, 0, 100)
+    _backdate(d, "庚")
     srv = TeacherServer("", db_obj=d)
     msg = {"klass": K, "student": "庚", "type": "poll"}
     rep = asyncio.run(srv._poll_reply(msg, "172.16.15.5"))
@@ -177,6 +190,46 @@ def case_poll_transport():
     rep2 = asyncio.run(srv._poll_reply(dict(msg), "172.16.15.5"))
     assert not (rep2.get("task_settle") or []), "同一条播报被重复带出"
     print("  OK   轮询回包带结算播报，且只带一次")
+
+
+def case_deadline_cap():
+    """H. 5.8.9：截止之后补做的题不再计入本轮完成度。
+
+    结算挂在该生自己的轮询上：截止那一刻关机的学生会等到下次上线才结算。
+    修复前 `_full_stats` 只有 since 没有 until，晚交的卷被算进完成度，
+    开关机的两个人做同样的题拿到不同的星。
+    """
+    d = _db()
+    # 任务已过期，学生此刻才交一题全对 → 不计入，0 星但要有播报
+    d.task_create(K, "correct_n", "本轮 2 题", 2, 10, qids=[61, 62],
+                  deadline_ts=time.time() - 60)
+    _report(d, "辛", 61, sec=10)
+    got = d.task_settle_due(K, "辛")
+    assert got and got[0]["stars"] == 0 and got[0]["done"] == 0, got
+    assert got[0]["reason"] == "deadline", got
+    # 单题星与任务截止无关（满分 + ≤120 秒照给 1 星），任务星必须是 0
+    assert d.pet_wallet(K, "辛")["points"] == 1, d.pet_wallet(K, "辛")
+    assert d.task_settle_take(K, "辛"), "0 星也要播报（学生要看鼓励语）"
+
+    # 截止时间在将来 → 正常按比例结算（封口不影响正常时长）
+    d2 = _db()
+    d2.task_create(K, "correct_n", "本轮 4 题", 4, 10, qids=[71, 72, 73, 74],
+                   deadline_ts=time.time() + 3600)
+    for q in (71, 72):
+        _report(d2, "壬", q, sec=10)
+    d2.task_end_class(K)
+    assert d2.pet_wallet(K, "壬")["points"] == 2 + 5, d2.pet_wallet(K, "壬")
+
+    # 达成时间落在截止之后：不能靠 achieved_at 兜成"全对拿满"
+    d3 = _db()
+    d3.task_create(K, "correct_n", "本轮 2 题", 2, 8, qids=[81, 82],
+                   deadline_ts=time.time() - 30, task_id="cap")
+    _report(d3, "癸", 81, sec=10)
+    _report(d3, "癸", 82, sec=10)          # 两题都是截止后交的
+    d3.task_end_class(K)
+    # 2 星是两题的单题星，任务星仍为 0（截止后达成不算本轮）
+    assert d3.pet_wallet(K, "癸")["points"] == 2, d3.pet_wallet(K, "癸")
+    print("  OK   截止后补做不计入完成度（0 星也播报，达成时间不越界兜底）")
 
 
 def main():
@@ -190,6 +243,7 @@ def main():
     case_endclass()
     case_manual_claim_guard()
     case_poll_transport()
+    case_deadline_cap()
     print("全部通过 ✓")
 
 

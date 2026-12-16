@@ -57,7 +57,11 @@ export default function CelebrationOverlay({
   const [leaving, setLeaving] = useState(false);
   /* 分数行 540ms 才浮现，数字滚动也延后到那一刻才开始 */
   const [scoreTarget, setScoreTarget] = useState(0);
-  const gotAnim = useCountUp(scoreTarget);
+  const counted = useCountUp(scoreTarget);
+  /* ★ 5.8.9：评审预览（?egg=mock / 设计稿截图）直接显示终值。
+     useCountUp 靠 rAF 走时间轴，无头截图与静帧模式下永远停在 0，
+     会把"0 / 10 分"画进设计稿里。真实课堂不受影响。 */
+  const gotAnim = persist ? scoreTarget : counted;
 
   useEffect(() => {
     if (!report) return;
