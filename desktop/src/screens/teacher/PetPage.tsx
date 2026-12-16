@@ -260,7 +260,8 @@ export default function PetPage({ klass, filter, inClass }: {
           <span className={`text-[11px] font-semibold ${accessOn ? "text-ok" : "text-warn"}`}>
             {accessOn ? "开放中" : "已暂停"}
           </span>
-          <Button size="sm" variant="secondary" onClick={() => setRulesOpen(true)}>规则</Button>
+          <Button size="sm" variant="secondary" title="查看内置的加星/抽奖/培养规则（只读）"
+            onClick={() => setRulesOpen(true)}>规则</Button>
           <Button size="sm" variant="ghost" onClick={() => setCatalogOpen(true)}>图鉴</Button>
         </div>
       </header>
@@ -534,8 +535,7 @@ export default function PetPage({ klass, filter, inClass }: {
         </div>
       ) : null}
 
-      <PetRulesDrawer open={rulesOpen} onClose={() => setRulesOpen(false)} config={config}
-        onSaved={(c) => { setConfig(c); void load(); }} />
+      <PetRulesDrawer open={rulesOpen} onClose={() => setRulesOpen(false)} config={config} />
       <PetCatalogDrawer open={catalogOpen} onClose={() => setCatalogOpen(false)} />
     </div>
   );

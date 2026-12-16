@@ -660,17 +660,8 @@ def teacher_shop():
 
 @router.put("/shop")
 def teacher_shop_set(body: dict = Body(...)):
-    items = (body or {}).get("items")
-    if not isinstance(items, list):
-        return _fail("BAD_ITEMS", "商品列表格式不对。")
-    try:
-        result = db().shop_set(items)
-    except Exception as e:  # noqa: BLE001
-        return _fail("SHOP_SAVE_FAILED", "商品保存失败：%s" % e)
-    if isinstance(result, dict) and result.get("ok") is False:
-        return _fail(str(result.get("error") or "BAD_CONFIG"),
-                     str(result.get("message") or "商品价格或库存不合法。"))
-    return _ok_data({"items": _items_of(result) or items})
+    """★ 5.8.8：商品已内置（`src/pet_rules.py`），教师端只读。"""
+    return _fail("LOCKED", "商品已内置，教师端仅展示；如需调整请更新版本")
 
 
 @router.get("/bonds")
@@ -684,15 +675,6 @@ def teacher_bonds():
 
 @router.put("/bonds")
 def teacher_bonds_set(body: dict = Body(...)):
-    rules = (body or {}).get("rules")
-    if not isinstance(rules, list):
-        return _fail("BAD_RULES", "羁绊列表格式不对。")
-    try:
-        result = db().bond_set(rules)
-    except Exception as e:  # noqa: BLE001
-        return _fail("BOND_SAVE_FAILED", "羁绊保存失败：%s" % e)
-    if isinstance(result, dict) and result.get("ok") is False:
-        return _fail(str(result.get("error") or "BAD_CONFIG"),
-                     str(result.get("message") or "羁绊参数不合法。"))
-    return _ok_data({"items": _items_of(result) or rules})
+    """★ 5.8.8：羁绊已内置（`src/pet_rules.py`），教师端只读。"""
+    return _fail("LOCKED", "羁绊已内置，教师端仅展示；如需调整请更新版本")
 

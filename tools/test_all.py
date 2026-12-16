@@ -35,6 +35,10 @@ SUITES = [
     ("5.8.6 轮询认人", "tools/test_poll_identity.py"),
     # 5.8.7：单题星改彩蛋制 + 课堂任务按完成比例自动结算
     ("5.8.7 加星与任务结算", "tools/test_587_settle.py"),
+    # 5.8.8：经济参数/商品/羁绊内置化 + 教师端写入口锁定
+    ("5.8.8 经济内置化", "tools/test_588_rules.py"),
+    # 5.8.8：羁绊实证（凑齐才激活 + 蛋率/保底/碎片真的参与结算）
+    ("5.8.8 羁绊实证", "tools/test_588_bonds.py"),
     # 原先游离在统一入口之外，登记后“统一回归”名副其实
     ("计时与起点", "tools/verify_timer.py"),
     ("彩蛋文案一致性", "tools/verify_eggs.py"),
@@ -69,3 +73,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

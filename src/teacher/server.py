@@ -784,12 +784,40 @@ class TeacherServer:
             rules = self.db.bond_list(True).get("items", [])
             eff = self.db.bond_effective(klass, student) or {}
             active_ids = {a.get("bondId") for a in (eff.get("active") or [])}
+            # ★ 5.8.8：把"已收集几只 / 需要几只"算在教师机。
+            #   以前只回 active 布尔值，学生端遇到「任意 3 只闪光」这种
+            #   稀有度条件时凑不出 3 个格子，永远显示 0/3 —— 明明已经生效，
+            #   面板上却写"还差 3 只"，学生以为坏了。
+            owned_ids = {str(r[0]) for r in self.db.q.execute(
+                "SELECT pet_id FROM pet_owned WHERE klass=? AND student=?",
+                (klass, student)).fetchall()}
+            from src.pet_catalog import rarity_of as _rarity_of
             for b in rules:
+                req = b.get("requirement") or {}
+                want = [str(x) for x in (req.get("pets") or [])]
+                rar = str(req.get("rarity") or "")
+                need = max(1, int(req.get("count") or 1))
+                if want:
+                    need_n = len(want)
+                    got = sum(1 for pid in want if pid in owned_ids)
+                    slots = [{"petId": pid, "owned": pid in owned_ids,
+                              "rarity": _rarity_of(pid)} for pid in want]
+                elif rar:
+                    need_n = need
+                    shine_have = [pid for pid in owned_ids
+                                  if _rarity_of(pid) == rar]
+                    got = min(need_n, len(shine_have))
+                    slots = [{"petId": "", "owned": i < got, "rarity": rar,
+                              "anyShine": rar == "shine"} for i in range(need_n)]
+                else:
+                    need_n, got, slots = 0, 0, []
                 out["bonds"].append({
                     "bondId": b.get("bondId"), "name": b.get("name"),
-                    "requirement": b.get("requirement"),
+                    "requirement": req,
                     "effect": b.get("effect"),
                     "active": b.get("bondId") in active_ids,
+                    "ownedCount": got, "requiredCount": need_n,
+                    "pets": slots,
                 })
         except Exception as e:  # noqa: BLE001
             diaglog.log("feature_bond_error", "%r" % (e,))

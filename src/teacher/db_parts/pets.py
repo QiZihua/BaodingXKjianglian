@@ -14,6 +14,7 @@ import sqlite3
 import time
 import uuid
 
+from src import pet_rules as _pet_rules
 from src.pet_catalog import BY_RARITY, CATALOG, name_of, rarity_of
 
 log = logging.getLogger("xk.pet")
@@ -27,43 +28,12 @@ __all__ = (
     "pet_dashboard", "pet_student", "pet_highlights",
 )
 
+# ★ 5.8.8：经济数值统一来自 src/pet_rules.py（教师端只读，不再手改）。
+#   这里保留原键名（老库、老前端、老回归都按这些键读），只是取值换成常量。
 DEFAULTS = {
-    "points_per_question": 1,
-    # ============ 5.5.3 经济重平衡（用户口径：每生每节课 6 题全对 = 6 星上限） ============
-    # 原值：抽一次 10 星（=10 题，一节课抽不了一次）、出蛋 30%、碎片 1~5 个且 68 碎片才能抽一次。
-    # 三个失衡：① 碎片货币断头（68 碎片≈32 抽的产出，只换 1 抽）；② 闪光 1% 单只（3330 题才能出）；
-    #          ③ 70% 抽卡只得 1~5 个无用碎片。
-    # 6 题口径（规则页顶部节奏卡按此测算，可在 6/8/10 题间切换预览）：
-    #   4 星 = 1 抽 → 6 题可抽 1.5 次，第一节课必能抽且有余；
-    #   ★ 2026-12-11 抗挫败调整（真机反馈：连抽几次只有碎片，一两节课见不到蛋）：
-    #     出蛋率 50% → 60%，保底 4 抽 → 2 抽。6 题/节 ≈ 1.5 抽，
-    #     2 抽保底 = 最坏 8 星 ≈ 1.3 节课**必出一只**，学生当堂就能见到宠物，
-    #     不再出现"运气差两节课颗粒无收"的挫败。
-    #   没出蛋给 4~8 碎片（≈半抽补偿）；16 碎片可再抽一次，碎片不再是死币。
-    #   闪光 12% × 1/5 = 单只 2.4%（期望约 42 蛋），稀有 33% 学期内稳定可见。
-    # 结论：平均约 1 节课得一只，最坏 1.3 节课保底；一学期 20 节课约 17 只。
-    "box_cost_stars": 4,
-    "box_egg_rate": 0.60,
-    "box_shard_min": 4,
-    "box_shard_max": 8,
-    "box_shard_cost": 16,
-    "pity_draws": 2,
-    "rarity_rates": {"normal": 0.55, "rare": 0.33, "shine": 0.12},
-    "duplicate_shards": {"normal": 8, "rare": 16, "shine": 32},
-    "train_cost_specific": 3,
-    "train_cost_random": 1,
-    "train_random_rate": 0.20,
-    "upgrade_cost_sure": 10,
-    "upgrade_cost_chance": 5,
-    "upgrade_chance_rate": 0.30,
-    "attr_base": 1,
-    "attr_cap_step": 5,
-    # Lv20 需要约 1750 星（一学期 500 题只能到 Lv5~6），20 级形同虚设；10 级可达成
-    "level_max": 10,
-    "celebrate_seconds": 10,
-    # 5.8.4 权限简化：去掉开放时段与单项操作，只留一个总开关。
-    # 老库里残留的 access_mode / access_windows / access_ops 一律忽略，
-    # pet_access_state 不再读它们；学生端只有"能进 / 不能进"两种状态。
+    **_pet_rules.defaults(),
+    # 5.8.4 权限简化：经济参数以外只剩「宠物功能开/关」一个开关；
+    # 老库里残留的 access_mode / access_windows / access_ops 一律忽略。
     "access_enabled": True,
     "access_updated_at": 0,
 }

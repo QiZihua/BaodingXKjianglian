@@ -339,7 +339,11 @@ function normalizeBond(v: unknown, i: number): PetBond {
   const ownedCount = Math.min(pets.length, pets.filter((p) => p.owned).length);
   const requiredCount = pets.length;
   const st = rawText(pick(o, ["status", "state"])).toLowerCase();
-  const status: PetBond["status"] = st === "active" || st === "done" || (ownedCount >= requiredCount && requiredCount > 0)
+  /* ★ 5.8.8：教师机直接回 active 布尔值，必须认它 —— 稀有度类羁绊
+     （任意 3 只闪光）在本地拼不出格子，只看格数会永远算成"未激活"。 */
+  const isActive = pick(o, ["active", "activated"]) === true;
+  const status: PetBond["status"] = isActive || st === "active" || st === "done"
+    || (ownedCount >= requiredCount && requiredCount > 0)
     ? "active"
     : st === "locked" || st === "disabled" || pick(o, ["locked", "disabled"]) === true
       ? "locked"
@@ -470,19 +474,21 @@ export const petApi = {
      `|| 10` / `|| 68` / `?? 0.30`，改了规则后学生端照样显示旧数字 ——
      现在所有 fallback 一律走 petNum()，规则页「恢复默认」也用这份。
    ------------------------------------------------------------------ */
+/* ★ 5.8.8：与内核 src/pet_rules.py 保持一致（单抽 10★ / 保底 5 抽）。
+   这两处任一处改了都要同步 —— 前端只在"内核没连上"时才会用到这份值。 */
 export const PET_DEFAULTS = {
   points_per_question: 1,
-  box_cost_stars: 4,
+  box_cost_stars: 10,
   box_egg_rate: 0.6,
   box_shard_min: 4,
   box_shard_max: 8,
   box_shard_cost: 16,
-  pity_draws: 2,
-  train_cost_specific: 3,
+  pity_draws: 5,
+  train_cost_specific: 2,
   train_cost_random: 1,
   train_random_rate: 0.2,
-  upgrade_cost_sure: 10,
-  upgrade_cost_chance: 5,
+  upgrade_cost_sure: 12,
+  upgrade_cost_chance: 6,
   upgrade_chance_rate: 0.3,
   level_max: 10,
   celebrate_seconds: 10,

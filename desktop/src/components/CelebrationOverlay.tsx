@@ -157,39 +157,42 @@ export default function CelebrationOverlay({
           {quote}
         </div>
         <div
-          className="anim-egg-rise mt-4 inline-block rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-[15px] text-[#cfe0ff]"
+          className="anim-egg-rise mt-4 inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-[15px] text-[#cfe0ff]"
           style={{ animationDelay: "540ms" }}
         >
-          <span className="tnum">{Math.round(gotAnim)}</span> / {report.total} 分
-          {report.timeText ? ` · 用时 ${report.timeText}` : ""}
-          {points > 0 ? ` · 本堂 ★ ${points} 轮全对` : ""}
-        </div>
+          <span>
+            <span className="tnum">{Math.round(gotAnim)}</span> / {report.total} 分
+            {report.timeText ? ` · 用时 ${report.timeText}` : ""}
+          </span>
+          {points > 0 ? <span className="text-[13px] text-[#cfe0ff]/80">· 本堂 ★ {points} 轮全对</span> : null}
 
-        {/* ★ 5.8.7 本题加星：三态。没有星（满分但超时 / 重复交卷）就整条不出现 */}
-        {star && (star.state === "paid" || star.delta > 0) ? (
-          <div
-            className="anim-egg-rise mt-2 inline-flex items-center gap-2 rounded-full border border-[#ffd98a]/45 bg-[#ffd98a]/15 px-4 py-1.5 text-[15px] font-semibold text-[#ffe6ad]"
-            style={{ animationDelay: "620ms" }}
-          >
-            <span className="text-[17px]">★</span>
-            <span className="tnum">+{star.delta}</span>
-            {star.total > 0 ? (
-              <span className="text-[12px] font-normal text-[#ffe6ad]/80">
-                共 {star.total} ★
+          {/* ★ 5.8.7 本题加星：并进成绩条同一行，三态原地替换，卡高不变。
+              没有星（满分但超时 / 重复交卷）就整段不出现。 */}
+          {star && (star.state === "paid" || star.delta > 0) ? (
+            <>
+              <span aria-hidden className="mx-1 h-3.5 w-px bg-[#ffd98a]/45" />
+              <span className="text-[16px] leading-none text-[#ffd98a]">★</span>
+              <span className="font-semibold tnum text-[#ffe9b8]">+{star.delta}</span>
+              {star.total > 0 ? (
+                <span className="text-[12px] text-[#ffe9b8]/75">共 {star.total}</span>
+              ) : null}
+            </>
+          ) : star && star.state === "pending" ? (
+            <>
+              <span aria-hidden className="mx-1 h-3.5 w-px bg-white/25" />
+              <span className="inline-flex items-center gap-1.5 text-[13px]">
+                <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-white/30 border-t-white/90" />
+                星结算中
               </span>
-            ) : null}
-          </div>
-        ) : star && star.state === "pending" ? (
-          <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-[13px] text-[#cfe0ff]">
-            <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-white/30 border-t-white/90" />
-            本题星星结算中…
-          </div>
-        ) : star && star.state === "wait" ? (
-          <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-[13px] text-[#cfe0ff]">
-            已记录，连上教师端后自动到账
-          </div>
-        ) : null}
-        <div className="mt-4 text-[11px] text-white/50">
+            </>
+          ) : star && star.state === "wait" ? (
+            <>
+              <span aria-hidden className="mx-1 h-3.5 w-px bg-white/25" />
+              <span className="text-[13px]">已记录，连上教师端后到账</span>
+            </>
+          ) : null}
+        </div>
+        <div className="mt-5 text-[11px] text-white/50">
           {persist
             ? "评审预览 · 点击任意处关闭"
             : "3.8 秒后自动收起 · 点击任意处或按 ESC 跳过"}

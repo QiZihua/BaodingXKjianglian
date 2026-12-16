@@ -13,6 +13,7 @@ import sqlite3
 import time
 import uuid
 
+from src import pet_rules as _pet_rules
 from src.pet_catalog import rarity_of
 
 from .pets import _ensure_wallet, _ledger, pet_draw_free, pet_wallet
@@ -1068,46 +1069,10 @@ def bond_effective(_db, klass, student) -> dict:
 
 
 # ---------------------------------------------------------------- 默认配置
-# ★ 5.6.0：教师端「商品管理 / 羁绊配置」首次打开是空的，老师不知道要填什么
-#   （尤其羁绊还要手敲 animal_01 这种 id）。这里内置一套开箱即用的默认规则，
-#   内核首次初始化时自动播种一次，老师可以直接用、也可以自由改。
-#   播种用 flag 只做一次：老师故意清空后不会再自动长回来。
-DEFAULT_SHOP = [
-    # 16 碎片直兑盲盒是 5.5.3 已验证的经济锚点，不涨价（Q2 决策）
-    {"sku": "draw_ticket_16", "name": "盲盒兑换券", "kind": "draw_ticket",
-     "priceShards": 16, "limitPer": "3/day", "stock": -1,
-     "enabled": True, "payload": {"count": 1}},
-    {"sku": "stars_10", "name": "星尘礼包", "kind": "stars",
-     "priceShards": 10, "limitPer": "2/day", "stock": -1,
-     "enabled": True, "payload": {"points": 10}},
-    {"sku": "egg_rare", "name": "稀有宠物蛋", "kind": "egg",
-     "priceShards": 48, "limitPer": "1/week", "stock": 20,
-     "enabled": True, "payload": {"count": 1}},
-    # 指定宠物先停用（老师想放开再勾）：避免学生一上来就把图鉴买穿
-    {"sku": "pet_pick", "name": "指定稀有宠物", "kind": "pet",
-     "priceShards": 120, "limitPer": "1/user", "stock": 5,
-     "enabled": False, "payload": {"petId": ""}},
-]
-
-DEFAULT_BONDS = [
-    # 5 大类各一条 + 稀有度一条，用的都是容易凑齐的普通宠，
-    # 效果只碰学生侧数值，同类相加有上限（碎片 ≤+3 / 蛋率 ≤+15% / 保底 ≥2）
-    {"bondId": "bond_animal", "name": "同侪之谊",
-     "requirement": {"pets": ["animal_02", "animal_03", "animal_04"]},
-     "effect": {"shards": 1, "egg_rate": 0, "pity": 0}, "enabled": True},
-    {"bondId": "bond_plant", "name": "萌芽小队",
-     "requirement": {"pets": ["plant_02", "plant_03", "plant_07"]},
-     "effect": {"shards": 0, "egg_rate": 0.05, "pity": 0}, "enabled": True},
-    {"bondId": "bond_mecha", "name": "铁甲同盟",
-     "requirement": {"pets": ["mecha_01", "mecha_02", "mecha_03"]},
-     "effect": {"shards": 0, "egg_rate": 0, "pity": -1}, "enabled": True},
-    {"bondId": "bond_stationery", "name": "同桌的你",
-     "requirement": {"pets": ["stationery_01", "stationery_02"]},
-     "effect": {"shards": 1, "egg_rate": 0, "pity": 0}, "enabled": True},
-    {"bondId": "bond_shine", "name": "星辉收藏",
-     "requirement": {"rarity": "shine", "count": 3},
-     "effect": {"shards": 2, "egg_rate": 0, "pity": 0}, "enabled": True},
-]
+# ★ 5.8.8：商品与羁绊的定义全部内置在 src/pet_rules.py，教师端只读。
+#   播种仍是一次性的（flag 守着）：老库升级时由 pet_rules.apply_builtin 覆盖。
+DEFAULT_SHOP = list(_pet_rules.SHOP)
+DEFAULT_BONDS = list(_pet_rules.BONDS)
 
 
 def seed_defaults(_db) -> dict:

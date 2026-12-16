@@ -147,6 +147,10 @@ def seed_teacher(data_dir: Path):
     return d, tid
 
 
+# ★ 5.8.8：单抽价格已内置到 src/pet_rules.py，这里不再写死 4
+COST = __import__("src.pet_rules", fromlist=["x"]).DRAW_COST_STARS
+
+
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="xk_e2e_"))
     tdir, sdir = tmp / "t", tmp / "s"
@@ -174,7 +178,7 @@ def main() -> int:
         assert w.get("points") == 40 and w.get("shards") == 60, w
         print("  OK   身份认人 + 钱包读到 40 星 / 60 碎片")
 
-        # ② 常规：抽奖扣 4 星
+        # ② 常规：抽奖扣 COST 星（5.8.8 内置单抽 10★）
         code, r = student.post("/api/student/pet/draw",
                                {"pay": "stars", "reqId": "e2e-draw-1"})
         assert code == 200 and unwrap(r).get("ok"), (code, r)
@@ -184,9 +188,9 @@ def main() -> int:
         code, r2 = student.post("/api/student/pet/draw",
                                 {"pay": "stars", "reqId": "e2e-draw-1"})
         assert code == 200 and unwrap(r2).get("duplicate") and unwrap(r2).get("cost") == 0, r2
-        _d, w = wait_wallet(student, want_points=36)
-        assert w["points"] == 36, w
-        print("  OK   同请求号重发 → duplicate，星仍只扣一次（36）")
+        _d, w = wait_wallet(student, want_points=40 - COST)
+        assert w["points"] == 40 - COST, w
+        print("  OK   同请求号重发 → duplicate，星仍只扣一次（%d）" % (40 - COST))
 
         # ④ 极限：非法支付方式被拒且有中文说明
         code, bad = student.post("/api/student/pet/draw", {"pay": "gift"})

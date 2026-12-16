@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>信考讲练 5.8.7 · 加星与任务结算 · 前端高保真改稿 v1</title>
+<style>
+  :root{
+    --ink:#1b2233; --ink-sub:#5b6474; --ink-faint:#8a93a5;
+    --line:#e6eaf2; --line-strong:#d5dbe8; --card:#ffffff; --card-alt:#f7f9fd;
+    --brand:#3b82f6; --brand-dark:#2563eb; --brand-soft:#e8f0fe;
+    --gold:#e8a33a; --gold-deep:#b87513; --gold-soft:#fff6e2; --gold-line:#f0d49b;
+    --ok:#0f8f6b; --ok-soft:#e6f7f1;
+    --egg-1:#1a2947; --egg-2:#2f4a8c; --egg-3:#1d2f55;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:#eef1f6; color:var(--ink);
+    font:14px/1.5 "Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .tnum{font-variant-numeric:tabular-nums; font-feature-settings:"tnum"}
+  .board{width:1440px; margin:0 auto; padding:34px 40px 60px}
+  /* ---------- 页头 ---------- */
+  .hdr{display:flex; align-items:flex-end; gap:18px; margin-bottom:6px}
+  .hdr h1{font-size:24px; margin:0; letter-spacing:.2px}
+  .hdr .ver{font-size:12px; color:var(--ink-faint); padding-bottom:4px}
+  .hdr .stamp{margin-left:auto; font-size:12px; color:var(--ink-faint)}
+  .lede{margin:10px 0 26px; color:var(--ink-sub); font-size:13px; max-width:980px}
+  .lede b{color:var(--ink)}
+  /* ---------- 分节 ---------- */
+  .sec{margin-top:38px}
+  .sec-h{display:flex; align-items:baseline; gap:10px; margin-bottom:4px}
+  .sec-h .no{width:22px;height:22px;border-radius:6px;background:#1b2233;color:#fff;
+    font-size:12px;display:flex;align-items:center;justify-content:center;font-weight:700}
+  .sec-h h2{font-size:17px;margin:0}
+  .sec-h .tag{font-size:11.5px;color:var(--ink-faint);border:1px solid var(--line-strong);
+    border-radius:99px;padding:1px 8px;background:#fff}
+  .sec p.note{margin:6px 0 18px; color:var(--ink-sub); font-size:12.5px; max-width:1000px}
+  .row{display:flex; gap:26px; flex-wrap:wrap; align-items:flex-start}
+  .frame{background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px;
+    box-shadow:0 1px 2px rgba(20,32,60,.04), 0 10px 26px rgba(20,32,60,.05)}
+  .frame .cap{display:flex; align-items:center; gap:8px; margin-bottom:12px}
+  .frame .cap .k{font-size:12.5px;font-weight:700}
+  .frame .cap .s{font-size:11.5px;color:var(--ink-faint)}
+  .frame .cap .pill{margin-left:auto;font-size:11px;color:var(--ink-sub);
+    background:var(--card-alt);border:1px solid var(--line);border-radius:99px;padding:1px 8px}
+
+  /* ================= 深色卡（彩蛋 / 结算 同族） ================= */
+  .dark-stage{background:
+      radial-gradient(1200px 400px at 20% 0%, #dfe6f3, #eef1f6 60%);
+    border-radius:14px; padding:22px; display:flex; justify-content:center}
+  .egg{
+    position:relative; width:560px; border-radius:12px; overflow:hidden;
+    color:#fff; text-align:center; padding:22px 24px 18px;
+    background:
+      radial-gradient(circle at 20% 12%, rgba(120,160,255,.30), transparent 48%),
+      linear-gradient(140deg, var(--egg-1), var(--egg-2) 58%, var(--egg-3));
+    box-shadow:0 22px 60px rgba(20,32,60,.34), 0 0 0 1px rgba(255,255,255,.12);
+  }
+  .egg.short{padding-bottom:16px}
+  .spark{position:absolute;top:-6px;border-radius:99px;background:#ffd98a;opacity:.9}
+  .ring{width:88px;height:88px;margin:2px auto 0;position:relative}
+  .ring svg{display:block}
+  .ring .tick{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+  .egg .title{font-size:26px;font-weight:700;letter-spacing:3px;margin-top:8px}
+  .egg .quote{font-size:18px;color:#e2ecff;margin-top:6px}
+  /* 成绩条：分数 / 用时 / 星 合并成一条，星不再另起一行 */
+  .scorebar{
+    margin:16px auto 0; display:inline-flex; align-items:center; gap:0;
+    border:1px solid rgba(255,255,255,.20); background:rgba(255,255,255,.09);
+    border-radius:99px; overflow:hidden;
+  }
+  .scorebar .txt{padding:7px 14px; font-size:14.5px; color:#cfe0ff; white-space:nowrap}
+  .scorebar .txt b{color:#fff; font-weight:700}
+  .starchip{
+    display:inline-flex; align-items:center; gap:7px; padding:7px 14px 7px 12px;
+    background:linear-gradient(180deg, rgba(255,205,110,.34), rgba(255,205,110,.22));
+    border-left:1px solid rgba(255,217,138,.55); color:#ffe6ad; font-weight:700;
+  }
+  .starchip .s{font-size:16px;line-height:1}
+  .starchip .n{font-size:16px}
+  .starchip .cap2{font-size:11.5px;font-weight:500;color:rgba(255,230,173,.78)}
+  .starchip.pending{background:rgba(255,255,255,.08);border-left-color:rgba(255,255,255,.18);
+    color:#cfe0ff;font-weight:500}
+  .starchip.pending .spin{width:11px;height:11px;border-radius:50%;
+    border:2px solid rgba(255,255,255,.28);border-top-color:#fff;display:inline-block;
+    animation:spin 1s linear infinite}
+  .starchip.wait{background:rgba(255,255,255,.06);border-left-color:rgba(255,255,255,.14);
+    color:#a9bcd8;font-weight:500;font-size:12.5px;padding:8px 14px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+    .egg .scorebar{max-width:100%}
+  .egg .scorebar .starchip{align-self:stretch;align-items:center;
+    background:linear-gradient(180deg,rgba(255,205,110,.34),rgba(255,205,110,.22));
+    border-left:1px solid rgba(255,217,138,.55)}
+  .egg .foot{margin-top:16px;font-size:11px;color:rgba(255,255,255,.46)}
+
+  /* ================= 任务结算卡 ================= */
+  .settle{width:560px;border-radius:12px;color:#fff;overflow:hidden;position:relative;
+    padding:20px 22px 16px;
+    background:
+      radial-gradient(circle at 82% 8%, rgba(255,217,138,.22), transparent 46%),
+      linear-gradient(140deg,#17233c,#274078 62%,#1b2b4c);
+    box-shadow:0 22px 60px rgba(20,32,60,.34), 0 0 0 1px rgba(255,255,255,.10);
+  }
+  .settle .top{display:flex;align-items:center;gap:18px}
+  .arc{position:relative;width:104px;height:104px;flex:none}
+  .arc .val{position:absolute;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center}
+  .arc .val .big{font-size:22px;font-weight:700;letter-spacing:.5px}
+  .arc .val .sub{font-size:10.5px;color:#b9c9e6;margin-top:1px}
+  .settle .body{flex:1;min-width:0;text-align:left}
+  .settle .eyebrow{font-size:11.5px;letter-spacing:1.5px;color:#9fb4d8}
+  .settle .h{font-size:22px;font-weight:700;margin-top:3px}
+  .settle .d{font-size:13px;color:#c6d6ef;margin-top:5px}
+  .settle .d b{color:#fff}
+  .settle .money{display:inline-flex;align-items:center;gap:8px;margin-top:12px;
+    background:linear-gradient(180deg,rgba(255,217,138,.24),rgba(255,217,138,.14));
+    border:1px solid rgba(255,217,138,.38);border-radius:10px;padding:8px 12px}
+  .settle .money .s{color:#ffd98a;font-size:16px}
+  .settle .money .n{font-size:24px;font-weight:800;color:#ffe9b8;line-height:1}
+  .settle .money .cap3{font-size:11.5px;color:#ffe6ad;opacity:.86;margin-left:2px}
+  .settle .hint{margin-top:10px;font-size:11.5px;color:#9fb4d8}
+  .settle .foot{display:flex;align-items:center;gap:10px;margin-top:12px;
+    border-top:1px solid rgba(255,255,255,.12);padding-top:10px;
+    font-size:11px;color:rgba(255,255,255,.42)}
+  .settle .foot .btn{margin-left:auto;border:1px solid rgba(255,255,255,.22);
+    border-radius:99px;padding:3px 12px;color:#dbe7ff;font-size:11.5px}
+  .mini-grid{display:flex;gap:4px;margin-top:12px}
+  .mini-grid i{height:5px;flex:1;border-radius:99px;background:rgba(255,255,255,.16)}
+  .mini-grid i.on{background:#ffd98a}
+
+  /* ================= 教师端下发弹窗 ================= */
+  .dlg{width:660px;background:#fff;border-radius:14px;overflow:hidden;
+    box-shadow:0 24px 60px rgba(20,32,60,.16);border:1px solid var(--line)}
+  .dlg .hd{padding:16px 20px 12px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+  .dlg .hd .t{font-size:15px;font-weight:700}
+  .dlg .hd .sub{font-size:11.5px;color:var(--ink-faint)}
+  .dlg .hd .x{margin-left:auto;color:var(--ink-faint);font-size:16px}
+  .dlg .bd{padding:16px 20px 4px}
+  .field{margin-bottom:14px}
+  .field .lb{font-size:12px;color:var(--ink-sub);margin-bottom:7px;display:flex;align-items:center;gap:8px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .chip{border:1px solid var(--line-strong);border-radius:9px;padding:6px 12px;font-size:13px;
+    color:var(--ink-sub);background:#fff}
+  .chip.on{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-dark);font-weight:700}
+  .chip .s{color:var(--gold);margin-right:3px}
+  .numin{width:82px;height:34px;border:1px solid var(--line-strong);border-radius:9px;
+    text-align:center;font-size:14px;font-weight:700;color:var(--ink)}
+  .previewbox{display:flex;gap:14px;align-items:stretch;border:1px solid var(--line);
+    background:var(--card-alt);border-radius:11px;padding:12px 14px}
+  .previewbox .lock{flex:none;width:132px;border-right:1px solid var(--line);padding-right:12px}
+  .previewbox .lock .k{font-size:11px;color:var(--ink-faint)}
+  .previewbox .lock .v{font-size:13px;font-weight:700;margin-top:3px}
+  .previewbox .lock .v span{color:var(--gold)}
+  .plist{flex:1;display:flex;flex-direction:column;gap:6px}
+  .plist .ln{display:grid;grid-template-columns:76px 1fr 44px;align-items:center;gap:10px;font-size:12px;color:var(--ink-sub)}
+  .plist .ln .bar{flex:1;height:7px;border-radius:99px;background:#e9eef8;overflow:hidden}
+  .plist .ln .bar i{display:block;height:100%;border-radius:99px;
+    background:linear-gradient(90deg,#f4c46b,#e8a33a)}
+  .plist .ln .st{width:46px;text-align:right;font-weight:700;color:var(--gold-deep)}
+  .plist .ln .row-lbl{white-space:nowrap}
+  .dlg .ft{padding:12px 20px 16px;display:flex;align-items:center;gap:10px;
+    border-top:1px solid var(--line);margin-top:14px;background:#fbfcfe}
+  .dlg .ft .tip{font-size:11.5px;color:var(--ink-faint);max-width:360px}
+  .btn-ghost{border:1px solid var(--line-strong);border-radius:9px;padding:7px 16px;
+    font-size:13px;color:var(--ink-sub);background:#fff}
+  .btn-main{margin-left:auto;border-radius:9px;padding:7px 18px;font-size:13px;font-weight:700;
+    color:#fff;background:linear-gradient(180deg,#4c8dfb,#2f74e0);box-shadow:0 6px 14px rgba(47,116,224,.28)}
+
+  /* ================= 规范 & 对比 ================= */
+  .spec{display:flex;gap:16px;flex-wrap:wrap}
+  .speccard{flex:1;min-width:300px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px}
+  .speccard h4{margin:0 0 10px;font-size:13px}
+  .swatches{display:flex;gap:10px}
+  .sw{flex:1;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  .sw .c{height:44px}
+  .sw .m{padding:6px 8px;font-size:10.5px;color:var(--ink-faint);line-height:1.35}
+  .kv{font-size:12px;color:var(--ink-sub);margin:5px 0}
+  .kv b{color:var(--ink)}
+  .before{display:flex;gap:14px;flex-wrap:wrap}
+  .bcard{width:262px;border:1px dashed #cfd6e4;border-radius:12px;padding:12px;background:#fff}
+  .bcard .t{font-size:11.5px;color:var(--ink-faint);margin-bottom:8px}
+  .bcard .badge{display:inline-block;font-size:10.5px;color:#b4232a;background:#fdecec;
+    border:1px solid #f6c9c9;border-radius:99px;padding:1px 7px;margin-top:8px}
+  .old-pill{margin-top:6px;border-radius:99px;border:1px solid rgba(255,255,255,.2);
+    background:rgba(255,255,255,.1);color:#cfe0ff;font-size:11.5px;padding:4px 10px;display:inline-block}
+  .old-pill2{margin-top:6px;border-radius:99px;border:1px solid #ffd98a/45;background:#ffd98a;
+    color:#7a4c07;font-size:11.5px;padding:4px 10px;display:inline-block}
+  .callout{display:flex;gap:12px;background:#fff;border:1px solid var(--line);border-left:3px solid var(--brand);
+    border-radius:10px;padding:12px 14px;font-size:12.5px;color:var(--ink-sub);margin-top:14px}
+  .callout b{color:var(--ink)}
+  .legend{font-size:11.5px;color:var(--ink-faint);margin-top:10px}
+  .sbsample{width:100%}
+  .sbsample .scorebar{display:flex;width:100%;height:58px;padding:0 0 0 18px;
+    justify-content:space-between;align-items:center;margin:0;border-radius:12px;gap:16px}
+  .sbsample .scorebar .txt{font-size:15px;padding:0;white-space:nowrap;color:#39404f}
+  .sbsample .starchip{align-self:stretch;padding:0 18px;font-size:15px;border-radius:0}
+  .sbsample .starchip .n,.sbsample .starchip .s{font-size:18px}
+  .sbsample .starchip .cap2{font-size:12.5px}
+  .bcard .badge{display:block;width:fit-content;margin-top:10px}
+  .bcard .old-pill,.bcard .old-pill2{display:block;width:fit-content}
+  .annot{position:relative;font-size:11.5px;color:#7a4c07;background:var(--gold-soft);
+    border:1px solid var(--gold-line);border-radius:8px;padding:6px 10px;display:inline-block}
+  .stack{display:flex;flex-direction:column;gap:10px}
+</style>
+</head>
+<body>
+<div class="board">
+
+  <div class="hdr">
+    <h1>加星与课堂任务结算 · 前端改稿</h1>
+    <span class="ver">5.8.7 / v1</span>
+    <span class="stamp">2026-12-16 · 高保真 · 待拍板</span>
+  </div>
+  <p class="lede">
+    功能已经能跑，问题在<b>补上去的三块界面各自为战</b>：彩蛋是深蓝金点、结算窗是米白通用卡、下发弹窗是一行挤进去的数字，
+    三处「星」的画法也各不相同（状态栏 <b>★ N 轮全对</b> / 彩蛋 <b>★ +1</b> / 结算 <b>+12 ★</b>）。
+    这版改稿的准备方向是：<b>统一「星」这一个视觉零件</b>，让彩蛋与结算成为<b>同一族的深色结算卡</b>（只是完成度不同），
+    再把下发弹窗的<b>三个输入收成一个「选星 + 实时预览」</b>。
+  </p>
+
+  <!-- ============================================================ 1 -->
+  <div class="sec">
+    <div class="sec-h"><span class="no">1</span><h2>本题彩蛋 · 星并入成绩条</h2>
+      <span class="tag">学生端 · 判分后 3.8 秒</span></div>
+    <p class="note">
+      旧版把「★ +1 · 共 N★」做成成绩条下面的第二枚胶囊，整张卡被迫变高、视觉重心下坠，
+      而且三态切换时卡片高度会跳。改法：<b>星作为成绩条的右半段</b>（同一枚胶囊内、金色分隔），
+      宽度固定，三态只在右半段原地替换 —— 卡片高度恒定，动效也只需要一次呼吸。
+    </p>
+
+    <div class="row">
+      <div class="frame" style="flex:1;min-width:640px">
+        <div class="cap"><span class="k">A. 到账态（默认）</span>
+          <span class="s">满分 + ≤120 秒</span><span class="pill">560 × 388</span></div>
+        <div class="dark-stage">
+          <div class="egg" style="height:388px">
+            <span class="spark" style="left:10%;width:6px;height:6px"></span>
+            <span class="spark" style="left:27%;width:4px;height:4px"></span>
+            <span class="spark" style="left:44%;width:5px;height:5px"></span>
+            <span class="spark" style="left:63%;width:4px;height:4px"></span>
+            <span class="spark" style="left:79%;width:7px;height:7px"></span>
+            <span class="spark" style="left:92%;width:5px;height:5px"></span>
+            <div class="ring">
+              <svg width="88" height="88" viewBox="0 0 88 88">
+                <circle cx="44" cy="44" r="39" fill="none" stroke="rgba(255,255,255,.9)" stroke-width="3"/>
+                <path d="M28 45 L39 56 L61 33" fill="none" stroke="#9ff0cf" stroke-width="5"
+                      stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div class="title">精准且优雅</div>
+            <div class="quote">逻辑清晰，一个错都没有</div>
+            <div class="scorebar">
+              <span class="txt"><b class="tnum">10</b>/10 分 · <b>1 分 08 秒</b></span>
+              <span class="starchip"><span class="s">★</span><span class="n tnum">+1</span>
+                <span class="cap2 tnum">共 14</span></span>
+            </div>
+            <div class="foot">3.8 秒后自动收起 · 点击任意处或按 ESC 跳过</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame" style="width:560px">
+        <div class="cap"><span class="k">B. 成绩条的三态（同尺寸示意）</span><span class="s">同一位置原地替换</span></div>
+        <div class="stack" style="gap:16px;padding:6px 0 2px">
+
+          <div>
+            <div style="font-size:11px;color:var(--ink-faint);margin-bottom:6px">① 刚判完 · 上报还没回执</div>
+            <div class="sbsample">
+              <div class="scorebar" style="background:rgba(27,34,51,.06);border-color:#c9d3e6">
+                <span class="txt" style="color:#5b6474"><b class="tnum">10</b>/10 分 · <b>1 分 08 秒</b></span>
+                <span class="starchip pending" style="border-left-color:#dde4f0">
+                  <span class="spin"></span><span class="cap2" style="color:#5b6474">结算中</span>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div style="font-size:11px;color:var(--ink-faint);margin-bottom:6px">② 钱包涨了 · 到账</div>
+            <div class="sbsample">
+              <div class="scorebar" style="background:rgba(27,34,51,.06);border-color:#c9d3e6">
+                <span class="txt" style="color:#5b6474"><b class="tnum">10</b>/10 分 · <b>1 分 08 秒</b></span>
+                <span class="starchip" style="border-left-color:var(--gold-line)">
+                  <span class="s" style="color:var(--gold)">★</span>
+                  <span class="n tnum" style="color:var(--gold-deep)">+1</span>
+                  <span class="cap2 tnum" style="color:#a9853f">共 14</span>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div style="font-size:11px;color:var(--ink-faint);margin-bottom:6px">③ 没连上教师机 · 不谎报</div>
+            <div class="sbsample">
+              <div class="scorebar" style="background:rgba(27,34,51,.06);border-color:#c9d3e6">
+                <span class="txt" style="color:#5b6474"><b class="tnum">10</b>/10 分 · <b>1 分 08 秒</b></span>
+                <span class="starchip wait" style="border-left-color:#dde4f0">
+                  联网后自动到账
+                </span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+        <div class="legend">※ 上图浅底版本只为看清水位与配色；实际仍渲染在深蓝卡内。</div>
+      </div>
+    </div>
+
+    <div class="callout"><b>为什么不再单独一行：</b>
+      彩蛋卡的节奏是「圆环 → 标题 → 金句 → 成绩」四级递进，星是成绩的一部分而不是第五级。
+      并进同一条后，三态切换的高度差为 0，`anim-egg-pop` 的弹入曲线也不会被打断。</div>
+  </div>
+
+  <!-- ============================================================ 2 -->
+  <div class="sec">
+    <div class="sec-h"><span class="no">2</span><h2>课堂任务结算 · 与彩蛋同族的第二张卡</h2>
+      <span class="tag">学生端 · 完成 / 截止</span></div>
+    <p class="note">
+      旧版是一张米白渐变通用卡，跟深蓝彩蛋完全两个世界，学生上一秒还在庆祝、下一秒像收到系统通知。
+      改法：<b>同一套深蓝材质</b>，主视觉换成「完成进度环 + 星数」——
+      全对时环满、金色、带 🏆；没全对时环保留蓝色并显示 <b>k/T</b>，右下的星数照实写（0 星也照实写）。
+    </p>
+
+    <div class="row">
+      <div class="dark-stage" style="flex:1;min-width:620px">
+        <div class="settle" style="height:250px">
+          <div class="top">
+            <div class="arc">
+              <svg width="104" height="104" viewBox="0 0 104 104">
+                <circle cx="52" cy="52" r="45" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="7"/>
+                <circle cx="52" cy="52" r="45" fill="none" stroke="#ffd98a" stroke-width="7"
+                        stroke-linecap="round" stroke-dasharray="283" stroke-dashoffset="0"
+                        transform="rotate(-90 52 52)"/>
+              </svg>
+              <div class="val"><div class="big">🏆</div><div class="sub tnum">3 / 3 全对</div></div>
+            </div>
+            <div class="body">
+              <div class="eyebrow">本轮任务</div>
+              <div class="h">全部完成！</div>
+              <div class="d">本轮 3 题全部满分，<b>奖励拿满</b>。</div>
+              <div class="money">
+                <span class="s">★</span><span class="n tnum">+12</span>
+                <span class="cap3">已存入钱包</span>
+              </div>
+            </div>
+          </div>
+          <div class="mini-grid"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></div>
+          <div class="foot"><span>下一轮的星会继续累加</span><span class="btn">知道了</span></div>
+        </div>
+      </div>
+
+      <div class="dark-stage" style="flex:1;min-width:620px">
+        <div class="settle" style="height:250px">
+          <div class="top">
+            <div class="arc">
+              <svg width="104" height="104" viewBox="0 0 104 104">
+                <circle cx="52" cy="52" r="45" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="7"/>
+                <circle cx="52" cy="52" r="45" fill="none" stroke="#7fa8ff" stroke-width="7"
+                        stroke-linecap="round" stroke-dasharray="283" stroke-dashoffset="142"
+                        transform="rotate(-90 52 52)"/>
+              </svg>
+              <div class="val"><div class="big tnum">2/3</div><div class="sub">限时已到</div></div>
+            </div>
+            <div class="body">
+              <div class="eyebrow">本轮任务</div>
+              <div class="h">本轮结算</div>
+              <div class="d">全对 2 题（67%），按完成比例给你 —— 差一点就满额。</div>
+              <div class="money">
+                <span class="s">★</span><span class="n tnum">+8</span>
+                <span class="cap3">已存入钱包</span>
+              </div>
+            </div>
+          </div>
+          <div class="mini-grid"><i class="on"></i><i class="on"></i><i></i><i></i></div>
+          <div class="foot"><span>下一轮全对，可拿满 12 ★</span><span class="btn">知道了</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row" style="margin-top:18px">
+      <div class="frame" style="flex:1">
+        <div class="cap"><span class="k">文案口径（三句话以内）</span><span class="s">避免长篇解释</span></div>
+        <div class="kv">完成态：<b>全部完成！</b> · 本轮 3 题全部满分，奖励拿满。</div>
+        <div class="kv">结算态：<b>本轮结算</b> · 全对 2 题（67%），按完成比例给你 —— 差一点就满额。</div>
+        <div class="kv">0 星态：<b>本轮结算</b> · 本轮没拿到全对题，这轮没有星；下一轮再冲。</div>
+        <div class="kv">尾注：始终一句「已存入钱包」，不出现「领取 / 待领取」。</div>
+      </div>
+      <div class="frame" style="width:430px">
+        <div class="cap"><span class="k">停留时间与打断</span></div>
+        <div class="kv">自动收起：<b>7 秒</b>（比单题彩蛋长，因为要读两个数字）</div>
+        <div class="kv">顶部 <b>「知道了」</b> 与点击任意处等价；ESC 关闭。</div>
+        <div class="kv">两窗撞车时：<b>先彩蛋（3.8s）→ 再结算</b>，不叠窗、不抢焦点。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================ 3 -->
+  <div class="sec">
+    <div class="sec-h"><span class="no">3</span><h2>教师端下发弹窗 · 从「填三个数」变成「选一个星」</h2>
+      <span class="tag">教师端 · 下发本题/多题</span></div>
+    <p class="note">
+      旧版把「答对 N 题 / 星 / 碎片」三个框塞在一行，右侧再挂两行长提示，视觉上像临时补丁。
+      改法：星数用<b>预设胶囊</b>（8 / 10 / 12 / 15 / 自定义），旁边配一块<b>换算预览</b>——
+      老师不用算，直接看到「全对 12★ / 对 2 题 8★ / 对 1 题 4★」，底栏只留一句「自动到账，学生不用领」。
+    </p>
+
+    <div class="row">
+      <div class="frame" style="flex:none">
+        <div class="cap"><span class="k">下发弹窗 · 新布局</span><span class="pill">660 宽</span></div>
+        <div class="dlg">
+          <div class="hd">
+            <div>
+              <div class="t">下发 3 道题</div>
+              <div class="sub">勾选的题会锁在学生端题目栏，做完自动解锁</div>
+            </div>
+            <div class="x">✕</div>
+          </div>
+          <div class="bd">
+            <div class="field">
+              <div class="lb">限时</div>
+              <div class="chips">
+                <span class="chip">不计时</span>
+                <span class="chip on">5 分钟</span>
+                <span class="chip">10 分钟</span>
+                <span class="chip">15 分钟</span>
+                <span class="chip">自定义</span>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="lb">本轮任务奖励 <span style="font-size:11px;color:var(--ink-faint)">（全对拿满，不做全对按比例）</span></div>
+              <div class="chips">
+                <span class="chip"><span class="s">★</span>8</span>
+                <span class="chip on"><span class="s">★</span>12</span>
+                <span class="chip"><span class="s">★</span>15</span>
+                <span class="chip"><span class="s">★</span>20</span>
+                <input class="numin" value="12" aria-label="自定义星数">
+                <span style="font-size:11.5px;color:var(--ink-faint)">0–50</span>
+              </div>
+            </div>
+
+            <div class="previewbox">
+              <div class="lock">
+                <div class="k">本轮共 3 题</div>
+                <div class="v">全对拿满 <span class="tnum">12 ★</span></div>
+                <div style="font-size:11px;color:var(--ink-faint);margin-top:4px">完成或截止时自动到账</div>
+              </div>
+              <div class="plist">
+                <div class="ln"><span class="row-lbl">对 3 题</span>
+                  <span class="bar"><i style="width:100%"></i></span><span class="st tnum">12★</span></div>
+                <div class="ln"><span class="row-lbl">对 2 题</span>
+                  <span class="bar"><i style="width:67%"></i></span><span class="st tnum">8★</span></div>
+                <div class="ln"><span class="row-lbl">对 1 题</span>
+                  <span class="bar"><i style="width:33%"></i></span><span class="st tnum">4★</span></div>
+              </div>
+            </div>
+
+            <div class="ft" style="margin:14px -20px 0;padding:12px 20px 16px">
+              <span class="tip">星直接进学生钱包，学生端会弹结算窗；不用再点「领取」。</span>
+              <span class="btn-ghost">取消</span>
+              <span class="btn-main">下发并开始计时</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="frame" style="flex:1;min-width:380px">
+        <div class="cap"><span class="k">这次的取舍</span></div>
+        <div class="kv"><b>① 预设代替空白输入</b>：一节课的奖励通常是 8–15 星，给四个常用值，一眼点完；自定义仍保留给特殊课。</div>
+        <div class="kv"><b>② 换算表代替长提示</b>：把 floor 规则做成三条横条，老师不用理解公式。</div>
+        <div class="kv"><b>③ 去掉碎片 / 宠物蛋输入</b>：本轮任务只发星（已拍板），碎片改在商店配置，职责不再混在同一个弹窗。</div>
+        <div class="kv"><b>④ 「答对 N 题」不再可填</b>：N 恒等于本轮题数，少一个可能填错的字段。</div>
+        <div class="legend">※ 学生端「任务」页已删，弹窗里不再出现「达标后在任务页领取」这类引导。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================ 4 -->
+  <div class="sec">
+    <div class="sec-h"><span class="no">4</span><h2>「星」的统一零件与前后对比</h2>
+      <span class="tag">全局规范</span></div>
+    <p class="note">三处出现星的地方共用一枚 <b>StarChip</b>：左侧星形 16px、数字等宽、右侧小字灰色说明。深底用暖金，浅底用 `#b87513` 文字 + `#fff6e2` 底。</p>
+
+    <div class="spec">
+      <div class="speccard">
+        <h4>颜色（沿用现有 token，只补两个暖金）</h4>
+        <div class="swatches">
+          <div class="sw"><div class="c" style="background:#ffd98a"></div><div class="m">深底星<br>#ffd98a</div></div>
+          <div class="sw"><div class="c" style="background:#ffe9b8"></div><div class="m">深底数字<br>#ffe9b8</div></div>
+          <div class="sw"><div class="c" style="background:#e8a33a"></div><div class="m">浅底星<br>#e8a33a</div></div>
+          <div class="sw"><div class="c" style="background:#fff6e2"></div><div class="m">浅底底<br>#fff6e2</div></div>
+        </div>
+        <div class="legend">深底 #ffd98a / #ffe9b8；浅底 #e8a33a / #b87513，底 #fff6e2、边 #f0d49b。</div>
+        <div style="margin-top:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+          <div style="background:linear-gradient(140deg,#1a2947,#2f4a8c);border-radius:9px;padding:10px 12px;display:flex;align-items:center;gap:8px">
+            <span style="font-size:11px;color:#9fb4d8">深底</span>
+            <span class="starchip" style="border-radius:0;background:none;border:0;padding:0">
+              <span class="s">★</span><span class="n tnum">+1</span><span class="cap2 tnum">共 14</span></span>
+          </div>
+          <div style="background:#fff;border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:flex;align-items:center;gap:8px">
+            <span style="font-size:11px;color:var(--ink-faint)">浅底</span>
+            <span style="display:inline-flex;align-items:center;gap:6px;background:var(--gold-soft);border:1px solid var(--gold-line);border-radius:99px;padding:4px 10px">
+              <span style="color:var(--gold);font-size:15px">★</span>
+              <span style="color:var(--gold-deep);font-weight:700;font-size:15px" class="tnum">+12</span>
+              <span style="color:#a9853f;font-size:11.5px">已存入钱包</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="speccard">
+        <h4>尺寸与用法</h4>
+        <div class="kv">高 <b>30px</b>（成绩条内）/ <b>34px</b>（结算卡内），圆角 99 与胶囊同族。</div>
+        <div class="kv">数字 <b>16 / 24px</b>，一律 <b>tabular-nums</b>，避免 1 与 8 宽度跳动。</div>
+        <div class="kv">文案固定三种：<b>共 N★</b>（彩蛋）/ <b>已存入钱包</b>（结算）/ <b>共 N★</b>（状态栏）。</div>
+        <div class="kv">禁用写法：<b>「奖励 +12」</b>「待领取」「已领取」——星不是任务，没有领取动作。</div>
+      </div>
+
+      <div class="speccard" style="min-width:340px">
+        <h4>旧版为什么显得突兀（三处）</h4>
+        <div class="before">
+          <div class="bcard">
+            <div class="t">① 彩蛋窗：星另起一行</div>
+            <div class="old-pill">10 / 10 分 · 用时 1 分 08 秒</div>
+            <div class="old-pill2" style="background:#ffd98a;color:#7a4c07">★ +1 · 共 14</div>
+            <div class="badge">卡片被迫加高 44px</div>
+          </div>
+          <div class="bcard">
+            <div class="t">② 结算窗：米白通用卡</div>
+            <div style="height:34px;border-radius:8px;background:linear-gradient(140deg,#fffdf6,#ffeccd);border:1px solid #f2e2bd"></div>
+            <div class="badge">和深蓝彩蛋不是同一族</div>
+          </div>
+        </div>
+        <div class="legend">第三处：下发弹窗的「答对 N 题 + 星 + 碎片」三输入 → 见第 3 节。</div>
+      </div>
+    </div>
+
+    <div class="callout"><b>落地范围（确认后按此改）：</b>
+      <span style="display:block;margin-top:4px">
+        `CelebrationOverlay.tsx` 成绩条合并星 · 新增 `StarChip` 组件 · `TaskSettleOverlay.tsx` 换深蓝卡（环 + 星 + 迷你进度）· `StudentMain.tsx` 下发弹窗（胶囊 + 换算预览）·
+        不改任何接口与结算逻辑，纯视觉与布局。
+      </span>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+

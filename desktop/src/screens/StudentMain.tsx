@@ -2379,39 +2379,59 @@ export default function StudentMain({ mode = "student", offline = false, progres
               </div>
             </div>
 
-            {/* 本轮任务奖励（★ 5.8.7：只填总星数） */}
+            {/* 本轮任务奖励（★ 5.8.8：预设星胶囊 + 换算预览，不再让学生/老师心算） */}
             <div className="rounded-[9px] border border-line bg-card-alt p-2.5">
               <div className="mb-1.5 flex items-center gap-2">
                 <span className="text-[12.5px] font-medium">本轮任务奖励</span>
                 <Badge tone="warn">可选</Badge>
                 <span className="text-[11px] text-ink-faint">
-                  只统计这批下发的题
+                  只统计这批下发的题 · 全对拿满，做对一部分按比例
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[12px] text-ink-sub">全对</span>
-                <span className="tnum rounded-[6px] border border-line bg-card px-2 py-0.5 text-[12px]">
-                  {pendingAssignRef.current.length} 题
-                </span>
-                <span className="text-[12px] text-ink-sub">得</span>
-                <input type="number" min={0} max={50} placeholder="星"
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[0, 8, 10, 12, 15, 20].map((s) => (
+                  <button key={s} type="button"
+                    onClick={() => setDlgStars(s === 0 ? "" : s)}
+                    className={cn("h-7 rounded-[7px] border px-2.5 text-[12px] tnum",
+                      Number(dlgStars) === s && !(s === 0 && dlgStars === "")
+                        ? "border-brand bg-brand-soft text-brand-dark"
+                        : "border-line text-ink-sub hover:border-brand/40")}>
+                    {s === 0 ? "不发星" : `${s} ★`}
+                  </button>
+                ))}
+                <input type="number" min={0} max={50} placeholder="自定"
                   value={dlgStars}
                   onChange={(e) => setDlgStars(e.target.value === "" ? "" : Number(e.target.value))}
-                  className="h-7 w-[66px] rounded-[7px] border border-line px-2 text-center text-[12px] outline-none focus:border-brand" />
-                <span className="text-[12px] text-ink-sub">星（0–50）</span>
+                  className="h-7 w-[64px] rounded-[7px] border border-line px-2 text-center text-[12px] outline-none focus:border-brand"
+                  aria-label="本轮总星数" />
+                <span className="text-[11px] text-ink-faint">0–50</span>
               </div>
-              <div className="mt-1.5 text-[10.5px] leading-4 text-ink-faint">
+              <div className="mt-2 space-y-1 rounded-[7px] bg-card px-2.5 py-2 text-[10.5px] leading-4">
                 {Number(dlgStars) > 0 ? (
                   <>
-                    全对拿满 <b className="text-ink">{Number(dlgStars)} ★</b>；只做对一部分
-                    按比例给（如对 3/{pendingAssignRef.current.length} 题 ≈{" "}
-                    <b className="text-ink">
-                      {Math.floor((Number(dlgStars) * 3) / Math.max(1, pendingAssignRef.current.length))} ★
-                    </b>
-                    ）。完成或限时到点<b className="text-ink">自动到账</b>，学生端会弹结算窗。
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-[86px] shrink-0 text-ink-faint">全对（{pendingAssignRef.current.length} 题）</span>
+                      <b className="tnum text-ink">{Number(dlgStars)} ★</b>
+                      <span className="text-ink-faint">直接拿满</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-[86px] shrink-0 text-ink-faint">对一半</span>
+                      <b className="tnum text-ink">
+                        {Math.floor((Number(dlgStars) * Math.ceil(pendingAssignRef.current.length / 2)) / Math.max(1, pendingAssignRef.current.length))} ★
+                      </b>
+                      <span className="text-ink-faint">按 floor(总星 × 全对题数 ÷ 题量)</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-[86px] shrink-0 text-ink-faint">全错 / 没交</span>
+                      <b className="tnum text-ink">0 ★</b>
+                      <span className="text-ink-faint">不扣已有的星</span>
+                    </div>
+                    <div className="pt-0.5 text-ink-faint">
+                      完成或限时到点<b className="text-ink">自动结算进钱包</b>，学生端弹结算窗；单题彩蛋星另算、可叠加。
+                    </div>
                   </>
                 ) : (
-                  "留空 = 只下发题目、不发星。填了总星数后，完成或截止时自动结算到账。"
+                  "留空 = 只下发题目、不发星。选了星数后，完成或截止时自动结算到账。"
                 )}
               </div>
             </div>

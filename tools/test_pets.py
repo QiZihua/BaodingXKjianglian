@@ -281,7 +281,8 @@ def main():
     a2 = d.pet_draw(KL, "王五", "stars", "req-1")
     assert a1["ok"] and not a1.get("duplicate")
     assert a2.get("duplicate") and a2["cost"] == 0
-    assert d.pet_wallet(KL, "王五")["points"] == p0 - 4
+    # 5.8.8：单抽价改由内置常量决定（默认 10★），断言不再写死 4
+    assert d.pet_wallet(KL, "王五")["points"] == p0 - d.pet_config()["box_cost_stars"]
     # S16：支付方式非法直接拒，不能"悄悄按碎片扣"
     assert d.pet_draw(KL, "王五", "gift")["error"] == "BAD_PAY"
     # S9（兑换）：同一 reqId 只扣一次碎片、只生成一张券

@@ -312,11 +312,12 @@ def teacher_pet_config():
 
 @router.put("/teacher/pet/config")
 def teacher_pet_config_put(body: dict):
-    result = teacher_db().pet_set_config(body or {}, "teacher")
-    if not result.get("ok"):
-        return _fail("BAD_CONFIG",
-                     "规则参数不合法：%s" % (result.get("field") or "请检查数值范围"))
-    return {"ok": True, "data": result["data"]}
+    """★ 5.8.8：经济参数已内置（`src/pet_rules.py`），教师端只读。
+
+    保留路由只为兼容老前端：任何写入一律拒绝，避免"这台机器改过、那台没改"
+    导致同一年级两个班的抽卡价不一样。要改数值只能发新版本。
+    """
+    return _fail("LOCKED", "经济规则已内置，教师端仅展示；如需调整请更新版本")
 
 
 @router.post("/teacher/pet/grant")

@@ -204,6 +204,13 @@ class TeacherDB:
             _features.seed_defaults(self)
         except Exception:  # noqa: BLE001
             pass
+        # ★ 5.8.8：经济参数 / 商品 / 羁绊全部内置。这里按版本号把常量覆盖进老库，
+        #   老师以前改过的数值不再生效（教师端只剩展示 + 功能开关）。
+        try:
+            from src import pet_rules as _rules
+            _rules.apply_builtin(self)
+        except Exception:  # noqa: BLE001
+            pass
 
     # ---------------- 写事务看门狗（2026-12-10 事故的兜底） ----------------
     def _start_txn_watch(self) -> None:
