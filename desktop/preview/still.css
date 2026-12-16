@@ -1,0 +1,23 @@
+/* 截图用静帧模式：动效压到 0 且 fill-mode:both，截图落在终帧。
+   组件的配色、层级、文案全部照旧，只是不跑动画，保证截图稳定。 */
+*, *::before, *::after {
+  animation-duration: 0.001s !important;
+  animation-delay: 0s !important;
+  animation-fill-mode: both !important;
+  transition-duration: 0.001s !important;
+}
+
+/* 圆环描边 / 对勾这两段靠 stroke-dashoffset 与 opacity 收尾，
+   在 0.001s 的极端时长下个别浏览器会停在起始帧，这里直接钉到终帧。 */
+.anim-egg-ring { stroke-dashoffset: 0 !important; }
+.anim-egg-tick { opacity: 1 !important; transform: none !important; }
+.anim-egg-out { opacity: 1 !important; }
+.anim-egg-mask-out { opacity: 1 !important; }
+
+/* 浮层本身是 position:fixed（真实运行时盖住整个学生端窗口）。
+   舞台用 transform 建立一个包含块，fixed 就只覆盖自己那一格，
+   于是 4 张卡可以并排铺开截图，且不会被视口尺寸带偏。 */
+.stage {
+  position: relative;
+  transform: translateZ(0);
+}
