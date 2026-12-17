@@ -7,9 +7,9 @@ import Modal from "@/components/Modal";
 import HelpDialog from "@/components/HelpDialog";
 import IdentityDialog from "@/components/IdentityDialog";
 import ReportDialog from "@/components/ReportDialog";
-import CelebrationOverlay, { type EggStar } from "@/components/CelebrationOverlay";
-import TaskSettleOverlay from "@/components/TaskSettleOverlay";
-import type { TaskSettleItem } from "@/lib/apiPets";
+import CeremonyLayer from "@/components/student/CeremonyLayer";
+import { useCeremony } from "@/features/student/useCeremony";
+import { useAssign } from "@/features/student/useAssign";
 import Empty from "@/components/ui/Empty";
 import { Drawer, useToast } from "@/components/ui/feedback";
 import GroupRaceRail from "@/components/GroupRaceRail";
@@ -35,10 +35,8 @@ import {
 } from "@/lib/api";
 import { invoke, isShell, isTeachWindow, type FloatQuestion } from "@/lib/tauri";
 import { awaitTask, teachApi } from "@/lib/api";
-import { teacherApi } from "@/lib/teacherApi";
 import { fmtClock } from "@/components/Countdown";
 import CountdownFloat from "@/components/CountdownFloat";
-import type { AssignState } from "@/lib/api";
 import { useLiveEvents } from "@/lib/live";
 import { MOCK_REPORT, mockQuestion } from "@/lib/mock";
 import { useKernel } from "@/lib/useKernel";
@@ -159,19 +157,11 @@ export default function StudentMain({ mode = "student", offline = false, progres
   const demoEgg =
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("egg") === "mock";
-  const [celebrate, setCelebrate] = useState<GradeReport | null>(
-    demoEgg ? EGG_DEMO_REPORT : null,
-  );
-  /* ★ 5.8.7 本题彩蛋星三态：判分在本机、加星在教师端，两者异步。
-     判完先显示「结算中…」，钱包涨了翻成「★ +1 · 共 N★」，
-     一直没涨（离线 / 重复交卷）就转成「已记录，连上后到账」。 */
-  const [eggStar, setEggStar] = useState<EggStar | null>(null);
-  /* ★ 5.8.7 本轮任务结算播报：教师端算好在轮询里带回来，这里一次弹一个。
-     宠物面板的「任务」页已删除，学生只在这个窗里知道"本轮拿了多少星"。 */
-  const [settle, setSettle] = useState<TaskSettleItem | null>(null);
-  const settleQueue = useRef<TaskSettleItem[]>([]);
-  const celebrateRef = useRef<GradeReport | null>(null);
-  useEffect(() => { celebrateRef.current = celebrate; }, [celebrate]);
+  /* 彩蛋 + 本轮结算：状态与排队规则搬到 features/student/useCeremony.ts，
+     渲染层互斥在 components/student/CeremonyLayer.tsx（见两处文件头注释） */
+  const {
+    celebrate, setCelebrate, eggStar, setEggStar, settle, closeCelebrate, closeSettle,
+  } = useCeremony({ offline: isOffline, demoEgg: demoEgg ? EGG_DEMO_REPORT : null });
   /** 上一次判分的用时文案（底部步骤条要显示，关掉报告窗后也还在） */
   const [lastTimeText, setLastTimeText] = useState("");  const [records, setRecords] = useState<Records | null>(null);
 
@@ -230,45 +220,6 @@ export default function StudentMain({ mode = "student", offline = false, progres
   const [helpBusy, setHelpBusy] = useState(false);
   const [helpErr, setHelpErr] = useState<string | null>(null);
 
-  /* ---------------- 本轮任务结算播报（★ 5.8.7）----------------
-     教师端把结算结果放在轮询回包里（取走即置"已播"），这里 4 秒取一次。
-     一次只弹一个：弹窗开着时先排队，关掉再弹下一个，不叠窗。
-     彩蛋层还在（刚判完满分那题）时也先压住 —— 两个窗叠一起学生会懵。 */
-  const closeSettle = useCallback(() => {
-    setSettle(settleQueue.current.shift() ?? null);
-  }, []);
-
-  useEffect(() => {
-    if (isOffline) return;
-    let alive = true;
-    const tick = async () => {
-      if (!alive) return;
-      try {
-        const items = await petApi.taskSettle();
-        if (items.length) settleQueue.current.push(...items);
-      } catch {
-        return;                 // 内核重启 / 教师端离线：下一轮再取
-      }
-      setSettle((cur) => {
-        if (cur) return cur;
-        if (celebrateRef.current) return cur;   // 让彩蛋窗先说完
-        return settleQueue.current.shift() ?? null;
-      });
-    };
-    void tick();
-    const t = window.setInterval(() => { void tick(); }, 4000);
-    return () => {
-      alive = false;
-      window.clearInterval(t);
-    };
-  }, [isOffline]);
-
-  /* 彩蛋关掉后，把排队中的结算补弹出来（否则要等下一轮 4 秒） */
-  useEffect(() => {
-    if (celebrate) return;
-    setSettle((cur) => cur ?? (settleQueue.current.shift() ?? null));
-  }, [celebrate]);
-
   /* ---------------- 关于（3.x 的「设置」改名而来）---------------- */
   const [aboutOpen, setAboutOpen] = useState(false);
   const [petOpen, setPetOpen] = useState(false);
@@ -287,157 +238,27 @@ export default function StudentMain({ mode = "student", offline = false, progres
      老师讲完一题，点「下发本题给全班」→ 学生端题目栏**只显示**这批题。
      内核侧：core/routers/profile.py 的 on_assign 回调在教室呼叫轮询里拿到，
      存到 core/routers/assign.py，再由 GET /api/assign 暴露给前端。 */
-  const [assign, setAssign] = useState<AssignState>({
-    ids: [],
-    done: 0,
-    total: 0,
-    ts: 0,
-  });
-  const [assignBusy, setAssignBusy] = useState(false);
-
-  /* ★ 讲题模式的多选下发（对齐 3.x teach.py：左边题目树带复选框、可勾整组，
-     勾几道就下发几道 —— 一题也可以，几题也可以）。
-     不勾任何题时，按钮退回"下发当前这道题"的老行为。 */
-  const [picked, setPicked] = useState<number[]>([]);
-  /* ★ 5.1.1 下发计时：单题预设从内核拿（不在前端写死 180/120），
-     手改值 customSec 为 null 时 = 按题型自动 */
-  const [presets, setPresets] = useState<{ op: number; choice: number }>({
-    op: 180,
-    choice: 120,
-  });
-  const [customMin, setCustomMin] = useState<number | null>(null);
-  const [timerEdit, setTimerEdit] = useState(false);
-  /* ★ 5.7.0：下发弹窗 —— 任务与下发合并（方案 B）。
-     点「下发」先弹窗：确认题数、选限时、可手填达标奖励；确认后一次完成
-     "推题 + 限时 + 建任务（绑定本批）"，不再有独立的任务入口。 */
-  const [assignDlg, setAssignDlg] = useState(false);
-  const [dlgMin, setDlgMin] = useState<number | null>(null);
-  /* ★ 5.8.7：弹窗只填一个"本轮总星数"。本轮题数 T 就是下发的题数，
-     全对拿满 S，没全对按 floor(S×全对题数/T) 结算（见 docs/5.8.7 §2）。 */
-  const [dlgStars, setDlgStars] = useState<number | "">("");
-  const togglePick = (id: number) =>
-    setPicked((ks) => (ks.includes(id) ? ks.filter((k) => k !== id) : [...ks, id]));
-  useEffect(() => {
-    if (!isTeach || !live) return;
-    let alive = true;
-    (async () => {
-      try {
-        const r = await teacherApi.timerPresets();
-        if (alive && r) setPresets({ op: r.op_sec || 180, choice: r.choice_sec || 120 });
-      } catch {
-        /* 读不到就用默认 3′/2′，不影响下发 */
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [isTeach, live]);
-
-  /** qid → 科目 key（判断"这题算操作题还是选择判断"） */
-  const subjectOf = useCallback(
-    (qid: number) => {
-      for (const g of tree.groups) {
-        if (g.questions.some((q) => q.id === qid)) return g.key;
-      }
-      return "";
+  /* 下发状态、勾题、限时、弹窗星数：全在 features/student/useAssign.ts
+     （含"失败退避重试 + 区分内核重启"的两段注释，别在本文件重写） */
+  const {
+    assign, assignBusy, setAssignBusy, picked, setPicked,
+    customMin, setCustomMin, timerEdit, setTimerEdit,
+    assignDlg, setAssignDlg, dlgMin, setDlgMin, dlgStars, setDlgStars,
+    togglePick, togglePickGroup, autoSec, planSec, pendingAssignRef, loadAssign,
+  } = useAssign({
+    live,
+    isOffline,
+    isTeach,
+    tree,
+    sel,
+    openQuestion: setSel,
+    api: A,
+    toastApi,
+    warnOnce,
+    clearWarn: (k) => {
+      warnedRef.current.delete(k);
     },
-    [tree.groups],
-  );
-
-  /** 本轮自动时长（秒）：按勾选题型累加；一道没勾时按当前打开的题算 */
-  const autoSec = useMemo(() => {
-    const ids = picked.length ? picked : sel !== null ? [sel] : [];
-    let sec = 0;
-    for (const id of ids) {
-      const k = subjectOf(id);
-      sec += k === "single" || k === "judge" ? presets.choice : presets.op;
-    }
-    return sec;
-  }, [picked, sel, subjectOf, presets]);
-
-  /** 实际要下发的秒数：手改为空 = 自动；0 = 不计时 */
-  const planSec = customMin === null ? autoSec : Math.round(customMin * 60);
-
-  const togglePickGroup = (ids: number[]) =>
-    setPicked((ks) =>
-      ids.every((i) => ks.includes(i))
-        ? ks.filter((k) => !ids.includes(k))
-        : Array.from(new Set([...ks, ...ids])),
-    );
-
-  /* 上次下发的题号串：只在「新一批题」时主动通知学生（原来只有状态栏一行字，
-     学生完全感知不到老师下发了题）。 */
-  const prevAssign = useRef("");
-  /* ★ 下发状态读取失败要**自动重试**，不能只提示一次就作罢。
-     现场反馈（2026-12-10 之后）：刚打开软件时偶发「下发状态暂时读不到，
-     题目栏可能不是最新」。根因是启动竞态 —— 壳把前端拉起后，内核还在加载
-     355 题题库（机房老机器 3~10 秒），这时 /api/assign 偶尔接不上。
-     旧实现失败一次就只弹个警告、再也不重试：学生端又没有兜底轮询
-     （只有讲题页才 5 秒刷），于是一旦这次失败，题目栏就一直停着不动，
-     直到老师重新下发触发 WS 事件为止。
-     现在：失败按 1.5/3/6 秒退避重试 3 次，全部失败才提示一次，
-     并且提示文案说明会自己恢复，学生不用去找老师。 */
-  const loadAssignRef = useRef<(attempt?: number) => void>(() => {});
-  /* ★ 5.7.0：下发弹窗打开时，把待下发的题号暂存在这里（弹窗确认后取用） */
-  const pendingAssignRef = useRef<number[]>([]);
-  /** 连续失败次数（跨轮询周期累计，成功即清零） */
-  const assignFails = useRef(0);
-  const loadAssign = useCallback(async (attempt = 0) => {
-    if (!live || isOffline) return;
-    try {
-      const a = await A.assign();
-      const ids = a.ids ?? [];
-      const key = ids.join(",");
-      if (key && key !== prevAssign.current) {
-        toastApi.push({
-          message: `老师下发了 ${ids.length} 道题`,
-          tone: "info",
-          action: { label: "查看第一题", onClick: () => setSel(ids[0]) },
-        });
-      }
-      prevAssign.current = key;
-      setAssign(a);
-      assignFails.current = 0;
-      warnedRef.current.delete("assign");   // 恢复正常后允许下次故障再提示
-    } catch (e) {
-      /* ★ 5.5.2：先分清「内核正在重启」和「真出问题」。
-         看门狗在 25 秒未就绪时会换掉内核，换的那几秒里**所有**请求都会抛 OFFLINE。
-         旧逻辑不分原因：失败就退避重试 3 次、然后弹「下发状态读不到」——
-         等于每次内核重启都给老师弹一次，这正是真机上「偶尔弹」的来源。
-         内核重启是系统自己的事，兜底轮询会自动接上，不该打扰上课。 */
-      const offline = e instanceof ApiError && e.code === "OFFLINE";
-      if (offline) {
-        assignFails.current = 0;   // 不算失败：是内核在换，等它回来
-        return;
-      }
-      if (attempt < 1) {           // 瞬时不稳（丢包 / 单次超时）：快重试一次就够
-        window.setTimeout(() => loadAssignRef.current(attempt + 1), 1500);
-        return;
-      }
-      assignFails.current += 1;
-      /* 要连续 3 个轮询周期（讲题页约 15 秒、学生端约 30 秒）都失败才提示，
-         避免一次抖动就弹。 */
-      if (assignFails.current >= 3) {
-        warnOnce("assign", "下发状态暂时读不到，题目栏可能稍后自动更新");
-      }
-    }
-  }, [live, isOffline, A, toastApi, warnOnce]);
-
-  useEffect(() => {
-    loadAssignRef.current = (attempt?: number) => void loadAssign(attempt);
-  }, [loadAssign]);
-
-  useEffect(() => {
-    void loadAssign();
-    /* ★ 兜底轮询：讲题页 5 秒（它在顶栏点了「结束下发」要立刻看到按钮变灰）；
-       普通学生端 10 秒 —— 学生端原来完全靠 WS 推送，事件一旦丢
-       （内核重启、切换网络、托盘隐藏后恢复）题目栏就再也不会自愈。
-       本机接口开销可忽略，换来的是"永远能自己追上老师的状态"。 */
-    const gap = isTeach ? 5000 : 10000;
-    const t = window.setInterval(() => void loadAssign(), gap);
-    return () => window.clearInterval(t);
-  }, [loadAssign, isTeach]);
-
+  });
   /* 「重置本题」二次确认（会清掉这道题的成绩记录） */
   const [resetAsk, setResetAsk] = useState(false);
 
@@ -2247,23 +2068,16 @@ export default function StudentMain({ mode = "student", offline = false, progres
         <ReportDialog report={report} live={live} />
       </Drawer>
 
-      {/* 彩蛋：与评分详情完全分开的独立庆祝层 */}
-      <CelebrationOverlay
-        report={celebrate}
+      {/* 彩蛋 + 本轮任务结算：互斥规则只在 CeremonyLayer 里写一次 */}
+      <CeremonyLayer
+        celebrate={celebrate}
+        eggStar={eggStar}
+        settle={settle}
         points={points}
-        star={eggStar}
-        /* ?egg=mock 评审钩子常驻；真实判分 3.8 秒自动收起 */
         persist={demoEgg}
-        onClose={() => { setCelebrate(null); setEggStar(null); }}
+        onCloseCelebrate={closeCelebrate}
+        onCloseSettle={closeSettle}
       />
-
-      {/* ★ 5.8.9 本轮任务结算：完成=恭喜拿满，未完成=鼓励 + 按比例到的星。
-          item 在彩蛋窗开着时一律传 null —— 5.8.7 只用 ref 判断"彩蛋在不在"，
-          而 ref 要等渲染提交后才更新：最后一题触发彩蛋、同时轮询刚好取回
-          本轮结算时，两个 setState 落在同一批，ref 还是 null，两张卡会同时出现
-          （结算卡在彩蛋下面，3.8 秒后彩蛋一收，它已经烧掉一半停留时间）。
-          改成渲染层互斥：彩蛋在 → 结算不渲染也不计时；彩蛋收 → 重新计满 7 秒。 */}
-      <TaskSettleOverlay item={celebrate ? null : settle} onClose={closeSettle} />
 
       {/* 登记 / 修改班级姓名（启动必弹；双击班级姓名可改） */}
       {!isOffline && identityOpen && (
