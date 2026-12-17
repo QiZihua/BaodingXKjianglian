@@ -10,11 +10,12 @@
  * 前端只做筛选与呈现，不自己算错误率、不自己判断达标。
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Badge, Button, Select, TextInput } from "@/components/ui/kit";
 import Empty from "@/components/ui/Empty";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
+import { POLL, usePolling } from "@/lib/poll";
 import { klassLabel } from "@/lib/format";
 import { ApiError } from "@/lib/api";
 import { teacherApi, type TeacherFilter } from "@/lib/teacherApi";
@@ -28,7 +29,6 @@ type Tab = "byQ" | "byPerson";
 type SortKey = "students" | "rate" | "qid";
 type PersonChip = "all" | "below" | "zero";
 
-const REFRESH_GAP = 5000;
 /** 按人 Tab 每行显示的错题 chip 数：chip 里带短题面后变宽，3 个刚好一行放得下 */
 const WRONG_CHIPS_PER_ROW = 3;
 
@@ -104,12 +104,8 @@ export default function WrongPage({
     }
   }, [filter]);
 
-  useEffect(() => {
-    void refresh();
-    /* 内核每 5 秒也在刷主界面；错题页自己拉一次，避免讲评时数据停在上节课。 */
-    const t = window.setInterval(() => void refresh(true), REFRESH_GAP);
-    return () => window.clearInterval(t);
-  }, [refresh]);
+  /* 内核每 5 秒也在刷主界面；错题页自己拉一次，避免讲评时数据停在上节课。 */
+  usePolling(() => refresh(true), POLL.session, { onMount: () => refresh() });
 
   const subjects = useMemo(() => {
     const s = new Set<string>();

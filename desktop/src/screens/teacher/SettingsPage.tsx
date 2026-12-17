@@ -15,6 +15,7 @@ import { Badge, Button, Card, Tabs, TextInput } from "@/components/ui/kit";
 import { Alert } from "@/components/ui/feedback";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { cn } from "@/lib/cn";
+import { POLL, usePolling } from "@/lib/poll";
 import { ApiError } from "@/lib/api";
 import { teacherApi } from "@/lib/teacherApi";
 import { invoke, isShell } from "@/lib/tauri";
@@ -207,11 +208,8 @@ function DiagCard() {
     }
   };
 
-  useEffect(() => {
-    void load();
-    const t = setInterval(() => void load(), 10000);   // 10 秒一轮，故障时能自己变红
-    return () => clearInterval(t);
-  }, []);
+  /* 10 秒一轮，故障时能自己变红 */
+  usePolling(load, POLL.config);
 
   const dbLocked = !!(d?.db?.details ?? []).some((x) => x.write_txn_open);
   const recovered = (d?.db?.details ?? []).reduce((n, x) => n + (x.txn_recoveries || 0), 0);

@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Checkbox, TextInput } from "@/components/ui/kit";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
+import { POLL, usePolling } from "@/lib/poll";
 import { klassLabel } from "@/lib/format";
 import { ApiError } from "@/lib/api";
 import { teacherApi, type TeacherFilter } from "@/lib/teacherApi";
@@ -28,7 +29,6 @@ import Empty from "@/components/ui/Empty";
 import KpointMapDialog from "@/components/KpointMapDialog";
 import IdentityMergeDialog from "@/components/IdentityMergeDialog";
 
-const REFRESH_GAP = 15000;
 const HOTSPOT_LIMIT = 12;
 const MATRIX_LIMIT = 8;
 
@@ -287,11 +287,7 @@ export default function LearnPage({
     setLoading(!!klass);
   }, [klass]);
 
-  useEffect(() => {
-    void loadAll();
-    const t = window.setInterval(() => void loadAll(true), REFRESH_GAP);
-    return () => window.clearInterval(t);
-  }, [loadAll]);
+  usePolling(() => loadAll(true), POLL.page, { onMount: () => loadAll() });
 
   const students = overview?.students ?? [];
   const domains = overview?.domains ?? [];

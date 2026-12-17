@@ -20,12 +20,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, TextInput } from "@/components/ui/kit";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
+import { POLL, usePolling } from "@/lib/poll";
 import { klassLabel } from "@/lib/format";
 import { ApiError, api, type BankTree, type SubjectGroup, type QuestionBrief } from "@/lib/api";
 import { teacherApi } from "@/lib/teacherApi";
 import type { TeachProgress } from "@/lib/apiTeacher";
 
-const REFRESH_GAP = 15000;
 const FOLD_ROWS = 10;
 const OP_KEYS = ["word", "excel", "ppt", "win", "net"];
 
@@ -123,11 +123,7 @@ export default function ProgressPage({
     }
   }, []);
 
-  useEffect(() => {
-    void load();
-    const t = window.setInterval(() => void load(true), REFRESH_GAP);
-    return () => window.clearInterval(t);
-  }, [load]);
+  usePolling(() => load(true), POLL.page, { onMount: () => load() });
 
   useEffect(() => {
     if (inClass && sessionKlass) {

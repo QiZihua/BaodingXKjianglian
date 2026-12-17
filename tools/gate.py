@@ -1,0 +1,82 @@
+# -*- coding: utf-8 -*-
+"""出包门禁（5.9.0 P3）
+
+一条命令回答"现在能不能出包"，把以前靠记忆串的几步收成一次：
+
+    1. 版本一致      tools/sync_version.py --check      （六处真源不许漂）
+    2. 前端类型      npx tsc -b                          （desktop/）
+    3. 后端回归      tools/test_all.py                   （21 套，含金标）
+    4. 宠物端到端    tools/e2e_pets.py                   （10 项）
+    5. 文档一致      tools/check_docs.py                 （路由/表数/版本口径）
+
+用法：
+    python tools/gate.py             # 跑全部，末尾给结论
+    python tools/gate.py --quick     # 跳过回归（只查版本/类型/文档），改前端时用
+
+节点路径：优先用环境变量 XK_NODE_DIR 指向的目录，其次 PATH 里的 npx。
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PY = sys.executable
+
+
+def _run(name: str, args: list[str], cwd: Path, tail: int = 6, timeout: int = 1800) -> tuple[bool, str]:
+    started = time.time()
+    try:
+        proc = subprocess.run(
+            args, cwd=str(cwd), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=timeout,
+            env=dict(os.environ, PYTHONPATH=str(ROOT)),
+        )
+    except FileNotFoundError as exc:
+        return False, f"{name}: 找不到命令 {args[0]}（{exc}）"
+    except subprocess.TimeoutExpired:
+        return False, f"{name}: 超时（>{timeout}s）"
+    out = (proc.stdout or "") + (proc.stderr or "")
+    lines = [ln for ln in out.strip().splitlines() if ln.strip()]
+    took = time.time() - started
+    ok = proc.returncode == 0
+    body = "\n".join(lines[-tail:]) if lines else "(无输出)"
+    return ok, f"{name}  {'OK' if ok else 'FAIL'}  {took:.0f}s\n{body}"
+
+
+def main(argv: list[str]) -> int:
+    quick = "--quick" in argv
+    node_dir = os.environ.get("XK_NODE_DIR", "")
+    npx = str(Path(node_dir) / "npx.cmd") if node_dir and (Path(node_dir) / "npx.cmd").exists() else "npx"
+
+    steps: list[tuple[str, list[str], Path]] = [
+        ("1/5 版本一致", [PY, "tools/sync_version.py", "--check"], ROOT),
+        ("2/5 前端类型", [npx, "tsc", "-b"], ROOT / "desktop"),
+    ]
+    if not quick:
+        steps += [
+            ("3/5 后端回归", [PY, "tools/test_all.py"], ROOT),
+            ("4/5 宠物端到端", [PY, "tools/e2e_pets.py"], ROOT),
+        ]
+    steps.append((f"{len(steps) + 1}/5 文档一致", [PY, "tools/check_docs.py"], ROOT))
+
+    failed: list[str] = []
+    for name, args, cwd in steps:
+        ok, report = _run(name, args, cwd)
+        print(report)
+        print("-" * 60)
+        if not ok:
+            failed.append(name)
+
+    if failed:
+        print("结论：不能出包 —— 未通过：" + "、".join(failed))
+        return 1
+    print("结论：可以出包" + ("（--quick 模式，未跑回归）" if quick else "（全部通过）"))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

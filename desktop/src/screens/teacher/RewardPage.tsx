@@ -13,6 +13,7 @@ import { Badge, Button, Card, Select, TextArea, TextInput } from "@/components/u
 import Empty from "@/components/ui/Empty";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
+import { POLL, usePolling } from "@/lib/poll";
 import { seatInfoOf } from "@/screens/teacher/students/StuCard";
 import { ApiError } from "@/lib/api";
 import { teacherApi } from "@/lib/teacherApi";
@@ -190,11 +191,7 @@ export default function RewardPage({
     return () => { alive = false; };
   }, [kind, catalog.length]);
 
-  useEffect(() => {
-    void loadHistory();
-    const t = window.setInterval(() => void loadHistory(true), 4000);
-    return () => window.clearInterval(t);
-  }, [loadHistory]);
+  usePolling(() => loadHistory(true), POLL.event, { onMount: () => loadHistory() });
 
   const groups = layout.groups;
   const visible = useMemo(() => {

@@ -21,6 +21,7 @@ import { Tooltip } from "@/components/ui/feedback";
 import { useToast } from "@/components/ui/feedback";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { useToggleFlag } from "@/lib/useToggleFlag";
 import RosterDrawer from "@/components/teacher/RosterDrawer";
 import Modal from "@/components/Modal";
 import { BellIcon } from "@/components/icons";
@@ -188,15 +189,21 @@ export default function StudentsPage({
   /* ---------------- 课堂扣分（只扣分，一人扣分全组连坐） ---------------- */
   const [deductions, setDeductions] = useState<TeacherDeduction[]>([]);
 
-  /* 小组竞赛（L2 开始/结束竞赛）：开着学生端右栏才出现，关掉即恢复原样 */
-  const [raceOn, setRaceOn] = useState(false);
-  const [raceBusy, setRaceBusy] = useState(false);
+  /* 小组竞赛（L2 开始/结束竞赛）：开着学生端右栏才出现，关掉即恢复原样。
+     两个开关都走 lib/useToggleFlag（本地真源 + 乐观更新 + 回包确认 + 失败回滚），
+     与宠物权限开关共用一份实现，不再各写一套。 */
+  const groupModeFlag = useToggleFlag(false, (next) => teacherApi.setGroupMode(next));
+  const raceFlag = useToggleFlag(false, (next) => teacherApi.setGroupRace(next));
   /* 开关的操作回执（4 秒后自动消失，不占地方） */
   const [raceMsg, setRaceMsg] = useState("");
-  /* ★ 分组模式总开关（L0/L1）：开着分组页才可操作；WS 实时同步两端 */
-  const [groupMode, setGroupMode] = useState(false);
-  const [groupModeBusy, setGroupModeBusy] = useState(false);
   const [groupModeMsg, setGroupModeMsg] = useState("");
+  /* 兼容旧引用：读值走 flag.on，外部同步（WS 事件 / 首次读盘）走 flag.sync */
+  const groupMode = groupModeFlag.on;
+  const groupModeBusy = groupModeFlag.busy;
+  const setGroupMode = (v: boolean) => groupModeFlag.sync(v);
+  const raceOn = raceFlag.on;
+  const raceBusy = raceFlag.busy;
+  const setRaceOn = (v: boolean) => raceFlag.sync(v);
   const [groupsDirty, setGroupsDirty] = useState(false);
   const [reviewGroup, setReviewGroup] = useState<GroupAction | null>(null);
   const [reviewLevel, setReviewLevel] = useState("");
@@ -253,36 +260,21 @@ export default function StudentsPage({
 
   /* 分组模式总开关（两级语义：开模式 ≠ 开竞赛；竞赛要再点一次） */
   const toggleGroupMode = async () => {
-    const next = !groupMode;
-    setGroupMode(next);
-    setGroupModeBusy(true);
-    try {
-      const r = await teacherApi.setGroupMode(next);
-      setGroupModeMsg(r.message || "");
-    } catch {
-      setGroupMode(!next);
-      setGroupModeMsg("开关没生效：内核没连上");
-    } finally {
-      setGroupModeBusy(false);
-    }
+    const r = await groupModeFlag.toggle(!groupMode);
+    const msg = r.ok
+      ? ((r.value as { message?: string })?.message || "")
+      : "开关没生效：内核没连上";
+    setGroupModeMsg(msg);
     window.setTimeout(() => setGroupModeMsg(""), 4000);
   };
 
   /* 开始 / 结束竞赛（只在分组模式已开时可点） */
   const toggleRace = async () => {
-    if (raceBusy) return;
-    const next = !raceOn;
-    setRaceOn(next);
-    setRaceBusy(true);
-    try {
-      const r = await teacherApi.setGroupRace(next);
-      setRaceMsg(r.message || "");
-    } catch {
-      setRaceOn(!next);
-      setRaceMsg("竞赛开关没生效：内核没连上");
-    } finally {
-      setRaceBusy(false);
-    }
+    const r = await raceFlag.toggle(!raceOn);
+    const msg = r.ok
+      ? ((r.value as { message?: string })?.message || "")
+      : "竞赛开关没生效：内核没连上";
+    setRaceMsg(msg);
     window.setTimeout(() => setRaceMsg(""), 4000);
   };
 

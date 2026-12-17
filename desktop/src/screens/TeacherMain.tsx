@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLiveEvents } from "@/lib/live";
+import { POLL, usePolling } from "@/lib/poll";
 import { Badge, Button, Select, TextInput } from "@/components/ui/kit";
 import Modal from "@/components/Modal";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -174,7 +175,6 @@ function ThemeIcon({ dark, className }: { dark: boolean; className?: string }) {
 }
 
 /** 3.x 的自动刷新间隔（秒） */
-const REFRESH_GAP = 5;
 
 /* ★ 4.3.1「课堂主线」：学生端那条是「做题三步」，教师端不能照抄 ——
    老师的一堂课是一条**周期**：上课选班 → 讲题下发 → 看进度讲评 → 下课归档。
@@ -620,11 +620,7 @@ export default function TeacherMain() {
   }, [page, load]);
 
   /* 首屏 + 自动刷新（3.x 也是 5 秒一刷） */
-  useEffect(() => {
-    void load();
-    const t = window.setInterval(() => void load(true), REFRESH_GAP * 1000);
-    return () => window.clearInterval(t);
-  }, [load]);
+  usePolling(() => load(true), POLL.session, { onMount: () => load() });
 
   /* 班级 / 日期清单 */
   useEffect(() => {

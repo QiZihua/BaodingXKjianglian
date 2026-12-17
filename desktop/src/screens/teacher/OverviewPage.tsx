@@ -18,9 +18,10 @@
  *      累计来自 /api/teacher/overview，上一堂来自 /overview/lesson_last。
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Badge, Button, Card, Progress, Skeleton } from "@/components/ui/kit";
 import { cn } from "@/lib/cn";
+import { POLL, usePolling } from "@/lib/poll";
 import { klassLabel } from "@/lib/format";
 import { teacherApi } from "@/lib/teacherApi";
 import type {
@@ -31,7 +32,6 @@ import type {
   TeacherStudent,
 } from "@/lib/apiTeacher";
 
-const REFRESH_GAP = 5000;
 
 export default function OverviewPage({
   data,
@@ -79,11 +79,7 @@ export default function OverviewPage({
     }
   }, [klass, sessionKlass]);
 
-  useEffect(() => {
-    void loadSession();
-    const t = window.setInterval(() => void loadSession(), REFRESH_GAP);
-    return () => window.clearInterval(t);
-  }, [loadSession]);
+  usePolling(loadSession, POLL.session);
 
   /* ---------------- 本堂计数（口径：roster 的 level，与学生页一致） ---------------- */
   const stat = useMemo(() => {
