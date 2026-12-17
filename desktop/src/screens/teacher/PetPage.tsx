@@ -4,7 +4,7 @@
  * 服务端 pet_op 也认同一开关（绕过 UI 也拦得住）。
  *
  * 断线不清空：15 秒一轮聚合请求，OFFLINE 静默保留上次数据，页头标"数据截止"。 */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, Switch, TextInput } from "@/components/ui/kit";
 import { rarityMeta } from "@/lib/petRare";
 import PetRulesDrawer from "@/components/teacher/pet/PetRulesDrawer";
@@ -129,9 +129,18 @@ export default function PetPage({ klass, filter, inClass }: {
       .catch(() => { /* 内核离线不打扰，名字回退到 id */ });
   }, []);
 
-  /* 权限开关从 config 派生（dashboard 已带 config） */
+  /* 权限开关：**本地 state 为真源**（与分组模式灯同构，5.8.9 修）
+   * 以前是从 config.access_enabled 派生，而 config 每 15 秒被 dashboard 快照整体替换，
+   * 于是"自己的乐观更新"和"轮询快照"成了两个写者 —— 轮询响应恰好落在点击之后时，
+   * 会把刚拨过去的开关压回旧值再看下一次轮询纠正，视觉上就是"回弹一下"。
+   * 现在只在首次拿到配置时赋值（accessSeeded），此后只信写入回包与失败回滚。 */
+  const accessSeeded = useRef(false);
   useEffect(() => {
-    if (typeof config.access_enabled === "boolean") setAccessOn(config.access_enabled);
+    if (accessSeeded.current) return;
+    if (typeof config.access_enabled === "boolean") {
+      accessSeeded.current = true;
+      setAccessOn(config.access_enabled);
+    }
   }, [config.access_enabled]);
 
   /* 选中学生 → 拉学生卡（klass+student 双键，避免同名跨班串号） */
@@ -168,11 +177,14 @@ export default function PetPage({ klass, filter, inClass }: {
   };
 
   const toggleAccess = async (next: boolean) => {
+    if (busySwitch) return;          // loading 不禁用，靠这里挡连点
     setBusySwitch(true);
-    setAccessOn(next); // 乐观更新，老师点了立刻看到状态
+    accessSeeded.current = true;     // 抢在轮询前面：本次点击后不再由配置回灌
+    setAccessOn(next);               // 乐观更新，老师点了立刻看到状态
     try {
       const r = await petApi.setAccess(next);
-      setConfig((c) => ({ ...c, access_enabled: r.enabled }));
+      if (typeof r?.enabled === "boolean") setConfig((c) => ({ ...c, access_enabled: r.enabled }));
+      else setAccessOn(next);        // 回包没带值时以本次点击为准
       setMsg(next ? "已开放宠物操作，学生端下次轮询生效（≤8 秒）" : "已暂停宠物操作，学生端点入口将提示未解禁");
     } catch (e) {
       setAccessOn(!next);
@@ -256,7 +268,7 @@ export default function PetPage({ klass, filter, inClass }: {
         <div className="ml-auto flex items-center gap-2">
           <span className="text-[11px] text-ink-sub">宠物操作</span>
           <Switch on={accessOn} onChange={(v) => void toggleAccess(v)}
-            disabled={busySwitch} ariaLabel="允许学生操作宠物" />
+            loading={busySwitch} ariaLabel="允许学生操作宠物" />
           <span className={`text-[11px] font-semibold ${accessOn ? "text-ok" : "text-warn"}`}>
             {accessOn ? "开放中" : "已暂停"}
           </span>
