@@ -131,6 +131,27 @@ def _session_conflicts(d, klass: str = "") -> dict:
     }
 
 
+@router.get("/session", response_model=None)
+def session_state() -> dict:
+    """当前是否在上课（只读）。
+
+    ★ 5.10：题库/数据源这些入口要在课堂期间锁住 —— 课中改题库会让"先开机的
+      学生拿旧题、后开机的拿新题"，同一堂课两套题两套判分规则。前端据此置灰。
+
+    返回的 ``on`` 只看"有没有还没结束的课次"，与有没有下发无关：
+    老师上了课但还没下发题目时，题库照样不能改。
+    """
+    d = db()
+    s = d.session() or {}
+    started = int(s.get("started_at") or 0)
+    return {"ok": True, "data": {
+        "on": bool(started),
+        "startedAt": started,
+        "klass": str(s.get("klass") or ""),
+        "label": str(s.get("label") or ""),
+    }}
+
+
 @router.get("/session/preflight", response_model=SessionPreflightOk)
 def session_preflight(klass: str = "", seats: str = "") -> dict:
     """上课弹窗的「开课前检查」：只读，不改任何课堂数据。

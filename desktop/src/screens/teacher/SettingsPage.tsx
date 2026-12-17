@@ -47,6 +47,36 @@ export default function SettingsPage({
   const [tab, setTab] = useState("classroom");
   const [info, setInfo] = useState<TeacherSettings | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  /* ★ 5.10 课堂锁定：上课期间「题库与判分」「数据源维护」置灰。
+     理由不是权限，是数据一致 —— 学生端开机整包同步，中途换题会让先开机的
+     机器拿旧题、后开机的拿新题，同一堂课两套题两套判分规则。
+     每 15 秒问一次内核：上课/下课是另一个页面的动作，这里得跟上。 */
+  const [live, setLive] = useState<{ on: boolean; klass: string } | null>(null);
+
+  useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      try {
+        const r = await teacherApi.sessionState();
+        if (!stop) setLive({ on: !!r.on, klass: r.klass || "" });
+      } catch {
+        /* 读不到就按"没上课"处理：宁可让老师能改，也不要无故锁死界面 */
+        if (!stop) setLive(null);
+      }
+      if (!stop) window.setTimeout(tick, 15000);
+    };
+    tick();
+    return () => {
+      stop = true;
+    };
+  }, []);
+
+  const locked = !!live?.on;
+
+  /* 正停在被锁的那一页时上课了 → 退回到课堂偏好，不留一个已经进不去的页面 */
+  useEffect(() => {
+    if (locked && (tab === "content" || tab === "maintenance")) setTab("classroom");
+  }, [locked, tab]);
 
   useEffect(() => {
     (async () => {
@@ -65,9 +95,24 @@ export default function SettingsPage({
     );
   }
 
+  const tabs = TABS.map((t) =>
+    locked && (t.key === "content" || t.key === "maintenance")
+      ? { ...t, disabled: true, hint: "本堂已锁定：下课后可修改题库与数据源" }
+      : t,
+  );
+
   return (
     <div className="flex h-full flex-col">
-      <Tabs tabs={TABS} active={tab} onChange={setTab} className="mb-4 shrink-0" />
+      {locked ? (
+        <div className="mb-3 flex shrink-0 items-center gap-2 rounded-[10px] border border-warn/35 bg-warn-soft px-3 py-2 text-[12px] text-warn">
+          <span className="shrink-0 font-semibold">本堂已锁定</span>
+          <span className="min-w-0 truncate">
+            题库与数据源修改下课后开放 —— 课中换题会让不同机器拿到不同的题。
+          </span>
+        </div>
+      ) : null}
+
+      <Tabs tabs={tabs} active={tab} onChange={setTab} className="mb-4 shrink-0" />
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-4">
         {tab === "classroom" ? <ClassroomPrefPanel /> : null}

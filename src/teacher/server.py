@@ -575,25 +575,31 @@ class TeacherServer:
             return ""
 
     def _note_cver(self, msg) -> None:
-        """记下这台学生机开机时同步到的版本（内存，不写库）。"""
+        """记下这台学生机开机时同步到的版本（内存，不写库）。
+
+        键用「班级\\0姓名」：机房两个班同名学生的概率不低，只按姓名记会让
+        A 班的旧版本记到 B 班同名同学头上，看板就标错人了。
+        """
         student = str(msg.get("student") or "").strip()
         if not student:
             return
         ver = str(msg.get("content_version") or "").strip()
         if not ver:
             return
-        got = self._cver.get(student)
+        key = "%s\u0000%s" % (str(msg.get("klass") or "").strip(), student)
+        got = self._cver.get(key)
         if got and got[0] == ver:
             return
-        self._cver[student] = (ver, time.time())
+        self._cver[key] = (ver, time.time())
 
     def content_versions(self) -> dict:
-        """看板数据：谁跟教师端同版本、谁是旧版本、谁没报过（老版本学生端）。"""
+        """看板数据：谁跟教师端同版本、谁是旧版本、谁还没报（更老的学生端）。"""
         exp = self.content_version()
         items = []
         mismatch = 0
         unknown = 0
-        for student, (ver, ts) in sorted(self._cver.items()):
+        for key, (ver, ts) in sorted(self._cver.items()):
+            klass, _, student = key.partition("\u0000")
             if not exp:
                 state = "unknown"
             elif ver == exp:
@@ -603,8 +609,8 @@ class TeacherServer:
                 mismatch += 1
             if state == "unknown":
                 unknown += 1
-            items.append({"student": student, "version": ver, "state": state,
-                          "at": int(ts)})
+            items.append({"klass": klass, "student": student, "version": ver,
+                          "state": state, "at": int(ts)})
         return {"expected": exp, "items": items, "mismatch": mismatch,
                 "unknown": unknown, "synced": len(items) - mismatch - unknown,
                 "pinned": bool(exp)}

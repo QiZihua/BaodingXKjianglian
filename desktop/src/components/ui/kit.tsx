@@ -643,7 +643,9 @@ export function Tabs({
   onChange,
   className,
 }: {
-  tabs: { key: string; label: string }[];
+  /** disabled = 这一页这会儿不能进（例：上课期间锁住题库与数据源维护）；
+   *  hint = 为什么不能进，鼠标悬停时说出来 —— 只变灰不说话，老师会以为软件坏了。 */
+  tabs: { key: string; label: string; disabled?: boolean; hint?: string }[];
   active: string;
   onChange: (key: string) => void;
   className?: string;
@@ -678,15 +680,20 @@ export function Tabs({
             type="button"
             role="tab"
             aria-selected={isActive}
-            tabIndex={isActive ? 0 : -1}
+            aria-disabled={t.disabled || undefined}
+            disabled={t.disabled}
+            title={t.disabled ? t.hint : undefined}
+            tabIndex={isActive && !t.disabled ? 0 : -1}
             onClick={() => onChange(t.key)}
             onKeyDown={onKeyDown}
             className={cn(
               "-mb-px border-b-2 px-3 py-2 text-[13px] transition-colors outline-none",
               "focus-visible:ring-2 focus-visible:ring-brand/35 focus-visible:ring-offset-1",
-              isActive
-                ? "border-brand font-medium text-brand-dark"
-                : "border-transparent text-ink-sub hover:text-ink",
+              t.disabled
+                ? "cursor-not-allowed border-transparent text-ink-faint/70"
+                : isActive
+                  ? "border-brand font-medium text-brand-dark"
+                  : "border-transparent text-ink-sub hover:text-ink",
             )}
           >
             {t.label}

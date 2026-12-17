@@ -12,6 +12,11 @@ import { PointsBadge } from "@/components/ui/kit";
 import { cn } from "@/lib/cn";
 import type { TeacherCall, TeacherStudent } from "@/lib/apiTeacher";
 
+/** 5.10：卡片上额外带一个"题库版本与本堂课不一致"的标记。
+ *  不改契约类型（那是后端生成的），只在视图层加可选字段 —— 数据由
+ *  StudentsPage 从 /api/teacher/content 取回来后合并。 */
+export type StuView = TeacherStudent & { stale?: boolean };
+
 /** 机号 = IP **最后一段的后两位**（172.16.15.101 → "01"）。
  *  机房按座位分配静态 IP，机器名（pc-114）跟座位对不上，老师按座位找人还得换算。
  *  取不到 IP（老数据 / 异常来源）时 no=999，排最后。 */
@@ -154,7 +159,7 @@ export function StuCard({
   /** 只有"全部班级"时才显示班级：一屏 56 张卡里，同一个班名重复 56 遍是纯噪音 */
   showKlass = false,
 }: {
-  s: TeacherStudent;
+  s: StuView;
   call?: TeacherCall;
   /** ★ 5.1.3：黄铃处一键结束呼叫（不必点开抽屉） */
   onCloseCall?: (s: TeacherStudent) => void;
@@ -167,6 +172,9 @@ export function StuCard({
   const state = callStateOf(call);
   const helping = state === "help";
   const calling = state === "calling";
+  /* ★ 5.10：这台机器的题库版本和本堂课不一致（还跑着上一次同步下来的题）。
+     只在真不一致时出现；教师端版本还没算出来时不标（免得全班虚警）。 */
+  const stale = !!s.stale;
   const hasScore = s.lastQid !== null && s.lastQid !== undefined;
   const lastFull = s.lastTotal > 0 && s.lastScore >= s.lastTotal;
   const pct =
@@ -258,15 +266,21 @@ export function StuCard({
           {s.student}
         </span>
         <span
-          title={seat.text
-            ? `${seat.text} 号机（${seat.source === "roster" ? "名单座位" : "IP 推导"}） · ${s.ip || "未知 IP"}`
-            : `未知机号（${s.ip || "—"}）`}
+          title={
+            stale
+              ? `${seat.text ? seat.text + " 号机 · " : ""}题库和本堂课不是同一份（还跑着上次同步的题）。让学生端重启一次即可重新拉取。`
+              : seat.text
+                ? `${seat.text} 号机（${seat.source === "roster" ? "名单座位" : "IP 推导"}） · ${s.ip || "未知 IP"}`
+                : `未知机号（${s.ip || "—"}）`
+          }
           className={cn(
-            "tnum ml-auto shrink-0 rounded-full bg-card-alt px-1.5 py-0.5 text-[11px] font-medium",
-            seat.text ? "text-brand-dark" : "text-ink-faint",
+            "tnum ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium",
+            stale
+              ? "bg-warn-soft text-warn ring-1 ring-inset ring-warn/40"
+              : cn("bg-card-alt", seat.text ? "text-brand-dark" : "text-ink-faint"),
           )}
         >
-          {seat.text ? `${seat.text} 号` : "—"}
+          {stale ? "未同步" : seat.text ? `${seat.text} 号` : "—"}
         </span>
         {helping ? (
           <span title="正在求指教" className="shrink-0 text-danger">
@@ -475,7 +489,7 @@ export function GroupMemberCard({
   manual = false,
   variant = "row",
 }: {
-  s: TeacherStudent;
+  s: StuView;
   call?: TeacherCall;
   dragging?: boolean;
   /** 手动调整过的组：卡片右侧显示抓手点，暗示可以拖 */
@@ -522,6 +536,7 @@ export function GroupMemberCard({
                 : "text-ink-faint";
   const title =
     `${seat.text ? `${seat.text} 号机` : "未知机号"} ${s.student} · ${s.online ? "在线" : "离线"}` +
+    (s.stale ? " · 题库与本堂课不同步，重启学生端可重新拉取" : "") +
     (total > 0 ? ` · 已交 ${answered}/${total} · 全对 ${full}/${total}` : "") +
     (points > 0 ? ` · 积分 ${points}` : "") +
     (manual ? " · 手动调整" : "");
@@ -544,7 +559,7 @@ export function GroupMemberCard({
       {variant === "tile" ? (
         <>
           <div className="flex min-w-0 items-center gap-1">
-            <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[8px] bg-card-alt text-[11px] font-bold", seat.text ? "text-ink-sub" : "text-ink-faint")}>
+            <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[8px] text-[11px] font-bold", s.stale ? "bg-warn-soft text-warn ring-1 ring-inset ring-warn/40" : cn("bg-card-alt", seat.text ? "text-ink-sub" : "text-ink-faint"))}>
               {seat.text ? seat.text : "—"}
             </span>
             <span className="min-w-0 truncate text-[11px] font-semibold">{s.student}</span>
@@ -556,7 +571,7 @@ export function GroupMemberCard({
         </>
       ) : (
         <div className="flex min-w-0 items-center gap-1">
-          <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[8px] bg-card-alt text-[11px] font-bold", seat.text ? "text-ink-sub" : "text-ink-faint")}>
+          <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[8px] text-[11px] font-bold", s.stale ? "bg-warn-soft text-warn ring-1 ring-inset ring-warn/40" : cn("bg-card-alt", seat.text ? "text-ink-sub" : "text-ink-faint"))}>
             {seat.text ? seat.text : "—"}
           </span>
           <span className="min-w-0 truncate text-[12px] font-semibold">{s.student}</span>

@@ -256,6 +256,25 @@ export const teacherApi = {
       + qs({}, { klass: klass || "", seats: seats || "" }),
     ),
 
+  /** 当前是否在上课（只读）。5.10：课堂期间题库/数据源入口要锁住。 */
+  sessionState: () =>
+    request<{ on: boolean; startedAt: number; klass: string; label: string }>(
+      "/api/teacher/session",
+    ),
+
+  /** 5.10 内容版本：本堂课钉住的版本 + 各机同步情况（学生卡片「未同步」角标用） */
+  contentState: () =>
+    request<{
+      expected: string;
+      items: { klass: string; student: string; version: string; state: string; at: number }[];
+      mismatch: number;
+      unknown: number;
+      synced: number;
+      pinned: boolean;
+      service: boolean;
+      error: string;
+    }>("/api/teacher/content"),
+
   /** 上课 / 下课（上课选班级锁定本堂范围；下课导出扣分 JSON、归档成绩、重置全部课堂态） */
   session: (action: "start" | "end", opts?: {
     klass?: string;

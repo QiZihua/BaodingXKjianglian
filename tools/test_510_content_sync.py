@@ -184,22 +184,25 @@ def test_version_board(tmp: Path):
         ok("没学生时清单为空", d0["items"] == [] and d0["expected"] == "")
 
         srv.content_version_fn = lambda: "aaa111"
-        srv._note_cver({"student": "1号机", "content_version": "aaa111"})
-        srv._note_cver({"student": "2号机", "content_version": "bbb222"})
-        srv._note_cver({"student": "3号机"})            # 旧版学生端不带这个字段
+        srv._note_cver({"klass": "99班", "student": "1号机", "content_version": "aaa111"})
+        srv._note_cver({"klass": "99班", "student": "2号机", "content_version": "bbb222"})
+        srv._note_cver({"klass": "99班", "student": "3号机"})       # 旧版学生端不带这个字段
+        # 另一个班的同名同学：不能把 99班1号机 的版本算到她头上
+        srv._note_cver({"klass": "98班", "student": "1号机", "content_version": "bbb222"})
         d = srv.content_versions()
-        state = {i["student"]: i["state"] for i in d["items"]}
-        ok("同版本记 ok", state.get("1号机") == "ok", str(state))
-        ok("异版本记 old", state.get("2号机") == "old", str(state))
-        ok("没报版本的不进名单", len(d["items"]) == 2, "items=%d" % len(d["items"]))
-        ok("统计口径对", d["mismatch"] == 1 and d["synced"] == 1, str(d))
+        state = {(i["klass"], i["student"]): i["state"] for i in d["items"]}
+        ok("同版本记 ok", state.get(("99班", "1号机")) == "ok", str(state))
+        ok("异版本记 old", state.get(("99班", "2号机")) == "old", str(state))
+        ok("同名不同班分开记", state.get(("98班", "1号机")) == "old", str(state))
+        ok("没报版本的不进名单", len(d["items"]) == 3, "items=%d" % len(d["items"]))
+        ok("统计口径对", d["mismatch"] == 2 and d["synced"] == 1, str(d))
         ok("带时间戳", all(i["at"] > 0 for i in d["items"]))
 
         # 版本源暂时算不出来（内容服务还没预热完）→ 一律 unknown，
         # 绝不能因为"教师端报空"就把全班标成旧题库，那是虚警
         srv.content_version_fn = lambda: ""
         d2 = srv.content_versions()
-        ok("版本未知时标 unknown", d2["unknown"] == 2 and d2["mismatch"] == 0, str(d2))
+        ok("版本未知时标 unknown", d2["unknown"] == 3 and d2["mismatch"] == 0, str(d2))
     finally:
         try:
             db.close()
