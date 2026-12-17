@@ -97,7 +97,35 @@ class ContentService:
         return d
 
     @staticmethod
-    def _scan(root: Path) -> tuple[str, dict[str, str]]:
+    def _iter_files(root: Path):
+        """遍历要下发的内容文件。
+
+        ★ 必须排除 ``__pycache__`` 与 ``*.pyc``：题库自带评分模块（``.judge/``）后，
+          判分包一被加载就会在身边生成字节码缓存，而那会改变内容指纹 ——
+          明明没改任何东西，全班却会因为"多了一堆 pyc"重新下载一遍。
+        """
+        for p in sorted(x for x in root.rglob("*") if x.is_file()):
+            rel = p.relative_to(root)
+            if "__pycache__" in rel.parts:
+                continue
+            if p.suffix.lower() in (".pyc", ".pyo"):
+                continue
+            yield p
+
+    @staticmethod
+    def _judge_meta(root: Path) -> dict:
+        """题库自带评分模块的元信息（``.judge.json``），没有就空 dict。"""
+        for cand in (root / ".judge.json", root / ".judge" / ".judge.json"):
+            try:
+                obj = json.loads(cand.read_text(encoding="utf-8"))
+                if isinstance(obj, dict):
+                    return obj
+            except Exception:  # noqa: BLE001
+                continue
+        return {}
+
+    @classmethod
+    def _scan(cls, root: Path) -> tuple[str, dict[str, str]]:
         """一次遍历同时算出内容版本与逐文件摘要。
 
         版本算法与 5.10 台阶 1 完全一致（路径 + 内容 sha256 排序汇总），
@@ -106,7 +134,7 @@ class ContentService:
         """
         h = hashlib.sha256()
         files: dict[str, str] = {}
-        for p in sorted(x for x in root.rglob("*") if x.is_file()):
+        for p in cls._iter_files(root):
             rel = p.relative_to(root).as_posix()
             fh = hashlib.sha256()
             with p.open("rb") as f:
@@ -189,7 +217,7 @@ class ContentService:
         tmp = pkg.with_suffix(".part")
         zip_tmp = pkg.with_suffix(".ziptmp")
         with zipfile.ZipFile(zip_tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-            for p in sorted(x for x in root.rglob("*") if x.is_file()):
+            for p in self._iter_files(root):
                 zf.write(p, p.relative_to(root).as_posix())
         if enc:
             content_crypto.encrypt_file(zip_tmp, tmp, self.key())
@@ -259,18 +287,22 @@ class ContentService:
                 pkg, sha, size = self._pack(root, version)
                 enc = self.encrypt_enabled()
                 self._pkg = pkg
+                jm = self._judge_meta(root)
                 self._manifest = {
                     "ok": True,
                     "version": version,
                     "size": size,
                     "sha256": sha,
                     "name": root.name,
-                    "count": sum(1 for _ in root.rglob("*") if _.is_file()),
+                    "count": sum(1 for _ in self._iter_files(root)),
                     "at": int(time.time()),
                     # 台阶 3：enc 非空表示包是 XKE1 混淆包，key 是解它的密钥。
                     # 明文模式两项都为空 —— 学生端按 enc 判断，两种都能收。
                     "enc": "xke1" if enc else "",
                     "key": self.key() if enc else "",
+                    # 5.11：题库是否自带评分模块（.judge/），界面据此显示"含评分"
+                    "judge": bool((root / ".judge" / "ruleengine.py").is_file()),
+                    "judge_version": str(jm.get("version") or ""),
                     "_sig": self._dir_sig(root),
                     "_pkg": str(pkg),
                 }
@@ -316,6 +348,8 @@ class ContentService:
                 "count": int(m.get("count") or 0),
                 "at": int(m.get("at") or 0),
                 "enc": str(m.get("enc") or ""),
+                "judge": bool(m.get("judge")),
+                "judge_version": str(m.get("judge_version") or ""),
                 "pinned": bool(self._pinned),
                 "port": int(self.port or 0),
                 "running": self._srv is not None,
@@ -359,10 +393,10 @@ class ContentService:
                 pass
         threading.Thread(target=_go, name="xk-content-warm", daemon=True).start()
 
-    @staticmethod
-    def _dir_sig(root: Path) -> str:
+    @classmethod
+    def _dir_sig(cls, root: Path) -> str:
         h = hashlib.sha256()
-        for p in sorted(x for x in root.rglob("*") if x.is_file()):
+        for p in cls._iter_files(root):
             st = p.stat()
             h.update(p.relative_to(root).as_posix().encode("utf-8"))
             h.update(str(st.st_size).encode())

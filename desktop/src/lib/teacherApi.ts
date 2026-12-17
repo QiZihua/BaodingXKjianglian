@@ -15,10 +15,64 @@ export type ContentPkg = {
   at: number;
   /** "xke1" = 混淆包；空 = 明文（教师端关掉了 XK_CONTENT_ENCRYPT） */
   enc: string;
+  /** 题库是否自带评分模块（.judge/） */
+  judge?: boolean;
+  /** 自带评分模块的版本标识 */
+  judge_version?: string;
   pinned: boolean;
   port: number;
   running: boolean;
   error: string;
+};
+
+/** 5.11 内容包导入：预检结果的评分模块部分 */
+export type BankImportJudge = {
+  present: boolean;
+  version: string;
+  files: number;
+  ok: boolean;
+  msg: string;
+  mode: string;
+  selftest?: { id: string; type?: string; ok: boolean; msg?: string }[];
+};
+
+/** 5.11 内容包导入：预检结果（导入前先把"会变成什么样"摆出来） */
+export type BankImportPrecheck = {
+  kind: "zip" | "dir";
+  path: string;
+  bank_dir: string;
+  name: string;
+  files: number;
+  size: number;
+  size_text: string;
+  questions: number;
+  rules: number;
+  by_type: Record<string, number>;
+  judge: BankImportJudge;
+  current: { name?: string; questions?: number; rules?: number; by_type?: Record<string, number> };
+  warnings: string[];
+  blocked: string;
+  can_apply: boolean;
+};
+
+/** 5.11 内容包导入：落地结果 */
+export type BankImportResult = {
+  name: string;
+  path: string;
+  backup: string;
+  backups: string[];
+  info: { questions: number; files: number; size: number; size_text: string; by_type: Record<string, number> };
+  judge: { engine: string; ready: boolean; version: string; msg: string; mode: string };
+  content: { ok: boolean; error?: string; info?: ContentPkg; diff?: ContentDiff };
+};
+
+/** 5.11 换题库时留档的旧版 */
+export type BankBackup = {
+  name: string;
+  path: string;
+  files: number;
+  size: number;
+  size_text: string;
 };
 
 /** 5.10 更新总结：相比上一版新增 / 修改 / 删除的文件 */
@@ -314,6 +368,21 @@ export const teacherApi = {
 
   /** 手动解锁本堂内容版本（课后会自动解锁，这里是失败时的手动兜底） */
   contentUnlock: () => post<{ version: string }>("/api/teacher/content/unlock", {}),
+
+  /** 5.11 导入内容包第一步：预检（只读，不动现有题库） */
+  bankPrecheck: (path: string) =>
+    post<BankImportPrecheck>("/api/teacher/content/bank/precheck", { path }),
+
+  /** 5.11 导入内容包第二步：真导入（旧题库留档 → 新题库补位 → 重出内容包） */
+  bankImport: (path: string, name?: string) =>
+    post<BankImportResult>("/api/teacher/content/bank/import", {
+      path,
+      name: name || "",
+    }),
+
+  /** 5.11 换题库时留档的旧版列表 */
+  bankBackups: () =>
+    request<{ items: BankBackup[] }>("/api/teacher/content/bank/backups"),
 
   /** 上课 / 下课（上课选班级锁定本堂范围；下课导出扣分 JSON、归档成绩、重置全部课堂态） */
   session: (action: "start" | "end", opts?: {

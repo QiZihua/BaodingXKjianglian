@@ -388,6 +388,37 @@ async fn pick_file(app: tauri::AppHandle, title: Option<String>) -> Option<Strin
     rx.recv().ok().flatten()
 }
 
+/// 挑一个内容包（.zip）—— 换题库 / 换评分用。
+///
+/// 与 pick_file 分开：那边只认 .json（成绩包），别让老师在这里选错东西。
+#[tauri::command]
+async fn pick_content_pkg(app: tauri::AppHandle, title: Option<String>) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_title(title.as_deref().unwrap_or("选择内容包"))
+        .add_filter("内容包", &["zip"])
+        .pick_file(move |p| {
+            let _ = tx.send(p.map(|f| f.to_string()));
+        });
+    rx.recv().ok().flatten()
+}
+
+/// 挑一个文件夹 —— 题库也可以直接是解开的文件夹。
+#[tauri::command]
+async fn pick_folder(app: tauri::AppHandle, title: Option<String>) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_title(title.as_deref().unwrap_or("选择题库文件夹"))
+        .pick_folder(move |p| {
+            let _ = tx.send(p.map(|f| f.to_string()));
+        });
+    rx.recv().ok().flatten()
+}
+
 /* ==========================================================================
    屏幕正中的「通知窗」（5.8.0）
    ==========================================================================
@@ -560,7 +591,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             float_toggle, float_set, float_hide, float_show, float_visible,
             notice_show, notice_hide, open_url,
-            teach_open, pick_file, restart_core
+            teach_open, pick_file, pick_content_pkg, pick_folder, restart_core
         ])
         .setup(move |app| {
             log("[shell] setup 进入（build() 已返回，窗口已创建）");

@@ -46,6 +46,10 @@ SUITES = [
     ("判分金标 20 题", "tools/golden_grade.py"),
     # 5.10：开机整包同步（教师端内容服务 → 学生端落地 → 启动进度语义）
     ("5.10 内容同步", "tools/test_510_content_sync.py"),
+    # 5.11：题库自带评分模块的热更新（加载 / 自检 / 回退，29 项）
+    ("5.11 评分判分包", "tools/test_511_judge_pkg.py"),
+    # 5.11：内容包导入（预检拦截 / 旧版留档 / 替换生效，32 项）
+    ("5.11 内容包导入", "tools/test_511_bank_import.py"),
 ]
 UI_SUITES = [
     ("上课弹窗 UI", "tmp-ui/test_forms.py"),

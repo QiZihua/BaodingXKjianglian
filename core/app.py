@@ -151,6 +151,18 @@ async def _lifespan(app: FastAPI):
             log.info("内容服务已监听：%d（学生端开机从这里取题库）", port)
         except Exception as e:              # noqa: BLE001
             log.warning("内容服务启动失败：%s（学生端将用安装时的题库）", e)
+
+        # ★ 5.11：预热题库自带的评分模块（.judge/）。
+        #   首次加载要编译十来个文件、再跑几道题自检，几百毫秒到一两秒 ——
+        #   放在这里，别落在学生点「评分」的那一刻（全班会同时点）。
+        #   预热的结论不拦启动：自检不过就是回退内置评分，照常能判分。
+        try:
+            from src import judge_pkg
+            js = judge_pkg.warm_up()
+            if js.get("present"):
+                log.info("评分模块：%s — %s", js.get("engine"), js.get("msg"))
+        except Exception as e:              # noqa: BLE001
+            log.warning("评分模块预热失败（用内置评分）：%s", e)
     # 说明：5.4.0 曾在此处注明"不再启动 19101 内容服务"，理由是它作为集中判分
     # 的配套会让学生端上课时依赖它。5.10 重新引入的是一个**只服务开机同步**的
     # 独立服务，学生上课后不再访问，判分与上报不经过它 —— 见上面那段注释。

@@ -253,6 +253,49 @@ def teacher_content_rebuild() -> dict:
         return {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}
 
 
+@router.get("/content/bank/backups")
+def teacher_bank_backups() -> dict:
+    """换题库时留档的旧版（老师想退回去就从这里挑）。"""
+    from src.teacher import bank_import
+    try:
+        return _ok_data({"items": bank_import.backups()})
+    except Exception as e:  # noqa: BLE001
+        return _fail("BANK_BACKUP_FAILED", "读取留档失败：%s" % e)
+
+
+@router.post("/content/bank/precheck")
+def teacher_bank_precheck(body: dict = Body(...)):
+    """导入新内容包之前先看清楚：题数、题型、评分模块能不能用，都不动正式位置。"""
+    from src.teacher import bank_import
+    path = str((body or {}).get("path") or "").strip()
+    if not path:
+        return _fail("BAD_PATH", "请先选择要导入的包（zip 或文件夹）。")
+    try:
+        r = bank_import.precheck(path)
+    except Exception as e:  # noqa: BLE001
+        return _fail("BANK_PRECHECK_FAILED", "预检失败：%s" % e)
+    if not r.get("ok"):
+        return _fail("BANK_PRECHECK_FAILED", str(r.get("error") or "预检没通过"))
+    return _ok_data(r["data"])
+
+
+@router.post("/content/bank/import")
+def teacher_bank_import(body: dict = Body(...)):
+    """真导入：旧题库留档 → 新题库补位 → 重载题目与评分 → 重出内容包。"""
+    from src.teacher import bank_import
+    d = body or {}
+    path = str(d.get("path") or "").strip()
+    if not path:
+        return _fail("BAD_PATH", "请先选择要导入的包（zip 或文件夹）。")
+    try:
+        r = bank_import.apply(path, str(d.get("name") or "").strip())
+    except Exception as e:  # noqa: BLE001
+        return _fail("BANK_IMPORT_FAILED", "导入失败：%s" % e)
+    if not r.get("ok"):
+        return _fail("BANK_IMPORT_FAILED", str(r.get("error") or "导入没成功"))
+    return _ok_data(r["data"])
+
+
 @router.get("/diag")
 def diag() -> dict:
     """运行诊断：成绩库写锁 / TCP 服务存活。

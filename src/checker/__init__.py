@@ -42,11 +42,13 @@ def grade_question(q, target_path=None, original_path=None, root=None, selected=
             return rep
 
     from .. import bank as _bank
-    from .. import ruleengine
+    from .. import judge_pkg
     bd = _bank.bankdata_obj()
     rep = Report(qid=q.get("id", 0), subject=subj, total=0.0, got=0.0)
     if bd is None:
         rep.error = "题库未载入，无法判分。"
         return rep
-    return ruleengine.grade_question(q, bd, root=root,
-                                     target=target_path, original=original_path)
+    # 5.11：题库若自带评分模块（.judge/）就用它，否则用内置那份；
+    #       运行期出任何问题都由 judge_pkg 回退内置重判，见该模块说明。
+    return judge_pkg.grade(q, bd, root=root,
+                           target=target_path, original=original_path)
