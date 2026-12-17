@@ -8,9 +8,11 @@ import HelpDialog from "@/components/HelpDialog";
 import IdentityDialog from "@/components/IdentityDialog";
 import ReportDialog from "@/components/ReportDialog";
 import CeremonyLayer from "@/components/student/CeremonyLayer";
+import AssignDialog from "@/components/student/AssignDialog";
 import { useCeremony } from "@/features/student/useCeremony";
 import { useAssign } from "@/features/student/useAssign";
 import { useGrade } from "@/features/student/useGrade";
+import { useQuestionFloat } from "@/features/student/useQuestionFloat";
 import Empty from "@/components/ui/Empty";
 import { Drawer, useToast } from "@/components/ui/feedback";
 import GroupRaceRail from "@/components/GroupRaceRail";
@@ -33,7 +35,7 @@ import {
   type RacePanel,
   type Records,
 } from "@/lib/api";
-import { invoke, isShell, isTeachWindow, type FloatQuestion } from "@/lib/tauri";
+import { invoke, isShell, isTeachWindow } from "@/lib/tauri";
 import { teachApi } from "@/lib/api";
 import { fmtClock } from "@/components/Countdown";
 import CountdownFloat from "@/components/CountdownFloat";
@@ -226,8 +228,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
   const [exportBusy, setExportBusy] = useState(false);
   const [aboutInfo, setAboutInfo] = useState<AboutInfo | null>(null);
 
-  /* ---------------- 题面浮窗（3.x 的题面浮窗）---------------- */
-  const [floatOn, setFloatOn] = useState(false);
+  /* 题面浮窗状态由 features/student/useQuestionFloat.ts 持有（见下方调用点） */
 
   /* 操作失败（打开/判分）时**常驻显示**在题面区的红条。
      3.x 把这类提示写在报告区里，学生看得见；4.0 原来只用 4 秒的 toast，
@@ -703,88 +704,8 @@ export default function StudentMain({ mode = "student", offline = false, progres
     }
   };
 
-  /* ---------------- 题面浮窗 ---------------- */
-  const floatPayload: FloatQuestion | null = useMemo(
-    () =>
-      detail
-        ? {
-            id: detail.id,
-            kind: detail.kind,
-            title: detail.title,
-            stem: detail.stem,
-          }
-        : null,
-    [detail],
-  );
-
-  /** 显示/收起题面浮窗（打开本题成功后自动浮出；按钮也能开关） */
-  const showFloat = async (show: boolean) => {
-    if (!isShell()) return;
-    try {
-      if (show) {
-        const on = await invoke<boolean>("float_show", { payload: floatPayload });
-        setFloatOn(on);
-      } else {
-        await invoke("float_hide");
-        setFloatOn(false);
-      }
-    } catch {
-      /* 浮窗开不了不影响做题，但要让学生知道，别以为已经浮出来了 */
-      if (show) flash("题面浮窗没打开，点题面卡右上角的「题面浮窗」重试");
-    }
-  };
-
-  const toggleFloat = async () => {
-    if (!isShell()) {
-      flash("题面浮窗只能在桌面版里使用");
-      return;
-    }
-    try {
-      const on = await invoke<boolean>("float_toggle", { payload: floatPayload });
-      setFloatOn(on);
-      flash(on ? "题面浮窗已打开" : "题面浮窗已关闭");
-    } catch (e) {
-      flash(e instanceof Error ? e.message : "题面浮窗打开失败");
-    }
-  };
-
-  /* 浮窗被学生自己关掉（浮窗上的 ✕）时，主界面按钮要跟着复位。
-     浮窗是**独立 webview**，关闭只是 hide，主窗口收不到任何通知 ——
-     所以按钮为"已开"时轻量查一次真实可见性（本地 IPC，1.5s）。 */
-  useEffect(() => {
-    if (!isShell() || !floatOn) return;
-    let alive = true;
-    const t = window.setInterval(() => {
-      invoke<boolean>("float_visible")
-        .then((v) => {
-          if (alive && !v) setFloatOn(false);
-        })
-        .catch(() => {});
-    }, 1500);
-    return () => {
-      alive = false;
-      window.clearInterval(t);
-    };
-  }, [floatOn]);
-
-  /* 切到选择题时收起浮窗：选择题在题面卡里作答，浮窗只会挡住自己的选项。
-     上一题若是 Office 会把浮窗留着，这里要主动收（用户反馈"选择题也弹窗"）。 */
-  useEffect(() => {
-    if (detail?.is_choice && floatOn) void showFloat(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail?.id, detail?.is_choice]);
-
-  // 换题时把新题面推进浮窗（浮窗开着才推）。
-  // 返回值是"浮窗当前是否可见"：用户在浮窗上点了 ✕，这里就把按钮状态改回来，
-  // 也不会把已经关掉的浮窗又弹出来。
-  useEffect(() => {
-    if (!floatOn) return;
-    invoke<boolean>("float_set", { payload: floatPayload })
-      .then((visible) => {
-        if (!visible) setFloatOn(false);
-      })
-      .catch(() => {});
-  }, [floatOn, floatPayload]);
+  /* ---------------- 题面浮窗（独立 webview，逻辑在 features/student/useQuestionFloat.ts）---------------- */
+  const { floatOn, showFloat, toggleFloat } = useQuestionFloat({ detail, flash });
 
   // 换题就回到第 1 步，并收起上一题的报告
   useEffect(() => {
@@ -2065,117 +1986,19 @@ export default function StudentMain({ mode = "student", offline = false, progres
       {/* 关于（3.x 的「设置」）*/}
       {petOpen && <PetDialog onClose={() => setPetOpen(false)} />}
 
-      {/* ★ 5.7.0 下发弹窗：推题 + 限时 + 达标奖励一次配完（方案 B） */}
-      {assignDlg ? (
-        <Modal
-          title={`下发给全班 · ${pendingAssignRef.current.length} 道题`}
-          subtitle="学生端题目栏只显示这几道；做完全班自动恢复"
-          size="M"
-          onClose={() => setAssignDlg(false)}
-          footer={
-            <>
-              <Button variant="ghost" onClick={() => setAssignDlg(false)}>取消</Button>
-              <Button variant="primary" className="ml-auto" loading={assignBusy}
-                disabled={assignBusy} onClick={() => void confirmAssign()}>
-                {assignBusy ? "下发中…" : "确认下发"}
-              </Button>
-            </>
-          }
-        >
-          <div className="space-y-3">
-            {/* 限时 */}
-            <div>
-              <div className="mb-1 flex items-center gap-2">
-                <span className="text-[12.5px] font-medium">限时</span>
-                <span className="text-[11px] text-ink-faint">
-                  按题量自动 {fmtClock(autoSec)}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button type="button"
-                  onClick={() => setDlgMin(null)}
-                  className={cn("rounded-[7px] border px-2.5 py-1 text-[12px]",
-                    dlgMin === null ? "border-brand bg-brand-soft text-brand-dark" : "border-line text-ink-sub hover:border-brand/40")}>
-                  自动
-                </button>
-                {[0, 5, 10, 15, 20, 30].map((m) => (
-                  <button key={m} type="button"
-                    onClick={() => setDlgMin(m)}
-                    className={cn("rounded-[7px] border px-2.5 py-1 text-[12px]",
-                      dlgMin === m ? "border-brand bg-brand-soft text-brand-dark" : "border-line text-ink-sub hover:border-brand/40")}>
-                    {m === 0 ? "不计时" : `${m} 分钟`}
-                  </button>
-                ))}
-                <input type="number" min={1} max={720} placeholder="自定义"
-                  value={dlgMin ?? ""}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    setDlgMin(Number.isFinite(v) && v > 0 ? Math.min(720, v) : 0);
-                  }}
-                  className="h-7 w-[86px] rounded-[7px] border border-line px-2 text-[12px] outline-none focus:border-brand" />
-                <span className="text-[11px] text-ink-faint">分钟</span>
-              </div>
-            </div>
-
-            {/* 本轮任务奖励（★ 5.8.8：预设星胶囊 + 换算预览，不再让学生/老师心算） */}
-            <div className="rounded-[9px] border border-line bg-card-alt p-2.5">
-              <div className="mb-1.5 flex items-center gap-2">
-                <span className="text-[12.5px] font-medium">本轮任务奖励</span>
-                <Badge tone="warn">可选</Badge>
-                <span className="text-[11px] text-ink-faint">
-                  只统计这批下发的题 · 全对拿满，做对一部分按比例
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[0, 8, 10, 12, 15, 20].map((s) => (
-                  <button key={s} type="button"
-                    onClick={() => setDlgStars(s === 0 ? "" : s)}
-                    className={cn("h-7 rounded-[7px] border px-2.5 text-[12px] tnum",
-                      Number(dlgStars) === s && !(s === 0 && dlgStars === "")
-                        ? "border-brand bg-brand-soft text-brand-dark"
-                        : "border-line text-ink-sub hover:border-brand/40")}>
-                    {s === 0 ? "不发星" : `${s} ★`}
-                  </button>
-                ))}
-                <input type="number" min={0} max={50} placeholder="自定"
-                  value={dlgStars}
-                  onChange={(e) => setDlgStars(e.target.value === "" ? "" : Number(e.target.value))}
-                  className="h-7 w-[64px] rounded-[7px] border border-line px-2 text-center text-[12px] outline-none focus:border-brand"
-                  aria-label="本轮总星数" />
-                <span className="text-[11px] text-ink-faint">0–50</span>
-              </div>
-              <div className="mt-2 space-y-1 rounded-[7px] bg-card px-2.5 py-2 text-[10.5px] leading-4">
-                {Number(dlgStars) > 0 ? (
-                  <>
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-[86px] shrink-0 text-ink-faint">全对（{pendingAssignRef.current.length} 题）</span>
-                      <b className="tnum text-ink">{Number(dlgStars)} ★</b>
-                      <span className="text-ink-faint">直接拿满</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-[86px] shrink-0 text-ink-faint">对一半</span>
-                      <b className="tnum text-ink">
-                        {Math.floor((Number(dlgStars) * Math.ceil(pendingAssignRef.current.length / 2)) / Math.max(1, pendingAssignRef.current.length))} ★
-                      </b>
-                      <span className="text-ink-faint">按 floor(总星 × 全对题数 ÷ 题量)</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-[86px] shrink-0 text-ink-faint">全错 / 没交</span>
-                      <b className="tnum text-ink">0 ★</b>
-                      <span className="text-ink-faint">不扣已有的星</span>
-                    </div>
-                    <div className="pt-0.5 text-ink-faint">
-                      完成或限时到点<b className="text-ink">自动结算进钱包</b>，学生端弹结算窗；单题彩蛋星另算、可叠加。
-                    </div>
-                  </>
-                ) : (
-                  "留空 = 只下发题目、不发星。选了星数后，完成或截止时自动结算到账。"
-                )}
-              </div>
-            </div>
-          </div>
-        </Modal>
-      ) : null}
+      {/* ★ 5.7.0 下发弹窗：整段在 components/student/AssignDialog.tsx */}
+      <AssignDialog
+        open={assignDlg}
+        count={pendingAssignRef.current.length}
+        autoSec={autoSec}
+        minutes={dlgMin}
+        setMinutes={setDlgMin}
+        stars={dlgStars}
+        setStars={setDlgStars}
+        busy={assignBusy}
+        onClose={() => setAssignDlg(false)}
+        onConfirm={() => void confirmAssign()}
+      />
 
       {aboutOpen && (
         <AboutDialog info={aboutInfo} onClose={() => setAboutOpen(false)} />
