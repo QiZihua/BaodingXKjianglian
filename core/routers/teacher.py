@@ -115,6 +115,13 @@ def start_server(port: int = 0) -> dict:
                 pass
 
         _SERVER.on_report = _on_report
+        # ★ 5.10：把"本堂课钉住的题库版本"接到 TCP 服务上。
+        #   惰性取值：内容服务在 lifespan 里比 TCP 服务晚起，直接用实例会拿到 None。
+        def _cver():
+            from .. import state as kstate
+            s = kstate.STATE.content_service
+            return s.version_cached() if s is not None else ""
+        _SERVER.content_version_fn = _cver
         _SERVER.start()
         _SERVER_ERROR = ""
         return {"ok": True, "port": _SERVER.port}
@@ -169,6 +176,48 @@ def _local_ips() -> list:
         return netproto.local_ips_v4()
     except Exception:
         return []
+
+
+@router.get("/content")
+def teacher_content() -> dict:
+    """本堂课的内容版本 + 各机同步情况（5.10 开机整包同步的看板数据）。
+
+    ``expected`` = 本堂课钉住的版本；``mismatch`` = 还跑着旧题库的机号数。
+    这两个数对不上，就说明有学生机的题和老师不是同一份 —— 判分会莫名其妙。
+    """
+    from .. import state as kstate
+    out = {"expected": "", "items": [], "mismatch": 0, "unknown": 0,
+           "synced": 0, "pinned": False, "service": False, "error": ""}
+    svc = kstate.STATE.content_service
+    if svc is not None:
+        out["service"] = True
+        try:
+            out["expected"] = svc.version_cached()
+        except Exception as e:  # noqa: BLE001
+            out["error"] = "%s: %s" % (type(e).__name__, e)
+    srv = _SERVER
+    if srv is not None:
+        try:
+            data = srv.content_versions()
+            out.update({k: data[k] for k in
+                        ("items", "mismatch", "unknown", "synced", "pinned")})
+            out["expected"] = data.get("expected") or out["expected"]
+        except Exception as e:  # noqa: BLE001
+            out["error"] = "%s: %s" % (type(e).__name__, e)
+    return {"ok": True, "data": out}
+
+
+@router.post("/content/unlock")
+def teacher_content_unlock() -> dict:
+    """下课放开版本锁：题库改动从下一台开机同步的学生机开始生效。"""
+    from .. import state as kstate
+    svc = kstate.STATE.content_service
+    if svc is None:
+        return {"ok": False, "error": "当前不是教师端"}
+    try:
+        return {"ok": True, "data": {"version": svc.unpin()}}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}
 
 
 @router.get("/diag")

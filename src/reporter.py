@@ -58,6 +58,8 @@ _feature_cache = {}      # ★ 5.8.4：任务/商店/羁绊只读快照（2 秒 
 _feature_ts = 0.0
 _last_poll = 0.0         # 最近一次成功轮询的时间（诊断用）
 _last_help_sent = 0.0    # 最近一次发出求助的时间（诊断用）
+_cver = ""               # ★ 5.10 本机开机同步到的题库版本
+_cver_ts = 0.0           #    上次读文件的时间（30 秒缓存，别每 2.5 秒读盘）
 
 # ---- 成绩待发队列（2026-11-12 机房故障加固）--------------------------
 # 原来「一次判分只发一次、失败静默放弃」：教师机瞬时忙 / 1.5s 超时 / 写库
@@ -607,11 +609,31 @@ def ping():
 # ==========================================================================
 # 教室呼叫（学生端）
 # ==========================================================================
+def content_version() -> str:
+    """本机开机同步到的题库版本（30 秒缓存；没同步过返回空串）。"""
+    global _cver, _cver_ts
+    now = time.time()
+    if _cver_ts and now - _cver_ts < 30:
+        return _cver
+    try:
+        from src import content_sync
+        _cver = content_sync.local_version()
+    except Exception:            # noqa: BLE001
+        _cver = ""
+    _cver_ts = now
+    return _cver
+
+
 def _me(kind):
-    """教室呼叫类消息的公共字段（身份三件套，教师端靠它认人）。"""
+    """教室呼叫类消息的公共字段（身份三件套，教师端靠它认人）。
+
+    ★ 5.10：带上本机同步到的题库版本。教师端拿它和本堂课钉住的版本比对，
+    看板就能列出"还跑着旧题库"的机号 —— 不用学生自己说、也不用老师逐台查。
+    """
     return {"type": kind, "magic": netproto.MAGIC,
             "klass": klass(), "student": student_name(),
-            "host": host_name(), "ts": int(time.time())}
+            "host": host_name(), "ts": int(time.time()),
+            "content_version": content_version()}
 
 
 def start_call_watch(on_calls, on_help=None, on_assign=None, on_ban=None,

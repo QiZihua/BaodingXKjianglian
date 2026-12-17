@@ -55,6 +55,12 @@ class ContentService:
         self._lock = threading.Lock()
         self._manifest: dict | None = None
         self._pkg: Path | None = None
+        # ★ 5.10：一堂课钉住一个版本。
+        #   学生开机拉包的那一刻起，本堂课的题库就固定了 —— 中途老师改了题库
+        #   不会让"后开机的机器拿到新题、先开机的机器还是旧题"，也不会让
+        #   判分规则在课中变掉。改题要下课后 unpin() 或重启教师端才生效。
+        self._pinned: str = ""
+        self._by_version: dict[str, dict] = {}
         self._srv: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self.last_error = ""
@@ -118,11 +124,20 @@ class ContentService:
 
     # ------------------------------------------------------------------ 对外
     def manifest(self, force: bool = False) -> dict:
-        """当前题库的清单；换题库后会自动重算、重打包。"""
+        """当前题库的清单；换题库后会自动重算、重打包。
+
+        ★ 5.10：一旦钉住（本堂课第一次出清单），后续一律返回**钉住的那个版本**，
+        即使题库文件已经变了 —— 保证一堂课内全班拿到的是同一份题与同一套规则。
+        """
         root = self._bank_dir()
         if root is None or not root.is_dir():
             return {"ok": False, "reason": "还没有题库"}
         with self._lock:
+            pinned = self._pinned
+            if pinned and pinned in self._by_version:
+                meta = self._by_version[pinned]
+                self._pkg = Path(meta["_pkg"])
+                return self._public(meta)
             if self._manifest and not force:
                 # 目录没动过（大小 + mtime 粗判）就直接返回缓存，避免每次请求都全量哈希
                 if self._manifest.get("_sig") == self._dir_sig(root):
@@ -140,11 +155,39 @@ class ContentService:
                     "count": sum(1 for _ in root.rglob("*") if _.is_file()),
                     "at": int(time.time()),
                     "_sig": self._dir_sig(root),
+                    "_pkg": str(pkg),
                 }
+                self._by_version[version] = self._manifest
+                if not self._pinned:
+                    self._pinned = version
                 return self._public(self._manifest)
             except Exception as e:  # noqa: BLE001  内容服务不能把教师端拖死
                 self.last_error = repr(e)
                 return {"ok": False, "reason": "打包失败：%s" % e}
+
+    def version_cached(self) -> str:
+        """已算好的版本号（O(1)，给每 2.5 秒一次的心跳用）。
+
+        没算过返回空串：调用方按"还不知道"处理，不要在这里触发打包。
+        """
+        with self._lock:
+            return str(self._pinned or (self._manifest or {}).get("version") or "")
+
+    def unpin(self) -> str:
+        """下课后放开版本锁，让题库修改生效；返回释放后的新版本。"""
+        with self._lock:
+            self._pinned = ""
+            self._manifest = None
+        return str(self.manifest().get("version") or "")
+
+    def warm_up(self) -> None:
+        """后台预热一次清单（教师端刚起来、还没学生来拉时就能报出版本）。"""
+        def _go():
+            try:
+                self.manifest()
+            except Exception:  # noqa: BLE001
+                pass
+        threading.Thread(target=_go, name="xk-content-warm", daemon=True).start()
 
     @staticmethod
     def _dir_sig(root: Path) -> str:

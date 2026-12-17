@@ -61,11 +61,18 @@ def test_manifest(tmp: Path):
         ok("包哈希与清单一致", svc._sha256_file(pkg) == m.get("sha256"))
         ok("端口在 19101 起", port >= 19101, "port=%d" % port)
 
-        # 换题库 → 版本必须变（这是"改题后学生端能感知"的前提）
+        # 课中锁版本：改了题库，本堂课仍出旧版本（否则后开机的机器拿到新题、
+        # 先开机的还是旧题，同一堂课两套题两套规则）
         v1 = m["version"]
         (bank / "question.mdb").write_bytes(b"changed-content")
-        m2 = svc.manifest(force=True)
-        ok("换内容后版本变化", m2["version"] != v1, "%s → %s" % (v1, m2["version"]))
+        m2 = svc.manifest()
+        ok("课中改题不影响本堂版本", m2["version"] == v1, "%s → %s" % (v1, m2["version"]))
+        ok("清单一律指向钉住的那个包", svc.pkg_path() is not None)
+
+        # 下课放开版本锁 → 新版本生效
+        v3 = svc.unpin()
+        ok("unpin 后版本变化", v3 != v1, "%s → %s" % (v1, v3))
+        ok("unpin 后清单跟着换", svc.manifest()["version"] == v3)
     finally:
         svc.stop()
 
@@ -98,9 +105,9 @@ def test_sync(tmp: Path):
         ok("二次不再重载", len(calls) == 0)
         ok("二次耗时 < 0.3s", (time.time() - t0) < 0.3, "%.3fs" % (time.time() - t0))
 
-        # 版本变了 → 再次下载安装，且旧目录被替换（不残留 .old）
+        # 下课放开版本锁 + 题库变了 → 学生端下次开机重新拉
         (bank / "question.mdb").write_bytes(b"v2-content")
-        svc.manifest(force=True)
+        svc.unpin()
         ok("变更后再次同步", cs.run_once() is True)
         ok("落地内容已更新",
            (banks_root / "假题库-B" / "question.mdb").read_bytes() == b"v2-content")
@@ -163,18 +170,58 @@ def test_ready_semantics(tmp: Path):
         svc.stop()
 
 
+def test_version_board(tmp: Path):
+    """教师端看板：谁跟本堂课同版本、谁是旧题库、谁还没报。"""
+    from src.teacher import db as tdb
+    from src.teacher.server import TeacherServer
+
+    tdb_path = str(tmp / "teacher.db")
+    db = tdb.TeacherDB(tdb_path)
+    srv = TeacherServer(tdb_path, db_obj=db)
+    try:
+        ok("没接版本源时是空串", srv.content_version() == "")
+        d0 = srv.content_versions()
+        ok("没学生时清单为空", d0["items"] == [] and d0["expected"] == "")
+
+        srv.content_version_fn = lambda: "aaa111"
+        srv._note_cver({"student": "1号机", "content_version": "aaa111"})
+        srv._note_cver({"student": "2号机", "content_version": "bbb222"})
+        srv._note_cver({"student": "3号机"})            # 旧版学生端不带这个字段
+        d = srv.content_versions()
+        state = {i["student"]: i["state"] for i in d["items"]}
+        ok("同版本记 ok", state.get("1号机") == "ok", str(state))
+        ok("异版本记 old", state.get("2号机") == "old", str(state))
+        ok("没报版本的不进名单", len(d["items"]) == 2, "items=%d" % len(d["items"]))
+        ok("统计口径对", d["mismatch"] == 1 and d["synced"] == 1, str(d))
+        ok("带时间戳", all(i["at"] > 0 for i in d["items"]))
+
+        # 版本源暂时算不出来（内容服务还没预热完）→ 一律 unknown，
+        # 绝不能因为"教师端报空"就把全班标成旧题库，那是虚警
+        srv.content_version_fn = lambda: ""
+        d2 = srv.content_versions()
+        ok("版本未知时标 unknown", d2["unknown"] == 2 and d2["mismatch"] == 0, str(d2))
+    finally:
+        try:
+            db.close()
+        except Exception:            # noqa: BLE001
+            pass
+
+
 def main() -> int:
     print("=== 5.10 内容同步 ===")
     with tempfile.TemporaryDirectory(prefix="xk-510-") as d:
         tmp = Path(d)
-        print("[1/3] 教师端内容服务")
+        print("[1/4] 教师端内容服务")
         test_manifest(tmp / "a")
-        print("[2/3] 学生端整包同步")
+        print("[2/4] 学生端整包同步")
         (tmp / "b").mkdir()
         test_sync(tmp / "b")
         print("[3/3] 启动进度语义")
         (tmp / "c").mkdir()
         test_ready_semantics(tmp / "c")
+        print("[4/4] 教师端版本看板")
+        (tmp / "d").mkdir()
+        test_version_board(tmp / "d")
     print("\n通过 %d / 失败 %d" % (PASS, FAIL))
     return 0 if FAIL == 0 else 1
 

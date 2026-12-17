@@ -312,6 +312,20 @@ class ContentSync:
         self._stop.set()
 
 
+def local_version() -> str:
+    """本机开机同步到的题库版本（没有同步过 / 文件坏了都返回空串）。
+
+    给 reporter 的心跳用：教师端靠它判断"这台机器是不是和本堂课同一份题"。
+    读文件很轻，但心跳每 2.5 秒一次，调用方（reporter）自己做了 30 秒缓存。
+    """
+    try:
+        from src import config
+        f = Path(config.user_dir()) / "content_version.json"
+        return str(json.loads(f.read_text(encoding="utf-8")).get("version") or "")
+    except Exception:            # noqa: BLE001  拿不到就当没同步过
+        return ""
+
+
 def _safe_name(s: str) -> str:
     bad = '<>:"/\\|?*'
     out = "".join("_" if c in bad else c for c in (s or "")).strip(" .")

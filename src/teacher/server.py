@@ -104,6 +104,11 @@ class TeacherServer:
         #   默认 False = 与 3.x 完全一致（本机来源一律丢弃）；
         #   教师机本机要开学生端演示、且要能收教室呼叫时置 True
         #   （成绩照样标 demo 排除出统计，口径不变）。
+        # 5.10 内容版本锁：教师端当前供的题库版本（由内核注入 ContentService.version_cached）。
+        #   ★ 必须是 O(1)：poll 每 2.5 秒一次 × 60 台，这里绝不能算哈希或扫目录。
+        self.content_version_fn = None
+        # 学生上报的版本，**只放内存**不写库：进课堂看板用，重启即清（重启就是新的课）
+        self._cver = {}
         self.allow_loopback = False
 
     def _purge_own(self):
@@ -525,6 +530,8 @@ class TeacherServer:
                 # 轮询 = 这台学生机还活着（哪怕一题没做），顺手刷新在线时间。
                 # ★ 降频写库：每 2.5 秒一次 × 全班会把磁盘写爆（见 db.touch_throttled）
                 await asyncio.to_thread(self.db.touch_throttled, msg, ip)
+                # ★ 5.10：顺手收下它开机同步到的题库版本（纯内存，零 IO）
+                self._note_cver(msg)
                 self.stats["polls"] += 1
                 reply = await self._poll_reply(msg, ip)
                 # 轮询每 2.5 秒一次，**不能**每次都去刷界面：
@@ -555,6 +562,52 @@ class TeacherServer:
                 writer.close()
             except Exception:
                 pass
+
+    # ---------------- 内容版本（5.10） ----------------
+    def content_version(self) -> str:
+        """本堂课钉住的题库版本。算不出来就返回空串（界面按"未知"显示）。"""
+        fn = self.content_version_fn
+        if fn is None:
+            return ""
+        try:
+            return str(fn() or "")
+        except Exception:            # noqa: BLE001  取版本失败不能影响学生轮询
+            return ""
+
+    def _note_cver(self, msg) -> None:
+        """记下这台学生机开机时同步到的版本（内存，不写库）。"""
+        student = str(msg.get("student") or "").strip()
+        if not student:
+            return
+        ver = str(msg.get("content_version") or "").strip()
+        if not ver:
+            return
+        got = self._cver.get(student)
+        if got and got[0] == ver:
+            return
+        self._cver[student] = (ver, time.time())
+
+    def content_versions(self) -> dict:
+        """看板数据：谁跟教师端同版本、谁是旧版本、谁没报过（老版本学生端）。"""
+        exp = self.content_version()
+        items = []
+        mismatch = 0
+        unknown = 0
+        for student, (ver, ts) in sorted(self._cver.items()):
+            if not exp:
+                state = "unknown"
+            elif ver == exp:
+                state = "ok"
+            else:
+                state = "old"
+                mismatch += 1
+            if state == "unknown":
+                unknown += 1
+            items.append({"student": student, "version": ver, "state": state,
+                          "at": int(ts)})
+        return {"expected": exp, "items": items, "mismatch": mismatch,
+                "unknown": unknown, "synced": len(items) - mismatch - unknown,
+                "pinned": bool(exp)}
 
     # ---------------- 教室呼叫 ----------------
     async def _poll_reply(self, msg, ip=""):
@@ -706,8 +759,11 @@ class TeacherServer:
                 "pet": pet_data, "pet_celebrations": celebrations,
                 # ★ 5.8.7：本轮任务结算播报（完成彩蛋 / 截止结算）
                 "task_settle": settles,
-                # ★ 5.4.0：不再带 content_version —— 题库热更新随内容服务一起下线，
-                #   学生端用自己安装目录里的题库判分。
+                # ★ 5.10：重新下发内容版本 —— 开机整包同步后，教师端要能告诉学生
+                #   "我这份是哪个版本"，学生端拿它和本地版本比对，看板据此列出不一致的机号。
+                #   5.4.0 删掉这个字段是因为当时整包链路下线了；现在只服务开机同步，成本是
+                #   一次字符串拷贝（version_cached 是 O(1) 内存读），不再扫目录。
+                "content_version": self.content_version(),
                 "server_now": time.time(),
                 # P0-3：每轮轮询换一张新票据，学生端据此给后续报文签名
                 "session": auth_session.issue_session(

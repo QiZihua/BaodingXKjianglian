@@ -145,6 +145,9 @@ async def _lifespan(app: FastAPI):
             svc = ContentService()
             port = svc.start()
             kstate.STATE.content_service = svc
+            # 立刻在后台算一次版本并打包：老师还没上课、还没学生来拉的时候，
+            # 看板上就能显示"本堂课版本 xxxx"。以后整堂课都钉在这个版本上。
+            svc.warm_up()
             log.info("内容服务已监听：%d（学生端开机从这里取题库）", port)
         except Exception as e:              # noqa: BLE001
             log.warning("内容服务启动失败：%s（学生端将用安装时的题库）", e)
