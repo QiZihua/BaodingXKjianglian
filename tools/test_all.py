@@ -44,6 +44,8 @@ SUITES = [
     ("彩蛋文案一致性", "tools/verify_eggs.py"),
     # P0-2：20 题判分金标（含 3 条真实部分得分用例）
     ("判分金标 20 题", "tools/golden_grade.py"),
+    # 5.10：开机整包同步（教师端内容服务 → 学生端落地 → 启动进度语义）
+    ("5.10 内容同步", "tools/test_510_content_sync.py"),
 ]
 UI_SUITES = [
     ("上课弹窗 UI", "tmp-ui/test_forms.py"),

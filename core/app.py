@@ -102,6 +102,17 @@ async def _lifespan(app: FastAPI):
             log.warning("教室呼叫轮询启动失败，求指教将不可用")
         # ★ 5.4.0：题库回到学生端本机（安装目录的「题库」），
         #   不再向教师端拉远程索引 —— 见 core/routers/bank.py 顶部说明。
+        # ★ 5.10：开机从教师端整包同步题库（后台线程，不阻塞内核启动）。
+        #   只在"正常学生模式"起：讲题模式不上报也不需要跟教师端对齐，
+        #   离线版没有局域网。同步失败只影响版本，不影响做题与判分
+        #   （判分全程本机，见 docs/5.10-学生端瘦壳重启设计（草案）.md）。
+        try:
+            from src.content_sync import ContentSync
+            sync = ContentSync(on_reload=kstate.load_bank)
+            kstate.STATE.content_sync = sync
+            sync.start()
+        except Exception:                       # noqa: BLE001
+            log.warning("内容同步启动失败，按本地题库继续（不影响做题）")
     try:
         from .routers import call as call_router
         call_router.start()
@@ -122,14 +133,36 @@ async def _lifespan(app: FastAPI):
                             r.get("error"))
         except Exception:                   # noqa: BLE001
             log.warning("教师端服务启动异常（界面照常可用）")
-    # ★ 5.4.0：不再启动 19101 内容服务。
-    #   该服务是 5.2.0「瘦学生端 + 教师端集中判分」的配套（下发题库索引/素材、
-    #   接收答案快照）。判分回归学生端本机后它没有消费方，保留只会多一个
-    #   会「假活」的端口 —— 2026-12-10 课堂故障里正是它 accept 循环被打断后
-    #   让学生端评分全部失败。删掉即根治。
+        # ★ 5.10：起内容服务，把题库整包发给学生（HTTP，19101 起顺延）。
+        #   ★ 与 5.4.0 删掉那个"19101 内容服务"**不是一回事**：
+        #     那次是"集中判分的配套"，学生端上课时逐题依赖它，它 accept 一断
+        #     全班评分就全失败（2026-12-10 事故）。现在它只在学生**开机那一刻**
+        #     被用到，上课后学生端不再碰它 —— 它挂了最多是这次开机没拉成，
+        #     判分与上报完全不受影响。独立性也做了：它在自己的线程里，
+        #     与 19100 上报通道互不影响。
+        try:
+            from src.teacher.content_service import ContentService
+            svc = ContentService()
+            port = svc.start()
+            kstate.STATE.content_service = svc
+            log.info("内容服务已监听：%d（学生端开机从这里取题库）", port)
+        except Exception as e:              # noqa: BLE001
+            log.warning("内容服务启动失败：%s（学生端将用安装时的题库）", e)
+    # 说明：5.4.0 曾在此处注明"不再启动 19101 内容服务"，理由是它作为集中判分
+    # 的配套会让学生端上课时依赖它。5.10 重新引入的是一个**只服务开机同步**的
+    # 独立服务，学生上课后不再访问，判分与上报不经过它 —— 见上面那段注释。
     try:
         yield
     finally:
+        # ★ 5.10：先停内容同步/内容服务，避免退出时线程还在写题库目录。
+        for _name in ("content_sync", "content_service"):
+            _obj = getattr(kstate.STATE, _name, None)
+            if _obj is not None:
+                try:
+                    _obj.stop()
+                except Exception:              # noqa: BLE001
+                    pass
+                setattr(kstate.STATE, _name, None)
         # ★ 先告诉教师端"我下线了"（学生端才发）：否则卡片要再挂 15 分钟在线。
         if mode == "student" and not offline:
             try:
@@ -280,6 +313,7 @@ def create_app(token: str = "", dev: bool = False) -> FastAPI:
     # ------------------------------------------------------------ 路由
     from .routers import assign as assign_router
     from .routers import bank as bank_router
+    from .routers import boot as boot_router
     from .routers import call as call_router
     from .routers import exam as exam_router
     from .routers import health as health_router
@@ -288,6 +322,7 @@ def create_app(token: str = "", dev: bool = False) -> FastAPI:
     from .routers import teacher as teacher_router
 
     app.include_router(health_router.router)
+    app.include_router(boot_router.router)
     app.include_router(assign_router.router)
     app.include_router(bank_router.router)
     app.include_router(exam_router.router)

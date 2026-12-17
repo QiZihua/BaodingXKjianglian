@@ -23,12 +23,40 @@ import "@/styles/boot.css";
 export default function BootIntro({
   /** true = 开始淡出（父组件在动画播完后置位） */
   exiting = false,
+  /** 真实同步进度 0-100；null / undefined = 没有真实进度（教师端或单机），走时间基线 */
+  percent = null,
+  /** 等待中的说明文字，空则不显示 */
+  stage = "",
+  /** 第二行细节（教师端地址、端口是否可达、已等多久） */
+  detail = "",
 }: {
   exiting?: boolean;
+  percent?: number | null;
+  stage?: string;
+  detail?: string;
 }) {
   /* 是否已经可以起播。必须是 false → true 的过渡：首次渲染时动画处于 paused，
      下一帧恢复 running 才会从头开始走，而不是接着"元素创建时刻"的进度继续。 */
   const [run, setRun] = useState(false);
+
+  /* 5.10：进度条接真实进度。
+     时间基线（5.65s 走到 92%）和真实进度取大 —— 同步比动画快时，进度条照样
+     按规定节奏走完，不会"一闪就满"；同步慢时停在真实进度上等人，等多久都等。 */
+  const [clock, setClock] = useState(0);
+  useEffect(() => {
+    const t0 = performance.now();
+    const id = window.setInterval(() => {
+      const ms = performance.now() - t0;
+      setClock(ms);
+      if (ms > 6500) window.clearInterval(id);
+    }, 100);
+    return () => window.clearInterval(id);
+  }, []);
+  const timePct = (() => {
+    const t = Math.min(1, clock / 5650);
+    return 92 * (1 - Math.pow(1 - t, 2));
+  })();
+  const shown = Math.max(timePct, Math.min(100, percent ?? 0));
 
   useEffect(() => {
     let raf1 = 0;
@@ -87,7 +115,12 @@ export default function BootIntro({
         </div>
       </div>
 
-      <div className="xk-boot__progress" />
+      {stage ? <div className="xk-boot__stage">{stage}</div> : null}
+      {detail ? <div className="xk-boot__detail">{detail}</div> : null}
+
+      <div className="xk-boot__progress">
+        <i style={{ transform: `scaleX(${(shown / 100).toFixed(4)})` }} />
+      </div>
     </div>
   );
 }

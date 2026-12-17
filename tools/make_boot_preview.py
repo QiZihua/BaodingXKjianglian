@@ -40,7 +40,7 @@ MARKUP = """    <div class="xk-boot__glow xk-boot__glow--a"></div>
         <span class="xk-boot__mail-addr">liyang_lssz@outlook.com</span>
       </div>
     </div>
-    <div class="xk-boot__progress"></div>"""
+    <div class="xk-boot__progress"><i style="transform:scaleX(1)"></i></div>"""
 
 PAGE = """<!doctype html>
 <html lang="zh-CN">

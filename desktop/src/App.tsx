@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
-import { isTauri, type EntryKind } from "@/lib/api";
+import { isTauri, request, type EntryKind } from "@/lib/api";
 
 /* ★ 5.2.1 P1-2：画廊三页只在评审时打开，别把它们塞进主包。 */
 const StudentMain = lazy(() => import("@/screens/StudentMain"));
@@ -314,10 +314,58 @@ function MainApp() {
     };
   }, [forced]);
 
+  /* 5.10 开机整包同步：过场期间轮询内核进度，内容没就绪就停在过场上等。
+     学生端先开机（教师端还没开）时，这里会一直显示"正在等待教师端上线"，
+     不提供跳过入口 —— 用上节课的旧题库上课，比多等两分钟更危险。 */
+  const [boot, setBoot] = useState<BootProgress | null>(null);
+  useEffect(() => {
+    if (!showIntro || !isTauri) return;
+    let stop = false;
+    (async () => {
+      let fails = 0;
+      const t0 = Date.now();
+      while (!stop) {
+        try {
+          const ctl = new AbortController();
+          const timer = window.setTimeout(() => ctl.abort(), 1500);
+          const r = await request<BootProgress>("/api/boot/progress", {
+            signal: ctl.signal,
+          });
+          window.clearTimeout(timer);
+          if (stop) return;
+          setBoot(r);
+          fails = 0;
+          if (r.ready) return;
+        } catch {
+          fails += 1;
+          /* 内核没起来 / 鉴权失败：连问 6 次都不通就交给原来的兜底逻辑，
+             不让过场无限停在一张画面上（主界面会自己报"内核未连接"）。 */
+          if (fails >= 6) return;
+        }
+        if (Date.now() - t0 > 200000) return;
+        await new Promise((res) => window.setTimeout(res, fails > 2 ? 1200 : 350));
+      }
+    })();
+    return () => {
+      stop = true;
+    };
+  }, [showIntro]);
+
+  const blocked = showIntro && !!boot && !boot.ready;
+  const waitStage = blocked ? bootStageText(boot!) : "";
+  const waitDetail = blocked ? bootDetailText(boot!) : "";
+
   /* 动画没播完（或内核还没就绪）就先停留在过场画面上。
      ready 之后才允许淡出 —— 内核慢的时候停在终帧等待，不会闪一帧空白。 */
-  if (showIntro && (!intro.done || !ready))
-    return <BootIntro exiting={intro.exiting && ready} />;
+  if (showIntro && (!intro.done || !ready || blocked))
+    return (
+      <BootIntro
+        exiting={intro.exiting && ready && !blocked}
+        percent={boot?.content ? boot.content.percent : null}
+        stage={waitStage}
+        detail={waitDetail}
+      />
+    );
   if (entry) return <Entry entry={entry} />;
   return <Gallery />;
 }
@@ -376,6 +424,75 @@ function useBootGate(enabled: boolean, holdMs: number, endMs: number) {
   }, [enabled, holdMs, endMs]);
 
   return { exiting, done };
+}
+
+/* ------------------------------------------------------------------
+   5.10 启动同步进度
+
+   内核在后台线程里找教师端、拉整包题库；前端只读它的状态，不改写。
+   状态字段与 src/content_sync.py 的 status() 一一对应。
+   ------------------------------------------------------------------ */
+type BootProgress = {
+  ok: boolean;
+  mode: string;
+  offline: boolean;
+  bank: { loaded: boolean; status?: string; name?: string; total?: number };
+  content: null | {
+    phase: string;
+    percent: number;
+    done: boolean;
+    degraded?: boolean;
+    message?: string;
+    teacher?: string;
+    port_ok?: boolean;
+    attempts?: number;
+    waited_ms?: number;
+    remote?: string;
+  };
+  ready: boolean;
+};
+
+/* 只报"用户能判断的信息"：在找谁、找没找到、等了多久、试了几次。
+   刻意不给「跳过/先用旧题库」入口 —— 用过期题库上课比多等一会儿更糟。 */
+function bootStageText(b: BootProgress): string {
+  const c = b.content;
+  if (!c) return b.bank.loaded ? "正在进入课堂…" : "正在载入题库…";
+  switch (c.phase) {
+    case "idle":
+      return "正在准备同步…";
+    case "discover":
+      return "正在查找教师端…";
+    case "waiting":
+      return "正在等待教师端上线…";
+    case "manifest":
+      return "正在核对题库版本…";
+    case "download":
+      return `正在同步题库 ${c.percent ?? 0}%`;
+    case "unpack":
+      return "正在更新本地题库…";
+    case "reload":
+      return "正在载入题库…";
+    case "error":
+      return "同步失败，稍后自动重试…";
+    default:
+      return c.message || "正在准备题库…";
+  }
+}
+
+function bootDetailText(b: BootProgress): string {
+  const c = b.content;
+  if (!c) return "";
+  const bits: string[] = [];
+  if (c.teacher) {
+    bits.push("教师端 " + c.teacher);
+    bits.push(c.port_ok ? "内容端口可达" : "内容端口未通");
+  } else {
+    bits.push("暂未探到教师端");
+  }
+  bits.push("已等 " + Math.max(0, Math.round((c.waited_ms ?? 0) / 1000)) + " 秒");
+  if (c.attempts) bits.push("第 " + c.attempts + " 次尝试");
+  bits.push("请联系老师确认教师端已开课");
+  return bits.join(" · ");
 }
 
 /* ------------------------------------------------------------------
