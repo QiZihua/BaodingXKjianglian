@@ -9,6 +9,8 @@ import IdentityDialog from "@/components/IdentityDialog";
 import ReportDialog from "@/components/ReportDialog";
 import CeremonyLayer from "@/components/student/CeremonyLayer";
 import AssignDialog from "@/components/student/AssignDialog";
+import StatusBar from "@/components/student/StatusBar";
+import StepBar from "@/components/student/StepBar";
 import { useCeremony } from "@/features/student/useCeremony";
 import { useAssign } from "@/features/student/useAssign";
 import { useGrade } from "@/features/student/useGrade";
@@ -1111,73 +1113,17 @@ export default function StudentMain({ mode = "student", offline = false, progres
       ) : null}
 
       {/* 步骤条 */}
-      <div className="flex h-[58px] shrink-0 items-center gap-3 border-b border-line bg-card px-4">
-        {(detail?.is_choice
-          ? [
-              { n: 1, t: "选题" },
-              { n: 2, t: "作答" },
-              { n: 3, t: "查看结果" },
-            ]
-          : [
-              { n: 1, t: "选题" },
-              { n: 2, t: "打开本题" },
-              { n: 3, t: isTeach ? "自主评分" : "评分上报" },
-            ]
-        ).map((x, i) => {
-          const st = step > x.n ? "done" : step === x.n ? "current" : "todo";
-          return (
-          <div key={x.n} className="flex items-center gap-2">
-            <span
-              className={cn(
-                "tnum grid h-6 w-6 place-items-center rounded-full text-[12px] font-semibold",
-                st === "done" && "bg-ok text-white",
-                st === "current" && "bg-brand text-white",
-                st === "todo" && "bg-line text-ink-faint",
-              )}
-            >
-              {st === "done" ? "✓" : x.n}
-            </span>
-            <span
-              className={cn(
-                "text-[13px]",
-                st === "todo" ? "text-ink-faint" : "font-medium text-ink",
-              )}
-            >
-              {x.t}
-            </span>
-            {i < 2 && <span className="mx-1 h-px w-10 bg-line-strong" />}
-          </div>
-          );
-        })}
-        <span className="ml-4 text-[13px] text-ink-sub">
-          {step === 1 &&
-            (detail
-              ? detail.is_choice
-                ? "选一个答案，再点「提交并判分」"
-                : "已选好题目，点「打开本题」开始"
-              : "先点左侧科目展开，选一道题")}
-          {step === 2 &&
-            (detail?.is_choice
-              ? "选好答案后点「提交并判分」，当场给对错"
-              : "已打开本题，做完后保存并关闭文档，再回来点「评分上报」")}
-          {step === 3 &&
-            (detail?.is_choice
-              ? "已判分，可看对错；点「重置本题」能重做"
-              : allCorrect
-                ? `全对${lastTimeText ? `（用时 ${lastTimeText}）` : ""}，不用再改；想重做点「重置本题」`
-                : `已评分${lastTimeText ? `（用时 ${lastTimeText}）` : ""}，点「继续改错」接着改，卷面不会重发`)}
-          {step === 3 && !detail?.is_choice && report ? (
-            <button
-              type="button"
-              onClick={() => setReportOpen(true)}
-              className="ml-2 rounded-[8px] border border-brand/35 bg-brand-soft px-2.5 py-1 text-[12px] font-medium text-brand-dark transition-colors dur-fast hover:bg-brand/20"
-            >
-              查看评分明细
-            </button>
-          ) : null}
-        </span>
-      </div>
-
+      {/* 步骤条：components/student/StepBar.tsx */}
+      <StepBar
+        step={step}
+        isChoice={!!detail?.is_choice}
+        isTeach={isTeach}
+        hasDetail={!!detail}
+        allCorrect={allCorrect}
+        lastTimeText={lastTimeText}
+        canOpenReport={!!report}
+        onOpenReport={() => setReportOpen(true)}
+      />
       {/* 主体 */}
       <main className="flex min-h-0 flex-1 gap-4 p-4">
         {/* 左：题库 */}
@@ -1839,61 +1785,18 @@ export default function StudentMain({ mode = "student", offline = false, progres
       </main>
 
       {/* 状态栏 */}
-      <footer className="flex h-9 shrink-0 items-center gap-3 border-t border-line bg-card px-4 text-[12px] text-ink-sub">
-        {!isTeach && !isOffline && (
-          <>
-            <span
-              onDoubleClick={() => openIdentity("edit")}
-              title="双击修改班级和姓名"
-              className="cursor-pointer select-none"
-            >
-              班级：{profile?.klass || "—"}
-            </span>
-            <span className="text-line-strong">|</span>
-            <span
-              onDoubleClick={() => openIdentity("edit")}
-              title="双击修改班级和姓名"
-              className="cursor-pointer select-none"
-            >
-              姓名：{profile?.student || "—"}
-            </span>
-            <span className="text-line-strong">|</span>
-          </>
-        )}
-        <span className="flex items-center gap-1">
-          <span className={cn("h-1.5 w-1.5 rounded-full", live ? "bg-ok" : "bg-warn")} />
-          {live ? (isTeach ? "讲题演示中" : "成绩已保存本机") : "演示数据"}
-        </span>
-        {/* 本堂积分：每轮下发题全部满分 +1，下课后自动清零 */}
-        {!isTeach && !isOffline && points > 0 ? (
-          <>
-            <span className="text-line-strong">|</span>
-            <PointsBadge
-              n={points}
-              title={`我的本堂积分：${points} 轮下发题全部满分（每轮全对 +1）`}
-            />
-          </>
-        ) : null}
-        {/* ★ 老师下发了题 → 说清"只剩这几道"和"做对几道"（3.x 同一口径）。
-            讲题形态看到的是"我下发了什么"（教师视角），不是"我被下发"。 */}
-        {!isOffline && assign.ids.length > 0 && (
-          <>
-            <span className="text-line-strong">|</span>
-            <span className="text-brand">
-              {isTeach
-                ? `已下发 ${assign.ids.length} 道题${assign.klass ? ` · ${klassLabel(assign.klass)}` : ""} · 学生端题目栏只剩这几道（顶栏可随时结束，全班做完自动结束）`
-                : `老师下发 ${assign.ids.length} 道题（已做对 ${assign.done}/${assign.total}，全部做对后恢复）`}
-            </span>
-          </>
-        )}
-        <span className="ml-auto flex items-center gap-3 text-ink-faint">
-          <span className="truncate">题库：{tree.bank_name || "未加载"}</span>
-          <span>
-            内核 {health.api_version}
-            {live ? " · 已连接" : " · 未连接"}
-          </span>
-        </span>
-      </footer>
+      {/* 状态栏：components/student/StatusBar.tsx */}
+      <StatusBar
+        isTeach={isTeach}
+        isOffline={isOffline}
+        live={live}
+        profile={profile}
+        points={points}
+        assign={assign}
+        bankName={tree.bank_name}
+        apiVersion={health.api_version}
+        onEditIdentity={() => openIdentity("edit")}
+      />
 
       {/* 评分明细：Drawer（可反复打开、关闭不丢数据），不再是结果 Modal */}
       <Drawer
