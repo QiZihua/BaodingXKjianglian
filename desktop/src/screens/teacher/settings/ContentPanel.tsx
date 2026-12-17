@@ -120,29 +120,34 @@ export default function ContentPanel() {
       <Card className="px-4 py-3.5">
         <div className="mb-1 flex flex-wrap items-center gap-2">
           <h3 className="text-[13px] font-semibold">内容分发</h3>
-          <Badge tone={pkg?.running ? "ok" : "warn"}>
-            {pkg?.running ? `服务在跑 · ${pkg.port}` : "服务未启动"}
+          <Badge tone={pkg?.running ? "ok" : "warn"} title={pkg ? `端口 ${pkg.port}` : ""}>
+            {pkg?.running ? "内容服务已就绪" : "内容服务未启动"}
           </Badge>
           <Badge tone={pkg?.pinned ? "warn" : "ok"}>
             {pkg?.pinned ? "本堂已锁定" : "未锁定"}
           </Badge>
-          {pkg?.enc ? <Badge tone="muted">混淆已开</Badge> : null}
+          {pkg?.enc ? (
+            <Badge tone="muted" title="题库包在传输与暂存时已做混淆处理">
+              已加密
+            </Badge>
+          ) : null}
           <span className="flex-1" />
           <Button size="sm" variant="ghost" disabled={busyAll} onClick={() => void load()}>
             刷新
           </Button>
         </div>
         <p className="mb-3 text-[12px] leading-[1.7] text-ink-faint">
-          学生端<b className="text-ink-sub">每次开机</b>自动来教师端拿最新一份题库与判分规则；
-          改完题点「重新生成内容包」，下次开机自动生效。<b className="text-ink-sub">已经在课上的机器本轮仍是旧题</b>
-          —— 这是故意的，否则同一堂课会出现两套题。
+          学生端<b className="text-ink-sub">每次开机</b>自动从这台教师机取最新题库与判分规则；
+          改完题点「重新生成内容包」，学生下次开机自动生效。
+          <b className="text-ink-sub">已经在做题的机器本轮仍用旧题</b>
+          —— 一堂课只能有一套题，这是刻意的。
         </p>
 
         <div className="grid grid-cols-3 gap-3">
-          <Metric k="本堂版本" v={pkg?.version ? pkg.version.slice(0, 8) : "—"} mono />
+          <Metric k="题库版本" v={pkg?.version ? pkg.version.slice(0, 8) : "—"} mono />
           <Metric
             k="内容包"
-            v={pkg && pkg.size > 0 ? `${mb(pkg.size)} · ${nf(pkg.count)} 文件` : "—"}
+            v={pkg && pkg.size > 0 ? `${mb(pkg.size)} · ${nf(pkg.count)} 个文件` : "—"}
             small
           />
           <Metric k="生成于" v={hhmm(pkg?.at ?? 0)} small />
@@ -237,15 +242,15 @@ export default function ContentPanel() {
         </div>
       </Card>
 
-      {/* ── 判分在哪台机器上算（5.10 口径）───────────────── */}
+      {/* ── 判分在哪台电脑上算（5.10 口径）───────────────── */}
       <Card className="px-4 py-3.5">
-        <h3 className="mb-1 text-[13px] font-semibold">判分在哪台机器上算</h3>
+        <h3 className="mb-1 text-[13px] font-semibold">判分在哪台电脑上做</h3>
         <p className="mb-2.5 text-[12px] text-ink-faint">这决定了改题库后要做什么</p>
         <div className="flex flex-col gap-2 text-[12px] leading-[1.75] text-ink-sub">
           <p>
             <b className="text-ink">判分在学生机上完成。</b>
-            每台学生端开机时从教师端整包拉走题库与评分算子，学生点「评分」后在本机算出得分，
-            再把成绩通过 19100 报给教师端。教师端只存成绩、做统计，不参与判分。
+            每台学生端开机时从这台教师机整包取走题库与评分算子，学生点「评分」后在本机算出得分，
+            再把成绩报给教师端。教师端只存成绩、做统计，不参与判分。
           </p>
           <p>
             <b className="text-ink">好处：</b>课上判分零网络依赖，全班同时评分不会互相排队，
@@ -334,9 +339,9 @@ function UpdateSummary({ diff, onClose }: { diff: ContentDiff | null; onClose: (
           )}
 
           <div className="rounded-[8px] border border-line bg-card px-3 py-2.5 text-[12px] leading-[1.75] text-ink-sub">
-            <b className="text-ink">什么时候生效：</b>已经在课上的机器本轮仍是旧题，
+            <b className="text-ink">什么时候生效：</b>已经在做题的机器本轮仍是旧题，
             下一节课学生开机自动换成这一份。想立刻验证，随便找台学生机重启一次学生端，
-            开机过场下面的进度条会走真实的拉包进度。
+            开机画面下面的进度条会走真实的下载进度。
           </div>
         </div>
       )}

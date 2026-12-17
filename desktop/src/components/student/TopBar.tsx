@@ -96,7 +96,7 @@ export default function TopBar({
         ) : (
           <Badge
             tone="muted"
-            title="4.0 暂未启用虚拟盘（Z:）：素材在本机工作目录直接打开，操作与判分不受影响"
+            title="练习盘未启用：素材在本机工作目录直接打开，操作与判分不受影响"
           >
             练习盘未启用
           </Badge>

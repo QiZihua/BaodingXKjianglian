@@ -456,26 +456,26 @@ type BootProgress = {
    刻意不给「跳过/先用旧题库」入口 —— 用过期题库上课比多等一会儿更糟。 */
 function bootStageText(b: BootProgress): string {
   const c = b.content;
-  if (!c) return b.bank.loaded ? "正在进入课堂…" : "正在载入题库…";
+  if (!c) return b.bank.loaded ? "正在进入课堂…" : "正在载入题目…";
   switch (c.phase) {
     case "idle":
-      return "正在准备同步…";
+      return "正在准备课堂内容…";
     case "discover":
       return "正在查找教师端…";
     case "waiting":
       return "正在等待教师端上线…";
     case "manifest":
-      return "正在核对题库版本…";
+      return "正在检查题目版本…";
     case "download":
-      return `正在同步题库 ${c.percent ?? 0}%`;
+      return `正在下载题目 ${c.percent ?? 0}%`;
     case "unpack":
-      return "正在更新本地题库…";
+      return "正在更新题目…";
     case "reload":
-      return "正在载入题库…";
+      return "正在载入题目…";
     case "error":
-      return "同步失败，稍后自动重试…";
+      return "更新没成功，稍后自动重试…";
     default:
-      return c.message || "正在准备题库…";
+      return c.message || "正在准备题目…";
   }
 }
 
@@ -484,10 +484,10 @@ function bootDetailText(b: BootProgress): string {
   if (!c) return "";
   const bits: string[] = [];
   if (c.teacher) {
-    bits.push("教师端 " + c.teacher);
-    bits.push(c.port_ok ? "内容端口可达" : "内容端口未通");
+    bits.push("教师机 " + c.teacher);
+    bits.push(c.port_ok ? "已连上" : "连上了，但内容服务没响应");
   } else {
-    bits.push("暂未探到教师端");
+    bits.push("暂未连上教师端");
   }
   bits.push("已等 " + Math.max(0, Math.round((c.waited_ms ?? 0) / 1000)) + " 秒");
   if (c.attempts) bits.push("第 " + c.attempts + " 次尝试");

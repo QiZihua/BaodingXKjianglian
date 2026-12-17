@@ -145,6 +145,29 @@ function KV({ k, children }: { k: string; children: React.ReactNode }) {
 function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null }) {
   const ips = net?.ips ?? [];
   const used = net?.port ?? 19100;
+  /* ★ 5.10：学生端开机要整包拉题库，走独立的内容服务（19101 起顺延）。
+     这行以前写的是"不需要额外端口"—— 5.10 之后是错的，老师排障会漏掉它，
+     所以这里读真实端口，读不到就退回"19101 起"的说法。 */
+  const [content, setContent] = useState<{ port: number; running: boolean } | null>(null);
+
+  useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      try {
+        const r = await teacherApi.contentState();
+        if (!stop) setContent({ port: r.pkg?.port ?? 0, running: !!r.pkg?.running });
+      } catch {
+        if (!stop) setContent(null);
+      }
+      if (!stop) window.setTimeout(tick, 15000);
+    };
+    tick();
+    return () => {
+      stop = true;
+    };
+  }, []);
+
+  const contentPort = content?.port || 19101;
 
   return (
     <div className="space-y-2.5">
@@ -160,12 +183,16 @@ function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null
           <KV k="服务端口">
             <code className="rounded bg-card-alt px-1.5 py-0.5 text-[12px]">{used}</code>
             <span className="ml-2 text-[12px] text-ink-faint">
-              由启动参数 <code>--teacher-port</code> / 环境变量 <code>XK_TEACHER_PORT</code> 决定，界面只读
+              一般不用改。这个号被别的软件占了，教师端会起不来并提示端口被占用，
+              关掉冲突的软件再启动。
             </span>
           </KV>
-          <KV k="题库下发">
-            <span className="text-[12px] text-ink-faint">
-              不需要额外端口 —— 学生端用自己安装目录里的题库，教师端只发题号
+          <KV k="题库分发">
+            <code className="rounded bg-card-alt px-1.5 py-0.5 text-[12px]">{contentPort}</code>
+            <span className="ml-2 text-[12px] text-ink-faint">
+              {content?.running === false
+                ? "内容服务没启动，学生端开机会一直等 —— 到「题库与判分」刷新一次"
+                : "学生端每次开机从这里整包取题库；这个号被占会自动往后找（最多到 19110）"}
             </span>
           </KV>
           <KV k="本机 IP">
@@ -212,11 +239,11 @@ function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null
         {(net?.stats?.discover ?? 0) === 0 ? (
           <div className="mt-2.5 rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[12px] leading-[1.7] text-warn">
             还没有学生机的广播探测到达。<b>学生机连不上时：</b>先确认与教师机同网段，
-            再查教师机防火墙是否放行 19100。
+            再查教师机防火墙是否放行 {used} 和 {contentPort} 两个端口。
           </div>
         ) : (
           <div className="mt-2.5 rounded-[8px] border border-brand/25 bg-brand-soft px-3 py-2 text-[12px] leading-[1.7] text-brand-dark">
-            学生机连不上时：先确认与教师机同网段，再查教师机防火墙是否放行 19100。
+            学生机连不上时：先确认与教师机同网段，再查教师机防火墙是否放行 {used} 和 {contentPort} 两个端口。
           </div>
         )}
       </Card>
@@ -608,7 +635,7 @@ function HelpPanel({
           </KV>
           <KV k="学生连不上">
             <span className="text-[12px] text-ink-sub">
-              先看本机 IP 与收发统计，再查防火墙是否放行 19100。
+              先看本机 IP 与收发统计，再查防火墙是否放行成绩端口与学生端取题库的内容端口。
               <button type="button" className="ml-1 text-brand-dark underline" onClick={onGoNet}>
                 去网络设置
               </button>

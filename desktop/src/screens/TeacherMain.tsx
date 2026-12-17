@@ -87,9 +87,9 @@ const NAV_GROUPS: { title: string; keys: PageKey[] }[] = [
 const NAV_BOTTOM: PageKey[] = ["settings"];
 const navLabel = (k: PageKey) => NAV_ITEMS.find((n) => n.key === k)?.label ?? k;
 
-/* ★ 5.2.1：这几个页面还在快速打磨期，标签上标 Beta，老师一眼知道
-   「功能可用，但版本还可能变」。不要在页面里再放一遍说明，标签就够了。 */
-const BETA_PAGES = new Set<PageKey>(["wrong", "learn"]);
+/* ★ 5.10.0：侧栏不再标「Beta」。那三个字母的意思是"功能还可能变"，
+   但错题与学情已经连着几个版本天天在上课用，标着反而像没做完。
+   功能还没定型的提示改在页面内用一句话说明，不在导航上挂状态。 */
 
 /** 侧栏单个导航项：选中态在左侧加 3px 品牌竖条（本次改造新增）。 */
 function NavButton({
@@ -105,13 +105,11 @@ function NavButton({
   collapsed: boolean;
   onSelect: (k: PageKey) => void;
 }) {
-  const beta = BETA_PAGES.has(pageKey);
   return (
     <button type="button"
       data-nav-key={pageKey}
       onClick={() => onSelect(pageKey)}
-      title={collapsed ? `${label}${beta ? " · Beta" : ""}` : beta ? `${label} · Beta 功能` : undefined}
-      aria-label={beta ? `${label} Beta` : label}
+      aria-label={label}
       aria-current={active ? "page" : undefined}
       className={cn(
         "relative flex h-9 w-full items-center rounded-[8px] text-[13px] text-left transition-colors duration-200 motion-reduce:transition-none",
@@ -136,23 +134,6 @@ function NavButton({
       >
         {label}
       </span>
-      {beta && !collapsed ? (
-        <span
-          className={cn(
-            "ml-auto shrink-0 rounded-[4px] border px-1 py-[1px] text-[10px] font-semibold leading-none tracking-[0.02em] transition-opacity duration-200",
-            active
-              ? "border-white/25 bg-white/10 text-white/85"
-              : "border-brand/35 bg-brand/10 text-brand-soft",
-          )}
-        >
-          Beta
-        </span>
-      ) : beta && collapsed ? (
-        <span
-          aria-hidden
-          className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-brand ring-2 ring-brand/25"
-        />
-      ) : null}
     </button>
   );
 }
