@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TeachProgress } from "@/lib/apiTeacher";
-import { Badge, Button, Card, PointsBadge } from "@/components/ui/kit";
+import { Button, Card } from "@/components/ui/kit";
 import AboutDialog from "@/components/AboutDialog";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import Modal from "@/components/Modal";
@@ -11,6 +11,12 @@ import CeremonyLayer from "@/components/student/CeremonyLayer";
 import AssignDialog from "@/components/student/AssignDialog";
 import StatusBar from "@/components/student/StatusBar";
 import StepBar from "@/components/student/StepBar";
+import TopBar from "@/components/student/TopBar";
+import {
+  OfflineStrip,
+  TeachProgressBanner,
+  TeacherLinkStrip,
+} from "@/components/student/Strips";
 import { useCeremony } from "@/features/student/useCeremony";
 import { useAssign } from "@/features/student/useAssign";
 import { useGrade } from "@/features/student/useGrade";
@@ -23,7 +29,6 @@ import PetDialog from "@/components/PetDialog";
 import PetMini from "@/components/PetMini";
 import { CheckIcon, CrossIcon } from "@/components/icons";
 import { cn } from "@/lib/cn";
-import { klassLabel } from "@/lib/format";
 import {
   api,
   ApiError,
@@ -900,217 +905,68 @@ export default function StudentMain({ mode = "student", offline = false, progres
 
   return (
     <div className="relative flex h-full w-full flex-col bg-bg text-ink">
-      {/* 顶栏 */}
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-card px-4">
-        <div className="flex items-baseline gap-2">
-          <span className="text-[15px] font-semibold tracking-tight">
-            {isTeach ? "信考讲练教师端 · 讲题" : isOffline ? "信考练习离线版" : "信考讲练学生端"}
-          </span>
-          <span
-            className="tnum text-[12px] text-ink-faint"
-            title={`内核 ${health.kernel_version} · API ${health.api_version}`}
-          >
-            v{__APP_VERSION__}
-          </span>
-        </div>
-
-        {/* min-w-0 + overflow-hidden：顶栏元素多（1024 宽），徽标区可以被压缩，
-            但按钮组永远不被挤扁 —— 宁可徽标少显示一个字，也不能让按钮折行 */}
-        <div className="ml-4 flex min-w-0 items-center gap-2 overflow-hidden">
-          {bankOk ? (
-            <Badge tone="ok">● 题库就绪 · {total} 题</Badge>
-          ) : (
-            <Badge
-              tone="danger"
-              title={health.bank.message || "题库没读出来：检查安装目录下「题库」文件夹"}
-            >
-              ● 题库未加载
-            </Badge>
-          )}
-          {health.drive.mounted ? (
-            <Badge tone="brand">练习盘 {health.drive.letter}</Badge>
-          ) : (
-            <Badge
-              tone="muted"
-              title="4.0 暂未启用虚拟盘（Z:）：素材在本机工作目录直接打开，操作与判分不受影响"
-            >
-              练习盘未启用
-            </Badge>
-          )}
-          {!isTeach && !isOffline && (
-            <button type="button"
-              onClick={() => setTeacherOpen(true)}
-              title={teacherStatus}
-            >
-              <Badge
-                tone={teacherConnected ? "ok" : "muted"}
-                className="cursor-pointer"
-              >
-                {teacherConnected ? "教师机 已连接" : "教师机 未连接"}
-              </Badge>
-            </button>
-          )}
-          {/* ★ 成绩送达状态独立显示：连接绿 ≠ 成绩到了。
-              待补发时给红徽标，连上教师端后 reporter 会自动补发并消失。 */}
-          {!isTeach && !isOffline && (help?.pending ?? 0) > 0 ? (
-            <Badge
-              tone="danger"
-              title={`有 ${help?.pending} 条成绩还没送达教师端；已存到本机，连上后自动补发`}
-            >
-              成绩待补发 {help?.pending}
-            </Badge>
-          ) : null}
-          {!live && <Badge tone="warn">演示数据</Badge>}
-        </div>
-
-        <div className="ml-auto flex items-center gap-2">
-          {/* 有老师的呼叫时给个显眼的提示（点一下直接弹屏幕正中的通知窗） */}
-          {!isTeach && !isOffline && callCount > 0 && (
-            <button type="button"
-              onClick={() => {
-                if (isShell()) {
-                  invoke("notice_show").catch(() => {});
-                } else {
-                  flash("老师发来消息（桌面版里会弹出屏幕正中的通知窗）");
-                }
-              }}
-              title="老师发来消息，点这里打开"
-            >
-              <Badge tone="danger" className="cursor-pointer">
-                老师消息 {callCount}
-              </Badge>
-            </button>
-          )}
-          {/* 班级 / 姓名只在状态栏（左下角）显示这一处：
-              顶栏再挂一份会让人以为有两套身份，还白占 1024 宽的顶栏空间。*/}
-
-          {/* 求指教：三态跟 3.x 一致 —— 橙=可求助、绿=已求助、灰=老师禁止请教。
-              讲题模式没有"老师"，整个按钮不出现（3.x 讲题窗口同样没有）。 */}
-          {!isTeach && !isOffline && (
-            <Button
-              size="sm"
-              variant={help?.ban ? "ghost" : help?.on ? "ok" : "warn"}
-              disabled={!!help?.ban}
-              onClick={toggleHelp}
-              title={helpTitle}
-            >
-              {help?.ban ? "禁止请教" : help?.on ? "已求助（点击取消）" : "求指教"}
-            </Button>
-          )}
-
-          {isOffline ? (
-            <>
-              <Badge tone="ok" title="不联网、不连接教师机，成绩只保存在本机">
-                离线版 · 不联网
-              </Badge>
-              <Button size="sm" variant="secondary" disabled={exportBusy}
-                onClick={() => void doExport()}>
-                {exportBusy ? "导出中…" : "导出成绩"}
-              </Button>
-            </>
-          ) : null}
-
-          <PetMini enabled={!isTeach && !isOffline} onOpen={() => setPetOpen(true)} />
-          <Button size="sm" variant="ghost" onClick={openAbout}>
-            关于
-          </Button>
-        </div>
-      </header>
+      {/* 顶栏：components/student/TopBar.tsx */}
+      <TopBar
+        isTeach={isTeach}
+        isOffline={isOffline}
+        live={live}
+        appVersion={__APP_VERSION__}
+        kernelVersion={health.kernel_version}
+        apiVersion={health.api_version}
+        bankOk={bankOk}
+        bankTitle={health.bank.message || ""}
+        totalQuestions={total}
+        driveMounted={health.drive.mounted}
+        driveLetter={health.drive.letter}
+        teacherConnected={teacherConnected}
+        teacherStatus={teacherStatus}
+        teacherPending={help?.pending ?? 0}
+        callCount={callCount}
+        helpBan={!!help?.ban}
+        helpOn={!!help?.on}
+        helpTitle={helpTitle}
+        exportBusy={exportBusy}
+        onOpenTeacher={() => setTeacherOpen(true)}
+        onOpenPet={() => setPetOpen(true)}
+        onOpenAbout={() => void openAbout()}
+        onToggleHelp={() => void toggleHelp()}
+        onExport={() => void doExport()}
+        onNotice={() => {
+          if (isShell()) {
+            invoke("notice_show").catch(() => {});
+          } else {
+            flash("老师发来消息（桌面版里会弹出屏幕正中的通知窗）");
+          }
+        }}
+      />
 
       {/* ★ 5.4.0：教师端连接状态 + 四步链路（常驻一行，不弹窗、不挡操作）。
-            判分已回到本机，所以"连不上教师端"不再是"不能评分"——
-            只是成绩晚一点补交。连接状态取自 /api/help（内核每 5 秒实测）。 */}
-      {!isTeach && !isOffline ? (
-        <div
-          className={cn(
-            "flex h-8 shrink-0 items-center gap-3 border-b px-4 text-[12px]",
-            teacherConnected
-              ? "border-ok/20 bg-ok-soft text-ok"
-              : "border-danger/20 bg-danger-soft text-danger",
-          )}
-        >
-          {teacherConnected ? (
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="h-3.5 w-3.5 shrink-0">
-              <path d="M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0M12 20h.01" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="h-3.5 w-3.5 shrink-0">
-              <path d="M2 8.8a15 15 0 0111-4.8c2.2 0 4.3.5 6.1 1.5M5 12.5a10 10 0 0111.5-1.7M8.5 16a5 5 0 014.8-.6M12 20h.01M2 2l20 20" />
-            </svg>
-          )}
-          <span className="min-w-0 truncate">
-            {teacherConnected
-              ? `已连接教师端 · ${profile?.host || "自动发现"} · 本机题库 ${total} 题`
-              : `教师端暂时连不上（${teacherStatus}） · 判分在本机，成绩恢复后补交`}
-          </span>
-          <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px] opacity-90">
-            {["看题面", "拉素材", "做题", "交卷判分"].map((label, i) => {
-              const current = step >= 3 ? 3 : step >= 2 ? 2 : 0;
-              return (
-                <span
-                  key={label}
-                  className={cn(
-                    "rounded-full px-2 py-0.5",
-                    i === current && "bg-card font-semibold",
-                    i < current && "opacity-70",
-                  )}
-                >
-                  {i + 1} {label}
-                </span>
-              );
-            })}
-          </span>
-        </div>
-      ) : null}
+      {/* ★ 5.4.0：教师端连接状态 + 四步链路（常驻一行，不弹窗、不挡操作）。
+            判分已回到本机，所以"连不上教师端"不再是"不能评分"——只是成绩晚一点补交。
+            连接状态取自 /api/help（内核每 5 秒实测），见 components/student/Strips.tsx */}
+      <TeacherLinkStrip
+        visible={!isTeach && !isOffline}
+        connected={teacherConnected}
+        status={teacherStatus}
+        host={profile?.host || ""}
+        total={total}
+        step={step}
+      />
 
       {/* 离线提示：不弹窗、不挡操作，只说明"现在看到的是演示数据" */}
-      {!loading && !live && (
-        <div className="flex h-8 shrink-0 items-center gap-2 border-b border-warn/20 bg-warn-soft px-4 text-[12px] text-ink-sub">
-          <span className="text-warn">●</span>
-          内核未连接：{error} 当前显示演示数据，接上内核后自动切换为真实题库。
-        </div>
-      )}
+      <OfflineStrip visible={!loading && !live} error={error ?? ""} />
 
       {/* ★ 5.0.1 讲题接续横幅：换班后一眼看到上次讲到哪 */}
-      {isTeach && progressKlass && teachProgress ? (
-        <div className="shrink-0 border-b border-brand/20 bg-info px-4 py-2 text-[12px]">
-          <div className="flex items-center justify-between gap-3">
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="shrink-0 font-semibold">{klassLabel(teachProgress.klass)}</span>
-              <span className="truncate text-ink-sub">
-                上次讲到 <b>{teachProgress.qtitle || `题目 #${teachProgress.qid}`}</b>
-                {" "}#{teachProgress.qid}
-              </span>
-              {teachProgress.note ? (
-                <span className="truncate text-ink-faint">· {teachProgress.note}</span>
-              ) : null}
-              {teachProgress.source === "auto" ? <Badge tone="warn">自动推断</Badge> : null}
-            </span>
-            <span className="flex shrink-0 gap-1.5">
-              <Button size="sm" variant="ghost" onClick={() => setProgressNoteOpen((v) => !v)}>
-                标记讲到此处
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => setSel(teachProgress.qid)}>
-                跳到这题 →
-              </Button>
-            </span>
-          </div>
-          {progressNoteOpen ? (
-            <div className="mt-2 flex items-center gap-2">
-              <input
-                value={progressNote}
-                onChange={(e) => setProgressNote(e.target.value)}
-                placeholder="备注（选填，如：下次从排序继续）"
-                className="h-8 min-w-0 flex-1 rounded-[8px] border border-line bg-card px-2 text-[12px]"
-              />
-              <Button size="sm" variant="primary" disabled={progressBusy || sel === null}
-                onClick={() => void markProgress()}>
-                {progressBusy ? "保存中…" : "保存"}
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      <TeachProgressBanner
+        progress={isTeach && progressKlass ? teachProgress : null}
+        noteOpen={progressNoteOpen}
+        note={progressNote}
+        busy={progressBusy}
+        onToggleNote={() => setProgressNoteOpen((v) => !v)}
+        onChangeNote={setProgressNote}
+        onSave={() => void markProgress()}
+        onJump={(qid) => setSel(qid)}
+      />
 
       {/* 步骤条 */}
       {/* 步骤条：components/student/StepBar.tsx */}
