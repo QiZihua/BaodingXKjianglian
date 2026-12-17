@@ -35,7 +35,7 @@ cd desktop
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
 # 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\5.8.7" -Python ".\.venv\Scripts\python.exe"
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\5.11.0" -Python ".\.venv\Scripts\python.exe"
 ```
 
 产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_5.11.0_x64-setup.exe`。
@@ -58,6 +58,21 @@ P1 把 `StudentMain.tsx` 从 2,452 行拆到 1,177 行：仪式层（彩蛋+本�
 从 `core/schemas.py` 的 62 个 pydantic 模型生成 `desktop/src/lib/types.gen.ts`，
 `--check` 进门禁查契约漂移。门禁从 5 步扩到 7 步（版本 / 依赖边界 / 契约 / 前端类型 /
 后端回归 21 套 / 宠物端到端 / 文档），结论只有「可以出包 / 不能出包」。
+
+**5.10 题库热更新**：学生端每次开机从教师端**整包**同步题库
+（`src/content_sync.py` ↔ `src/teacher/content_service.py`，HTTP 19101，被占用顺延到
+19110）。同步是原子替换——先给旧目录改名再 rename 新目录，失败不留半个题库；
+包体经 XKE1 混淆、密钥随清单下发；版本锁保证一堂课只认一套题，下课自动解锁。
+设置页「题库与判分」因此多了「内容分发」卡，改完题点「重新生成内容包」即出更新总结。
+
+**5.11 题库 + 评分综合热更新**：题库目录可以再带一份 `.judge/`（`ruleengine.py` +
+`checker/` 全套），于是判分**算法**也跟着走热更新，不再只有"评分点/分值"能换。
+加载在 `src/judge_pkg.py`：先逐文件编译查语法，再用当前题库的真实样题与内置引擎
+对拍自检，运行期任何异常回退内置——最坏是「用旧算法判」，不会是「判不了分」。
+`.judge` 就在题库目录里，内容指纹天然覆盖它，评分一改全班开机自动重拉。
+配套 `src/teacher/bank_import.py` 做「预检 → 二次确认 → 替换留档」的导入流程
+（旧题库整份进 `题库/_备份`，可手动拿回），设置页「本机题库」新增「导入内容包…」，
+预检会报题数、题型中文名、体积、评分模块自检结果，坏包与课中一律拦下。
 
 ## 新设备开发环境（2026-11-11 补齐）
 
