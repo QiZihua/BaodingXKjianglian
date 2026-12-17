@@ -10,6 +10,8 @@ import ReportDialog from "@/components/ReportDialog";
 import CeremonyLayer from "@/components/student/CeremonyLayer";
 import AssignDialog from "@/components/student/AssignDialog";
 import StatusBar from "@/components/student/StatusBar";
+import QuestionTree from "@/components/student/QuestionTree";
+import { subjColor } from "@/lib/subject";
 import StepBar from "@/components/student/StepBar";
 import TopBar from "@/components/student/TopBar";
 import {
@@ -78,18 +80,6 @@ function fmtTs(ts: number): string {
     ? `今天 ${hh}:${mm}`
     : `${d.getMonth() + 1}-${d.getDate()} ${hh}:${mm}`;
 }
-
-/* 5.6.0：学科色收敛到 tokens.css 的 --color-subj-*（唯一真源，明暗各一套），
-   不再与 HelpDialog 各写一份 hex。用 var() 引用，深浅主题自动跟随。 */
-const SUBJ_COLOR: Record<string, { main: string; soft: string }> = {
-  word: { main: "var(--color-subj-word)", soft: "var(--color-subj-word-soft)" },
-  excel: { main: "var(--color-subj-excel)", soft: "var(--color-subj-excel-soft)" },
-  ppt: { main: "var(--color-subj-ppt)", soft: "var(--color-subj-ppt-soft)" },
-  win: { main: "var(--color-subj-win)", soft: "var(--color-subj-win-soft)" },
-  net: { main: "var(--color-subj-net)", soft: "var(--color-subj-net-soft)" },
-  single: { main: "var(--color-subj-single)", soft: "var(--color-subj-single-soft)" },
-  judge: { main: "var(--color-subj-judge)", soft: "var(--color-subj-judge-soft)" },
-};
 
 /**
  * @param mode "student" = 学生端；"teach" = 教师端讲题窗口。
@@ -983,169 +973,22 @@ export default function StudentMain({ mode = "student", offline = false, progres
       {/* 主体 */}
       <main className="flex min-h-0 flex-1 gap-4 p-4">
         {/* 左：题库 */}
-        <Card className="flex w-[286px] shrink-0 flex-col overflow-hidden">
-          <div className="flex items-center gap-2 border-b border-line px-3 py-2.5">
-            <span className="text-[13px] font-semibold">题库</span>
-            <span className="tnum text-[12px] text-ink-faint">共 {total} 题</span>
-            <input
-              value={term}
-              onChange={(e) => setTerm(e.target.value)}
-              placeholder="搜索题号/关键词"
-              className="ml-auto h-7 w-[112px] rounded-[8px] border border-line bg-bg px-2 text-[12px] outline-none placeholder:text-ink-faint focus:border-brand/50"
-            />
-          </div>
-
-          <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-2 py-2">
-            {loading && (
-              <div className="space-y-2 p-2">
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <div key={i} className="h-6 animate-pulse rounded bg-card-alt" />
-                ))}
-              </div>
-            )}
-
-            {!loading && groups.length === 0 && (
-              <Empty
-                compact
-                title={term ? "没有匹配的题目" : "题库里还没有题目"}
-                hint={
-                  term
-                    ? "换个关键词，或清空搜索框看全部科目"
-                    : "把上级下发的题库文件夹放进安装目录「题库」，重启软件即可"
-                }
-              />
-            )}
-
-            {groups.map((g) => {
-              const color = SUBJ_COLOR[g.key] ?? SUBJ_COLOR.word;
-              const opened = term.trim() !== "" || openKeys.includes(g.key);
-              /* 讲题多选：整组勾选 / 半选（与 3.x 的父项三态复选框同语义） */
-              const groupIds = g.questions.map((q) => q.id);
-              const allPicked =
-                groupIds.length > 0 && groupIds.every((i) => picked.includes(i));
-              const somePicked =
-                !allPicked && groupIds.some((i) => picked.includes(i));
-              return (
-                <div key={g.key} className="mb-1">
-                  <button type="button"
-                    onClick={() => toggle(g.key)}
-                    className={cn(
-                      "flex w-full items-center gap-2 rounded-[8px] px-2 py-1.5 text-left",
-                      opened ? "bg-card-alt" : "hover:bg-card-alt",
-                    )}
-                  >
-                    <span className="h-3.5 w-1 rounded-full" style={{ background: color.main }} />
-                    <span className="text-[13px] font-medium">{g.name}</span>
-                    {/* 讲题模式：整组勾选（半选显示横杠），与 3.x 的父项复选框一致 */}
-                    {isTeach && (
-                      <span
-                        role="checkbox"
-                        aria-checked={allPicked ? "true" : somePicked ? "mixed" : "false"}
-                        title={allPicked ? "取消勾选本组" : "勾选本组全部题目"}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          togglePickGroup(groupIds);
-                        }}
-                        className={cn(
-                          "ml-auto flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[4px] border text-[11px] leading-none",
-                          allPicked
-                            ? "border-brand bg-brand text-white"
-                            : somePicked
-                              ? "border-brand bg-brand/15 text-brand"
-                              : "border-line-strong bg-card text-transparent",
-                        )}
-                      >
-                        {allPicked ? "✓" : somePicked ? "－" : "✓"}
-                      </span>
-                    )}
-                    <span
-                      className={cn(
-                        "tnum text-[12px] text-ink-faint",
-                        !isTeach && "ml-auto",
-                      )}
-                    >
-                      {g.count}
-                    </span>
-                    <span className="w-3 text-center text-[11px] text-ink-faint">
-                      {opened ? "▾" : "▸"}
-                    </span>
-                  </button>
-
-                  {opened && (
-                    <div className="anim-fade-in mt-1 space-y-0.5 pl-3">
-                      {g.questions.map((q) => (
-                        <button type="button"
-                          key={q.id}
-                          onClick={() => setSel(q.id)}
-                          className={cn(
-                            "flex w-full items-center gap-2 rounded-[8px] px-2 py-1.5 text-left transition-colors",
-                            sel === q.id
-                              ? "bg-brand-soft ring-1 ring-brand/25"
-                              : "hover:bg-card-alt",
-                          )}
-                        >
-                          {/* 讲题模式：单选勾选（点方框只勾选，不动"当前打开"） */}
-                          {isTeach && (
-                            <span
-                              role="checkbox"
-                              aria-checked={picked.includes(q.id) ? "true" : "false"}
-                              title="勾选这道题（可多选，一次下发多道）"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                togglePick(q.id);
-                              }}
-                              className={cn(
-                                "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[4px] border text-[11px] leading-none transition-colors",
-                                picked.includes(q.id)
-                                  ? "border-brand bg-brand text-white"
-                                  : "border-line-strong bg-card text-transparent",
-                              )}
-                            >
-                              ✓
-                            </span>
-                          )}
-                          <span
-                            className="h-1.5 w-1.5 shrink-0 rounded-full"
-                            style={{ background: sel === q.id ? color.main : "#D5DBE8" }}
-                          />
-                          {/* ★ 题号是题树里**唯一的标识**（题面文字不显示），
-                             所以要显眼：13px 半粗 + 深墨色；选中时用品牌色。 */}
-                          <span
-                            className={cn(
-                              "tnum shrink-0 text-[13px] font-semibold",
-                              sel === q.id ? "text-brand" : "text-ink",
-                            )}
-                          >
-                            {q.id}
-                          </span>
-                          {/* ★ 题面文字**不显示**（用户要求：题树里只要 ID）。
-                               题干很长（几十字），树里只占位置、看不出区别；
-                               需要看题面时点开题目详情面板即可。 */}
-                          {/* 成绩列：3.x 题库树右列就是这个百分比（做过才有） */}
-                          {q.best != null && (
-                            <span
-                              className={cn(
-                                "tnum ml-auto shrink-0 text-[11px] font-medium",
-                                q.best >= 1 ? "text-ok" : "text-danger",
-                              )}
-                              title={
-                                q.best >= 1
-                                  ? "本题做过，得分率 100%（满分）"
-                                  : "本题做过，最高得分率 " + Math.round(q.best * 100) + "%（未满分）"
-                              }
-                            >
-                              {Math.round(q.best * 100)}%
-                            </span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </Card>
+        {/* 左：题库（components/student/QuestionTree.tsx） */}
+        <QuestionTree
+          total={total}
+          term={term}
+          onTerm={setTerm}
+          loading={loading}
+          groups={groups}
+          openKeys={openKeys}
+          onToggle={toggle}
+          sel={sel}
+          onSelect={setSel}
+          isTeach={isTeach}
+          picked={picked}
+          onTogglePick={togglePick}
+          onToggleGroup={togglePickGroup}
+        />
 
         {/* 右：题面 */}
         <div className="flex min-w-0 flex-1 flex-col gap-4">
@@ -1164,8 +1007,8 @@ export default function StudentMain({ mode = "student", offline = false, progres
               <span
                 className="rounded-[8px] px-2 py-0.5 text-[12px] font-medium"
                 style={{
-                  background: (SUBJ_COLOR[detail?.type ?? "word"] ?? SUBJ_COLOR.word).soft,
-                  color: (SUBJ_COLOR[detail?.type ?? "word"] ?? SUBJ_COLOR.word).main,
+                  background: subjColor(detail?.type ?? "word").soft,
+                  color: subjColor(detail?.type ?? "word").main,
                 }}
               >
                 {detail?.kind ?? "—"}
