@@ -5,10 +5,11 @@
 
     1. 版本一致      tools/sync_version.py --check      （六处真源不许漂）
     2. 依赖边界      tools/check_layers.py              （components/lib/features 不许向上引）
-    3. 前端类型      npx tsc -b                          （desktop/）
-    4. 后端回归      tools/test_all.py                   （21 套，含金标）
-    5. 宠物端到端    tools/e2e_pets.py                   （10 项）
-    6. 文档一致      tools/check_docs.py                 （路由/表数/版本口径）
+    3. 契约类型      tools/gen_types.py --check          （schemas.py 与 types.gen.ts 不漂）
+    4. 前端类型      npx tsc -b                          （desktop/）
+    5. 后端回归      tools/test_all.py                   （21 套，含金标）
+    6. 宠物端到端    tools/e2e_pets.py                   （10 项）
+    7. 文档一致      tools/check_docs.py                 （路由/表数/版本口径）
 
 用法：
     python tools/gate.py             # 跑全部，末尾给结论
@@ -57,6 +58,7 @@ def main(argv: list[str]) -> int:
     raw: list[tuple[str, list[str], Path]] = [
         ("版本一致", [PY, "tools/sync_version.py", "--check"], ROOT),
         ("依赖边界", [PY, "tools/check_layers.py"], ROOT),
+        ("契约类型", [PY, "tools/gen_types.py", "--check"], ROOT),
         ("前端类型", [npx, "tsc", "-b"], ROOT / "desktop"),
     ]
     if not quick:
