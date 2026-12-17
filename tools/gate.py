@@ -4,10 +4,11 @@
 一条命令回答"现在能不能出包"，把以前靠记忆串的几步收成一次：
 
     1. 版本一致      tools/sync_version.py --check      （六处真源不许漂）
-    2. 前端类型      npx tsc -b                          （desktop/）
-    3. 后端回归      tools/test_all.py                   （21 套，含金标）
-    4. 宠物端到端    tools/e2e_pets.py                   （10 项）
-    5. 文档一致      tools/check_docs.py                 （路由/表数/版本口径）
+    2. 依赖边界      tools/check_layers.py              （components/lib/features 不许向上引）
+    3. 前端类型      npx tsc -b                          （desktop/）
+    4. 后端回归      tools/test_all.py                   （21 套，含金标）
+    5. 宠物端到端    tools/e2e_pets.py                   （10 项）
+    6. 文档一致      tools/check_docs.py                 （路由/表数/版本口径）
 
 用法：
     python tools/gate.py             # 跑全部，末尾给结论
@@ -52,16 +53,19 @@ def main(argv: list[str]) -> int:
     node_dir = os.environ.get("XK_NODE_DIR", "")
     npx = str(Path(node_dir) / "npx.cmd") if node_dir and (Path(node_dir) / "npx.cmd").exists() else "npx"
 
-    steps: list[tuple[str, list[str], Path]] = [
-        ("1/5 版本一致", [PY, "tools/sync_version.py", "--check"], ROOT),
-        ("2/5 前端类型", [npx, "tsc", "-b"], ROOT / "desktop"),
+    # 只写"做了什么"，编号在下面按实际条数补（--quick 会少两步，写死 /5 会错）
+    raw: list[tuple[str, list[str], Path]] = [
+        ("版本一致", [PY, "tools/sync_version.py", "--check"], ROOT),
+        ("依赖边界", [PY, "tools/check_layers.py"], ROOT),
+        ("前端类型", [npx, "tsc", "-b"], ROOT / "desktop"),
     ]
     if not quick:
-        steps += [
-            ("3/5 后端回归", [PY, "tools/test_all.py"], ROOT),
-            ("4/5 宠物端到端", [PY, "tools/e2e_pets.py"], ROOT),
+        raw += [
+            ("后端回归", [PY, "tools/test_all.py"], ROOT),
+            ("宠物端到端", [PY, "tools/e2e_pets.py"], ROOT),
         ]
-    steps.append((f"{len(steps) + 1}/5 文档一致", [PY, "tools/check_docs.py"], ROOT))
+    raw.append(("文档一致", [PY, "tools/check_docs.py"], ROOT))
+    steps = [(f"{i}/{len(raw)} {label}", args, cwd) for i, (label, args, cwd) in enumerate(raw, 1)]
 
     failed: list[str] = []
     for name, args, cwd in steps:

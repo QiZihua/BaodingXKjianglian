@@ -14,7 +14,7 @@ import Empty from "@/components/ui/Empty";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
 import { POLL, usePolling } from "@/lib/poll";
-import { seatInfoOf } from "@/screens/teacher/students/StuCard";
+import { seatInfoOf } from "@/components/teacher/students/StuCard";
 import { ApiError } from "@/lib/api";
 import { teacherApi } from "@/lib/teacherApi";
 import { petApi } from "@/lib/apiPets";
@@ -25,8 +25,8 @@ import type {
   TeacherRewardTarget,
   TeacherStudent,
 } from "@/lib/apiTeacher";
-import { buildGroups, type Group } from "@/screens/teacher/students/GroupBoard";
-import { isHole, keyOf } from "@/screens/teacher/students/StuCard";
+import { buildGroups, type Group } from "@/components/teacher/students/GroupBoard";
+import { isHole, keyOf } from "@/components/teacher/students/StuCard";
 
 type Props = {
   students: TeacherStudent[];

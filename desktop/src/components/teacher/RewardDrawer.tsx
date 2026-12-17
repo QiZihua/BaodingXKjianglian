@@ -10,7 +10,7 @@
  */
 
 import { useEffect } from "react";
-import RewardPage from "@/screens/teacher/RewardPage";
+import RewardPage from "@/features/teacher/RewardPage";
 import type { TeacherStudent } from "@/lib/apiTeacher";
 
 export default function RewardDrawer({

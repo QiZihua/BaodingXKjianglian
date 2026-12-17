@@ -29,9 +29,9 @@ import type { TeacherDeduction } from "@/lib/apiTeacher";
 import { teacherApi } from "@/lib/teacherApi";
 import type { TeacherCall, TeacherStudent } from "@/lib/apiTeacher";
 import { useLiveEvents } from "@/lib/live";
-import GridBoard from "./students/GridBoard";
-import GroupBoard, { buildGroups, syncGroupsWithSeats, type Group, type GroupAction } from "./students/GroupBoard";
-import { assignProgressOf, callStateOf, fmtDur, isHole, keyOf, seatInfoOf, type AssignState } from "./students/StuCard";
+import GridBoard from "@/components/teacher/students/GridBoard";
+import GroupBoard, { buildGroups, syncGroupsWithSeats, type Group, type GroupAction } from "@/components/teacher/students/GroupBoard";
+import { assignProgressOf, callStateOf, fmtDur, isHole, keyOf, seatInfoOf, type AssignState } from "@/components/teacher/students/StuCard";
 import Empty from "@/components/ui/Empty";
 
 /* ★ 5.5.0：列表视图下线，分组视图回归本页 —— 只剩 网格 / 分组 两个视图。

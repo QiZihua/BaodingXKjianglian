@@ -9,7 +9,7 @@
  */
 
 import { useEffect } from "react";
-import RosterPage from "@/screens/teacher/RosterPage";
+import RosterPage from "@/features/teacher/RosterPage";
 
 export default function RosterDrawer({
   klass,
