@@ -210,6 +210,92 @@ def test_version_board(tmp: Path):
             pass
 
 
+def test_crypto_real(tmp: Path):
+    """台阶 3：包体混淆 + 密钥下发。
+
+    守三件事：
+      1. 默认出的是混淆包（抓包抓到的不是 zip），密钥随清单走
+      2. 拿清单里的密钥能解回一个完整 zip
+      3. 教师端关掉开关 → 出明文 zip，两种车学生端都能收（回退路径通）
+    """
+    from src import content_crypto
+
+    bank = _fake_bank(tmp, "C")
+    cache = tmp / "cache"
+
+    # —— 默认开：混淆包
+    svc = ContentService(bank_dir_provider=lambda: bank, cache_dir=cache)
+    m = svc.manifest()
+    pkg = svc.pkg_path()
+    ok("默认加密开关打开", bool(m.get("enc")), "enc=%s" % m.get("enc"))
+    ok("清单下发密钥", len(str(m.get("key") or "")) >= 16)
+    head = pkg.read_bytes()[:4]
+    ok("落盘不是 zip（抓包/拷包打不开）", head == b"XKE1" and head[:2] != b"PK",
+       "head=%r" % head)
+    ok("包哈希与清单一致（密文的）", svc._sha256_file(pkg) == m.get("sha256"))
+    ok("密钥落盘在教师机", content_crypto.key_file(cache.parent).exists())
+
+    plain = tmp / "plain.zip"
+    content_crypto.decrypt_file(pkg, plain, m["key"])
+    import zipfile
+    with zipfile.ZipFile(plain) as zf:
+        names = sorted(zf.namelist())
+    ok("解出来是合法 zip", names == ["Exam/t1.docx", "question.mdb"], str(names))
+    ok("内容未走样", bank.joinpath("question.mdb").read_bytes()
+       == zipfile.ZipFile(plain).read("question.mdb"))
+
+    # 错密钥：必须明确报错，不能悄悄装一坨乱码进题库
+    try:
+        content_crypto.decrypt_file(pkg, tmp / "bad.zip", "0" * 32)
+        ok("错密钥要报错", False)
+    except ValueError as e:
+        ok("错密钥要报错", "密钥不匹配" in str(e), str(e))
+
+    # —— 关掉开关：退回明文（A 方案），学生端按 enc 为空当 zip 处理
+    svc2 = ContentService(bank_dir_provider=lambda: bank, cache_dir=cache,
+                          encrypt=False)
+    m2 = svc2.manifest()
+    ok("关开关后 enc 为空", m2.get("enc") == "" and m2.get("key") == "")
+    ok("关开关后出明文 zip", svc2.pkg_path().read_bytes()[:2] == b"PK")
+    # 同一个题库目录，明文与密文两个包互不覆盖（缓存名带密钥指纹）
+    ok("明文/密文包分开缓存", svc2.pkg_path().name != pkg.name)
+
+
+def test_sync_crypto(tmp: Path):
+    """学生端收到混淆包：解开放，且不在磁盘上留下密钥与密文。"""
+    bank = _fake_bank(tmp, "D")
+    cache = tmp / "cache"
+    svc = ContentService(bank_dir_provider=lambda: bank, cache_dir=cache)
+    svc.manifest()
+    port = svc.start()
+    try:
+        banks_root = tmp / "banks"
+        sy = ContentSync(banks_root=banks_root,
+                         version_file=tmp / "ver.json",
+                         discover=lambda: ("127.0.0.1", port),
+                         timeout=5, give_up_after=3)
+        # 教师端端口不是默认 19101，直接告诉它端口：用 health 探测会失败，
+        # 这里改走"探到 host 再由 _find_teacher 找端口"的真实路径不现实，
+        # 所以临时把 DEFAULT_CONTENT_PORT 指向实测端口。
+        import src.content_sync as cs
+        old = cs.DEFAULT_CONTENT_PORT
+        cs.DEFAULT_CONTENT_PORT = port
+        cs.PORT_TRIES = 1
+        try:
+            got = sy.run_once()
+        finally:
+            cs.DEFAULT_CONTENT_PORT = old
+        ok("混淆包能装进题库", got, sy.status().get("message", ""))
+        files = sorted(p.name for p in banks_root.rglob("*") if p.is_file())
+        ok("题库落地完整", files == ["question.mdb", "t1.docx"], str(files))
+        left = sorted(p.name for p in (tmp).rglob("content.pkg"))
+        ok("临时密文不留在题库目录", not left, str(left))
+        txt = (tmp / "ver.json").read_text(encoding="utf-8")
+        ok("版本文件不写密钥", "key" not in txt and "xke1" not in txt.lower(), txt[:60])
+    finally:
+        svc.stop()
+
+
 def main() -> int:
     print("=== 5.10 内容同步 ===")
     with tempfile.TemporaryDirectory(prefix="xk-510-") as d:
@@ -225,6 +311,11 @@ def main() -> int:
         print("[4/4] 教师端版本看板")
         (tmp / "d").mkdir()
         test_version_board(tmp / "d")
+        print("[5/5] 台阶 3：包体混淆")
+        (tmp / "e").mkdir()
+        test_crypto_real(tmp / "e")
+        (tmp / "f").mkdir()
+        test_sync_crypto(tmp / "f")
     print("\n通过 %d / 失败 %d" % (PASS, FAIL))
     return 0 if FAIL == 0 else 1
 

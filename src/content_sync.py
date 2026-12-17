@@ -15,6 +15,13 @@
 4. 解压到临时目录 → 原子替换题库目录 → 回调让内核重新载入
 
 失败一律不阻断：状态写进 ``status()``，后台每 10 秒重试。内核照常可用。
+
+台阶 3：包里可能是 XKE1 混淆包
+------------------------------
+``manifest.enc`` 非空时，下回来的是混淆包，用 ``manifest.key`` 在**内存/临时文件**
+里解成 zip 再解压；密钥不写进 ``content_version.json``，也不留在磁盘上
+（临时文件解压完即删）。教师端把开关关掉（``XK_CONTENT_ENCRYPT=0``）时
+``enc`` 为空，这里按老样子直接当 zip 用 —— 旧教师端 + 新学生端也照此兼容。
 """
 from __future__ import annotations
 
@@ -27,6 +34,8 @@ import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+
+from src import content_crypto
 
 DEFAULT_CONTENT_PORT = 19101
 PORT_TRIES = 10                 # 教师端端口被占时会顺延，学生端跟着试
@@ -202,6 +211,23 @@ class ContentSync:
             self._set(phase="error", message="包校验不通过，已放弃本次同步")
             shutil.rmtree(tmpdir, ignore_errors=True)
             return False
+
+        # 台阶 3：混淆包先解成 zip（密钥只在下发的那一次用到，不落盘）
+        if str(m.get("enc") or ""):
+            self._set(phase="unpack", percent=82, message="正在解包")
+            plain = tmpdir / "content.zip"
+            try:
+                content_crypto.decrypt_file(pkg, plain, str(m.get("key") or ""))
+            except Exception as e:  # noqa: BLE001
+                self._set(phase="error", message="内容包解不开（密钥不匹配？）：%s" % e,
+                          error=repr(e))
+                shutil.rmtree(tmpdir, ignore_errors=True)
+                return False
+            try:
+                pkg.unlink()
+            except OSError:
+                pass
+            pkg = plain
 
         # 解压 + 原子替换
         self._set(phase="unpack", percent=84, message="正在解压")

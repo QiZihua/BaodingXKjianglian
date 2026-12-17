@@ -14,9 +14,17 @@
 
 接口
 ----
-  GET /manifest      → {ok, version, size, sha256, name, count, at}
-  GET /content.pkg   → 题库 zip（带 Content-Length，便于学生端算进度）
+  GET /manifest      → {ok, version, size, sha256, name, count, at, enc, key}
+  GET /content.pkg   → 内容包（台阶 3 起默认是 XKE1 混淆包；``enc`` 为空即原样 zip）
   GET /health        → {ok: true}
+
+台阶 3（落盘混淆）
+------------------
+``content_crypto`` 的 XOR-SHAKE 混淆，密钥存在教师端 ``content_key.json``，
+随 ``manifest`` 下发给学生端；学生端不落密钥、只在内存里解成 zip 再解压。
+**它不是密码学意义上的加密**，边界写在 ``src/content_crypto.py`` 顶部。
+开关：环境变量 ``XK_CONTENT_ENCRYPT=0`` 或构造参数 ``encrypt=False`` → 退回
+明文（A 方案），学生端两种都能收（认 ``enc`` 字段）。
 
 版本怎么算
 ----------
@@ -35,6 +43,8 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from src import content_crypto
+
 DEFAULT_PORT = 19101
 PKG_NAME = "content.pkg"
 
@@ -47,11 +57,14 @@ class ContentService:
     """
 
     def __init__(self, bank_dir_provider=None, port: int = DEFAULT_PORT,
-                 cache_dir: Path | None = None, host: str = "0.0.0.0"):
+                 cache_dir: Path | None = None, host: str = "0.0.0.0",
+                 encrypt: bool | None = None, key: str | None = None):
         self.port = int(port)
         self.host = host
         self._provider = bank_dir_provider
         self._cache_dir = Path(cache_dir) if cache_dir else None
+        self._encrypt = encrypt           # None = 看环境变量，默认开
+        self._key: str = key or ""
         self._lock = threading.Lock()
         self._manifest: dict | None = None
         self._pkg: Path | None = None
@@ -101,18 +114,40 @@ class ContentService:
         return h.hexdigest()[:16]
 
     def _pack(self, root: Path, version: str) -> tuple[Path, str, int]:
-        """打包成 zip 并算 sha256；已存在同版本包就直接复用。"""
+        """打包（+混淆）并算 sha256；已存在同版本同密钥的包就直接复用。"""
         cache = self._resolve_cache()
-        pkg = cache / ("%s-%s-%s" % (root.name[:24] or "bank", version, PKG_NAME))
+        enc = self.encrypt_enabled()
+        tag = "plain" if not enc else content_crypto.key_tag(self.key()).hex()
+        pkg = cache / ("%s-%s-%s-%s" % (root.name[:24] or "bank", version, tag, PKG_NAME))
         if pkg.exists() and pkg.stat().st_size > 0:
             return pkg, self._sha256_file(pkg), pkg.stat().st_size
 
         tmp = pkg.with_suffix(".part")
-        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        zip_tmp = pkg.with_suffix(".ziptmp")
+        with zipfile.ZipFile(zip_tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
             for p in sorted(x for x in root.rglob("*") if x.is_file()):
                 zf.write(p, p.relative_to(root).as_posix())
+        if enc:
+            content_crypto.encrypt_file(zip_tmp, tmp, self.key())
+            try:
+                zip_tmp.unlink()
+            except OSError:
+                pass
+        else:
+            os.replace(zip_tmp, tmp)
         os.replace(tmp, pkg)
         return pkg, self._sha256_file(pkg), pkg.stat().st_size
+
+    # ------------------------------------------------------- 台阶 3：落盘混淆
+    def encrypt_enabled(self) -> bool:
+        if self._encrypt is not None:
+            return bool(self._encrypt)
+        return os.environ.get("XK_CONTENT_ENCRYPT", "1").strip() not in ("0", "off", "false")
+
+    def key(self) -> str:
+        if not self._key:
+            self._key = content_crypto.load_or_create_key(self._resolve_cache().parent)
+        return self._key
 
     @staticmethod
     def _sha256_file(p: Path) -> str:
@@ -145,6 +180,7 @@ class ContentService:
             try:
                 version = self._fingerprint(root)
                 pkg, sha, size = self._pack(root, version)
+                enc = self.encrypt_enabled()
                 self._pkg = pkg
                 self._manifest = {
                     "ok": True,
@@ -154,6 +190,10 @@ class ContentService:
                     "name": root.name,
                     "count": sum(1 for _ in root.rglob("*") if _.is_file()),
                     "at": int(time.time()),
+                    # 台阶 3：enc 非空表示包是 XKE1 混淆包，key 是解它的密钥。
+                    # 明文模式两项都为空 —— 学生端按 enc 判断，两种都能收。
+                    "enc": "xke1" if enc else "",
+                    "key": self.key() if enc else "",
                     "_sig": self._dir_sig(root),
                     "_pkg": str(pkg),
                 }
@@ -241,7 +281,7 @@ class ContentService:
                                           code=404)
                     size = pkg.stat().st_size
                     self.send_response(200)
-                    self.send_header("Content-Type", "application/zip")
+                    self.send_header("Content-Type", "application/octet-stream")
                     self.send_header("Content-Length", str(size))
                     self.end_headers()
                     try:
