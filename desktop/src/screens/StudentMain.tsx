@@ -12,6 +12,8 @@ import AssignDialog from "@/components/student/AssignDialog";
 import StatusBar from "@/components/student/StatusBar";
 import QuestionTree from "@/components/student/QuestionTree";
 import RecentRecords from "@/components/student/RecentRecords";
+import QuestionCard from "@/components/student/QuestionCard";
+import ActionBar from "@/components/student/ActionBar";
 import { subjColor } from "@/lib/subject";
 import StepBar from "@/components/student/StepBar";
 import TopBar from "@/components/student/TopBar";
@@ -993,437 +995,53 @@ export default function StudentMain({ mode = "student", offline = false, progres
               total={assign.duration_sec}
             />
           ) : null}
-          <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-              <span
-                className="rounded-[8px] px-2 py-0.5 text-[12px] font-medium"
-                style={{
-                  background: subjColor(detail?.type ?? "word").soft,
-                  color: subjColor(detail?.type ?? "word").main,
+          <QuestionCard
+            detail={detail}
+            loading={detailLoading}
+            err={detailErr}
+            actionErr={actionErr}
+            choiceResult={choiceResult}
+            answer={answer}
+            onPick={(key) => {
+              setAnswer(key);
+              setStep(2);
+            }}
+            floatOn={floatOn}
+            onToggleFloat={() => void toggleFloat()}
+            shell={isShell()}
+            footer={
+              <ActionBar
+                isChoice={!!detail?.is_choice}
+                isTeach={isTeach}
+                live={live}
+                busy={busy}
+                stage={stage}
+                answer={answer}
+                graded={!!choiceResult}
+                step={step}
+                allCorrect={allCorrect}
+                tip={toast ?? null}
+                tipTitle={toastTip ?? undefined}
+                onGrade={(ans) => void doGrade(ans)}
+                onOpen={() => void doOpen()}
+                onReset={() => setResetAsk(true)}
+                onAssign={() => void doAssign(picked)}
+                onUnassign={() => void doUnassign()}
+                assignBusy={assignBusy}
+                assignCount={assign.ids.length}
+                hasDetail={!!detail}
+                timer={{
+                  customMin,
+                  setCustomMin,
+                  edit: timerEdit,
+                  setEdit: setTimerEdit,
+                  planSec,
+                  autoSec,
+                  pickedCount: picked.length || (sel ? 1 : 0),
                 }}
-              >
-                {detail?.kind ?? "—"}
-              </span>
-              <span className="tnum text-[13px] font-semibold">{detail?.id ?? "—"}</span>
-              <span className="truncate text-[15px] font-semibold">
-                {detail?.title ?? "选择左侧题目查看要求"}
-              </span>
-              {/* 题面浮窗：浮的就是这一题的题面，所以放在题面卡头部（顶栏 1024 宽放不下）。
-                  选择题 / 判断题不显示 —— 它在题面卡里就能作答，浮出来反而挡自己的选项。 */}
-              {!detail?.is_choice && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="ml-auto shrink-0"
-                onClick={toggleFloat}
-                title={
-                  isShell()
-                    ? "做题时把题面浮在屏幕上，边看边做"
-                    : "题面浮窗只能在桌面版里使用"
-                }
-              >
-                {floatOn ? "题面浮窗已开" : "题面浮窗"}
-              </Button>
-              )}
-              <span className="shrink-0 text-[13px] text-ink-sub">
-                本题 <b className="tnum text-ink">{detail?.pnt ?? 0}</b> 分
-              </span>
-            </div>
-
-            <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-5 py-4">
-              {detailLoading && (
-                <div className="space-y-2">
-                  {[0, 1, 2, 3].map((i) => (
-                    <div key={i} className="h-4 animate-pulse rounded bg-card-alt" />
-                  ))}
-                </div>
-              )}
-
-              {detailErr && (
-                <div className="rounded-[8px] border border-danger/20 bg-danger-soft px-3 py-2 text-[13px] text-ink">
-                  题目加载失败：{detailErr}
-                </div>
-              )}
-
-              {/* 操作失败常驻提示（打开失败 / 判分失败 / 读不到文件）*/}
-              {actionErr && (
-                <div className="mb-3 rounded-[8px] border border-danger/25 bg-danger-soft px-3 py-2 text-[13px] leading-6 text-ink">
-                  {actionErr}
-                </div>
-              )}
-
-              {/* 首屏未选题时的空态：不自动选题（与 3.x 一致），这里给个明确的下一步 */}
-              {!detailLoading && !detail && !detailErr && (
-                <Empty
-                  className="h-full"
-                  title="从左侧展开科目，点一道题开始"
-                  hint="打开题目后会启动 Office；做完保存并关闭，再回到这里点「评分上报」"
-                />
-              )}
-
-              {!detailLoading && detail && (
-                /* 换题 = 视图切换：淡入 + 上浮 6px（180ms）。
-                   key 用题号，换题才重播，重新判分不会让整块题面再闪一次。 */
-                <div key={detail.id} className="anim-view-in">
-                  <div className="whitespace-pre-line text-[13px] leading-[1.7] text-ink">
-                    {detail.stem}
-                  </div>
-
-                  {/* 选择题 / 判断题：选项就是作答区（3.x 内嵌在题面里作答） */}
-                  {detail.is_choice && (
-                    <div className="mt-4 space-y-2">
-                      {choiceResult && (
-                        <div
-                          className={cn(
-                            /* 判分结果从"没有"变成"有"：上浮进场 180ms，
-                               让"我看到结果了"这件事有明确的一次反馈 */
-                            "anim-view-in rounded-[8px] border px-3 py-2 text-[13px] leading-6",
-                            choiceResult.choice?.right
-                              ? "border-ok/25 bg-ok-soft"
-                              : "border-danger/25 bg-danger-soft",
-                          )}
-                        >
-                          <div
-                            className={cn(
-                              "font-semibold",
-                              choiceResult.choice?.right ? "text-ok" : "text-danger",
-                            )}
-                          >
-                            {choiceResult.choice?.right ? "回答正确" : "回答错误"}　得分{" "}
-                            {choiceResult.got}/{choiceResult.total}
-                          </div>
-                          <div className="text-ink-sub">
-                            你的答案：{choiceResult.choice?.selectedText || "—"}　　正确答案：
-                            {choiceResult.choice?.answerText || "—"}
-                          </div>
-                        </div>
-                      )}
-
-                      {detail.options.map(([k, t]) => {
-                        const key = String(k).toUpperCase();
-                        const isJudge = detail.qtype === "judge";
-                        const picked = answer.toUpperCase() === key;
-                        const right = (choiceResult?.choice?.answer || "").toUpperCase() === key;
-                        const done = !!choiceResult;
-                        return (
-                          <button type="button"
-                            key={k}
-                            disabled={done}
-                            onClick={() => {
-                              setAnswer(key);
-                              setStep(2);
-                            }}
-                            className={cn(
-                              "flex w-full items-start gap-2 rounded-[8px] border px-3 py-2 text-left text-[13px] transition-colors",
-                              /* 判定后正确项 / 自己选错的那项轻轻落定一次（240ms）：
-                                 桌面端没有声音反馈，靠这一下让人确认"结果出来了" */
-                              done && (right || picked) && "anim-pop-in",
-                              done
-                                ? right
-                                  ? "border-ok bg-ok text-white"
-                                  : picked
-                                    ? "border-danger bg-danger text-white"
-                                    : "border-line bg-card-alt text-ink-faint"
-                                : picked
-                                  ? "border-brand bg-brand-soft font-medium text-ink"
-                                  : "border-line bg-card hover:border-brand/40 hover:bg-brand-soft/40",
-                            )}
-                          >
-                            {/* 判断题直接显示"正确/错误"，不带 YES/NO 前缀 */}
-                            {isJudge ? (
-                              <span className="font-semibold">{t}</span>
-                            ) : (
-                              <>
-                                <span className="tnum font-semibold opacity-80">{k}.</span>
-                                <span>{t}</span>
-                              </>
-                            )}
-                            {/* 判定后给形状反馈：光靠红绿色，色弱学生和偏色的投影都分不清 */}
-                            {done && (right || picked) && (
-                              <span className="anim-tick-in ml-auto mt-0.5 shrink-0 text-white">
-                                {right ? (
-                                  <CheckIcon className="h-4 w-4" />
-                                ) : (
-                                  <CrossIcon className="h-4 w-4" />
-                                )}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* 选中后给一句明确的文字确认（原来只有高亮，感知弱） */}
-                  {detail.is_choice && answer && !choiceResult ? (
-                    <div className="mt-2 text-[12px] font-medium text-brand-dark">
-                      已选 {answer.toUpperCase()}，点「提交并判分」看结果
-                    </div>
-                  ) : null}
-
-                  {/* 非选择题的选项（题库里偶尔带选项文本）照旧只读展示 */}
-                  {!detail.is_choice && detail.options.length > 0 && (
-                    <div className="mt-4 space-y-1.5">
-                      {detail.options.map(([k, t]) => (
-                        <div
-                          key={k}
-                          className="flex items-start gap-2 rounded-[8px] border border-line px-3 py-2 text-[13px]"
-                        >
-                          <span className="tnum font-semibold text-ink-sub">{k}.</span>
-                          <span>{t}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {detail.steps.length > 0 && (
-                    <div className="mt-5">
-                      <div className="mb-1.5 flex items-center gap-2">
-                        <span className="text-[12px] text-ink-faint">评分点</span>
-                        <span className="tnum text-[12px] text-ink-faint">
-                          {detail.steps.length} 项
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {detail.steps.map((s, i) => (
-                          <span
-                            key={i}
-                            className="rounded-full bg-card-alt px-2 py-0.5 text-[12px] text-ink-sub"
-                            title={s.desc}
-                          >
-                            {s.desc.length > 18 ? s.desc.slice(0, 18) + "…" : s.desc}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 border-t border-line bg-card-alt px-4 py-3">
-              {/* 按钮一律 shrink-0：右侧提示文案再长，也不能把按钮压到折行 */}
-              {detail?.is_choice ? (
-                /* 选择题 / 判断题：没有素材可打开，主操作就是「提交并判分」 */
-                <>
-                  <Button
-                    variant="primary"
-                    className="shrink-0"
-                    disabled={!live || !detail || busy !== "" || !answer || !!choiceResult}
-                    title={
-                      !answer
-                        ? "请先选择一个答案"
-                        : choiceResult
-                          ? "已判分，点「重置本题」可以重做"
-                          : undefined
-                    }
-                    onClick={() => doGrade(answer)}
-                  >
-                    {busy === "grade" ? stage || "判分中…" : "提交并判分"}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    className="shrink-0"
-                    disabled={!live || !detail || busy !== ""}
-                    title={!live ? "内核未连接" : undefined}
-                    onClick={() => setResetAsk(true)}
-                  >
-                    {busy === "reset" ? "正在重置…" : "重置本题"}
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button
-                    variant="primary"
-                    size="lg"
-                    className="shrink-0"
-                    disabled={!live || !detail || busy !== "" || (step >= 3 && allCorrect)}
-                    title={
-                      !live
-                        ? "内核未连接，无法打开素材"
-                        : step >= 3 && allCorrect
-                          ? "本题已全部答对。想重做请点「重置本题」"
-                          : step >= 3
-                            ? "打开刚才做的那份接着改，不会重新发卷，成绩保留"
-                            : undefined
-                    }
-                    onClick={doOpen}
-                  >
-                    {busy === "open"
-                      ? "正在打开…"
-                      : step >= 3
-                        ? allCorrect
-                          ? "已全对"
-                          : "继续改错"
-                        : step === 2
-                          ? "打开素材"
-                          : "打开本题"}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    className="shrink-0"
-                    /* 没点过「打开本题」就禁用（用户拍板保留这个行为）：
-                       顺序清楚，也避免在还没发卷时去判一份不存在的文件。 */
-                    disabled={
-                      !live || !detail || busy !== "" || step < 2 || (step >= 3 && allCorrect)
-                    }
-                    title={
-                      step < 2
-                        ? "未打开本题，先点「打开本题」"
-                        : step >= 3 && allCorrect
-                          ? "已全部答对，不需要再评分"
-                          : undefined
-                    }
-                    onClick={() => doGrade()}
-                  >
-                    {busy === "grade" ? stage || "评分中…" : isTeach ? "自主评分" : "评分上报"}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    className="shrink-0"
-                    disabled={!live || !detail || busy !== ""}
-                    title={!live ? "内核未连接" : undefined}
-                    onClick={() => setResetAsk(true)}
-                  >
-                    {busy === "reset" ? "正在重置…" : "重置本题"}
-                  </Button>
-                </>
-              )}
-              {/* ★ 讲题模式：3.x 讲题窗口的同款两个按钮（讲完一题，让全班就做这一题）。
-                  学生端没有这两个按钮 —— 学生是被下发的，不是下发方。 */}
-              {isTeach && (
-                <>
-                  {/* ★ 5.1.1 本轮时长：勾选变化实时算；点开可手改（优先于自动） */}
-                  <span className="relative shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setTimerEdit((v) => !v)}
-                      title={
-                        "本轮总时长：勾选题目后按题型自动累加（操作题 3 分钟 / 选择判断 2 分钟）。\n" +
-                        "点这里可以改成固定时长，改完只对这一次下发有效。"
-                      }
-                      className={cn(
-                        "inline-flex h-7 items-center gap-1.5 rounded-[8px] border px-2.5",
-                        "text-[12px] transition-colors dur-fast",
-                        customMin === null
-                          ? "border-line bg-card text-ink-sub hover:border-brand/40"
-                          : "border-brand/40 bg-brand-soft text-brand-dark",
-                      )}
-                    >
-                      <span className="text-[10.5px] text-ink-faint">本轮</span>
-                      <b className="tnum">
-                        {planSec > 0 ? fmtClock(planSec) : "—"}
-                      </b>
-                      <span className="text-[10px]">
-                        {planSec <= 0 ? "先选题" : customMin === null ? "自动" : "手改"}
-                      </span>
-                    </button>
-                    {timerEdit ? (
-                      <>
-                        <span
-                          className="fixed inset-0 z-[var(--z-sticky)]"
-                          onClick={() => setTimerEdit(false)}
-                        />
-                        <span className="absolute bottom-full right-0 z-[var(--z-inline)] mb-1 block w-[236px] rounded-[10px] border border-line bg-card p-2.5 shadow-[0_10px_28px_rgba(27,34,51,.16)]">
-                          <span className="mb-[6px] block text-[10.5px] text-ink-faint">
-                            按题型自动 {fmtClock(autoSec)}（{picked.length || (sel ? 1 : 0)} 题）
-                          </span>
-                          <span className="mb-[6px] flex flex-wrap gap-1">
-                            {[5, 10, 15, 20, 30].map((m) => (
-                              <button
-                                key={m}
-                                type="button"
-                                onClick={() => {
-                                  setCustomMin(m);
-                                  setTimerEdit(false);
-                                }}
-                                className="rounded-[6px] border border-line px-2 py-[2px] text-[11.5px] hover:border-brand/40 hover:text-brand-dark"
-                              >
-                                {m} 分钟
-                              </button>
-                            ))}
-                          </span>
-                          <span className="flex items-center gap-1.5">
-                            <input
-                              type="number"
-                              min={1}
-                              max={720}
-                              value={customMin ?? ""}
-                              placeholder="自定义"
-                              onChange={(e) => {
-                                const v = Number(e.target.value);
-                                setCustomMin(Number.isFinite(v) && v > 0 ? Math.min(720, v) : null);
-                              }}
-                              className="h-7 w-[92px] rounded-[6px] border border-line px-2 text-[12px] outline-none focus:border-brand"
-                            />
-                            <span className="text-[11px] text-ink-faint">分钟</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCustomMin(null);
-                                setTimerEdit(false);
-                              }}
-                              className="ml-auto text-[11px] text-brand-dark hover:underline"
-                            >
-                              恢复自动
-                            </button>
-                          </span>
-                        </span>
-                      </>
-                    ) : null}
-                  </span>
-                  <Button
-                    variant="primary"
-                    className="shrink-0"
-                    disabled={
-                      !live ||
-                      busy !== "" ||
-                      assignBusy ||
-                      (picked.length === 0 && !detail)
-                    }
-                    title={
-                      !live
-                        ? "内核未连接"
-                        : "把题目下发给全班：学生端的题目栏只剩这几道题。\n" +
-                          "① 在左边题目树里勾选（可勾整组），勾几道就下发几道；\n" +
-                          "② 一道没勾时，下发的是当前打开的那道题。\n" +
-                          "（下发要经**教师端**转发给局域网里的学生 —— 请确保教师端主界面开着。）"
-                    }
-                    onClick={() => void doAssign(picked)}
-                  >
-                    {assignBusy
-                      ? "下发中…"
-                      : picked.length > 1
-                        ? `下发勾选的 ${picked.length} 道题`
-                        : "下发本题给全班"}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    className="shrink-0"
-                    disabled={!live || assignBusy || assign.ids.length === 0}
-                    title="结束下发：学生端题目栏恢复成普通列表"
-                    onClick={doUnassign}
-                  >
-                    结束下发
-                  </Button>
-                </>
-              )}
-              {/* min-w-0 + flex-1：提示文案是这一行的"弹性项"，只能是它被截断，
-                  不能反过来挤压按钮。完整内容走 title，鼠标悬停可见。 */}
-              <span
-                title={toastTip ?? toast ?? undefined}
-                className={cn(
-                  "ml-auto min-w-0 flex-1 truncate text-right text-[12px]",
-                  toast ? "text-warn" : "text-ink-faint",
-                )}
-              >
-                {toast ??
-                  (detail?.is_choice
-                    ? "选择题直接在这里作答，判分当场给对错"
-                    : "打开后 Office 会盖住本窗口，可用「题面浮窗」边看边做")}
-              </span>
-            </div>
-          </Card>
+              />
+            }
+          />
 
           {/* 最近记录（本机成绩库）：components/student/RecentRecords.tsx */}
           <RecentRecords records={records} live={live} onSelect={setSel} />

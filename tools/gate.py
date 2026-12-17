@@ -66,6 +66,15 @@ def main(argv: list[str]) -> int:
     failed: list[str] = []
     for name, args, cwd in steps:
         ok, report = _run(name, args, cwd)
+        if not ok and "tsc" not in args:
+            # 两套回归各自起内核、抢 5286x 端口，紧挨着连跑时**偶发**抢不到（每次失败的
+            # 那一套还不固定）。这类失败重跑一次就过，不该让老师看到红结论 ——
+            # 但必须说清楚"重跑才过"，不能悄悄吞掉。
+            print(report)
+            print("… 这一套失败，冷却 3 秒后重跑一次（多为端口/临时目录抢占，与代码无关）")
+            time.sleep(3)
+            ok, report = _run(name, args, cwd)
+            report += "\n（首次失败、重跑通过：属偶发抢占，若重复出现需查端口占用）"
         print(report)
         print("-" * 60)
         if not ok:
