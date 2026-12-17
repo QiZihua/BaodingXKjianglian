@@ -9,3 +9,13 @@ export function klassLabel(k?: string | null): string {
   if (!s) return "全部班级";
   return /[班年级]$/.test(s) ? s : `${s} 班`;
 }
+/** 时间戳（秒）→ "今天 14:32" / "12-17 14:32"（学生端「最近记录」用） */
+export function fmtTs(ts: number): string {
+  const d = new Date(ts * 1000);
+  const now = new Date();
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return d.toDateString() === now.toDateString()
+    ? `今天 ${hh}:${mm}`
+    : `${d.getMonth() + 1}-${d.getDate()} ${hh}:${mm}`;
+}

@@ -11,6 +11,7 @@ import CeremonyLayer from "@/components/student/CeremonyLayer";
 import AssignDialog from "@/components/student/AssignDialog";
 import StatusBar from "@/components/student/StatusBar";
 import QuestionTree from "@/components/student/QuestionTree";
+import RecentRecords from "@/components/student/RecentRecords";
 import { subjColor } from "@/lib/subject";
 import StepBar from "@/components/student/StepBar";
 import TopBar from "@/components/student/TopBar";
@@ -70,16 +71,6 @@ const EGG_DEMO_REPORT: GradeReport = {
 
 /* 学生端主界面 · 1024×768 基准（机房最小分辨率）
    Phase 2：题库树 / 题面卡已接内核真实数据；打开、评分等动作仍是 Phase 3 */
-
-function fmtTs(ts: number): string {
-  const d = new Date(ts * 1000);
-  const now = new Date();
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return d.toDateString() === now.toDateString()
-    ? `今天 ${hh}:${mm}`
-    : `${d.getMonth() + 1}-${d.getDate()} ${hh}:${mm}`;
-}
 
 /**
  * @param mode "student" = 学生端；"teach" = 教师端讲题窗口。
@@ -1434,56 +1425,14 @@ export default function StudentMain({ mode = "student", offline = false, progres
             </div>
           </Card>
 
-          {/* 最近记录（本机成绩库） */}
-          <Card className="shrink-0 px-4 py-3">
-            <div className="mb-2 flex items-center gap-2">
-              <span className="text-[13px] font-semibold">最近记录</span>
-              <span className="tnum text-[12px] text-ink-faint">
-                {records ? `${records.count} 条` : "本机成绩库"}
-              </span>
-              <span className="ml-auto text-[12px] text-ink-faint">
-                {live ? "本机保存" : "内核未连接"}
-              </span>
-            </div>
-
-            {records && records.items.length > 0 ? (
-              /* 成绩记录：3.x 的成绩统计页是完整列表；4.0 底部这块放不下全量，
-                 所以显示最近若干条并可滚动，标题行给出总条数。 */
-              <div className="thin-scroll grid max-h-[124px] grid-cols-3 gap-2 overflow-y-auto pr-1">
-                {records.items.slice(0, 12).map((r) => (
-                  <button type="button"
-                    key={`${r.qid}-${r.ts}`}
-                    onClick={() => setSel(r.qid)}
-                    className="rounded-[8px] border border-line px-2.5 py-2 text-left hover:bg-card-alt"
-                  >
-                    <div className="tnum flex items-baseline gap-1">
-                      <span
-                        className={cn(
-                          "text-[15px] font-semibold",
-                          r.score >= r.total && r.total > 0 ? "text-ok" : "text-ink",
-                        )}
-                      >
-                        {r.score}
-                      </span>
-                      <span className="text-[12px] text-ink-faint">/ {r.total}</span>
-                      <span className="ml-auto text-[12px] text-ink-faint">{r.qid}</span>
-                    </div>
-                    <div className="mt-1 text-[12px] text-ink-faint">{fmtTs(r.ts)}</div>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="rounded-[8px] border border-dashed border-line-strong px-3 py-4 text-center text-[12px] text-ink-faint">
-                还没有成绩记录 —— 打开一道题，做完后点「评分上报」
-              </div>
-            )}
-          </Card>
+          {/* 最近记录（本机成绩库）：components/student/RecentRecords.tsx */}
+          <RecentRecords records={records} live={live} onSelect={setSel} />
         </div>
+
         {/* 右：小组竞赛（老师开启时才出现） */}
         {!isOffline && race.on ? <GroupRaceRail race={race} /> : null}
       </main>
 
-      {/* 状态栏 */}
       {/* 状态栏：components/student/StatusBar.tsx */}
       <StatusBar
         isTeach={isTeach}
