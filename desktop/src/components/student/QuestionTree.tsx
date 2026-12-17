@@ -166,7 +166,7 @@ export default function QuestionTree({
                       )}
                       <span
                         className="h-1.5 w-1.5 shrink-0 rounded-full"
-                        style={{ background: sel === q.id ? color.main : "#D5DBE8" }}
+                        style={{ background: sel === q.id ? color.main : "var(--color-line-strong)" }}
                       />
                       <span
                         className={cn(

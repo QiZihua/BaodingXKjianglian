@@ -19,7 +19,7 @@ export function PetWalletBar({ state }: { state: PetState | null }) {
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-[12px] border border-line bg-card-alt px-3 py-2 text-[12px]">
       <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-2 py-1">
-        <StarIcon className="h-3.5 w-3.5 text-[#e0a800]" />
+        <StarIcon className="h-3.5 w-3.5 text-coin" />
         <b className="tnum">{w?.points ?? 0}</b><span className="text-ink-sub">星</span>
       </span>
       <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-2 py-1">
@@ -157,7 +157,7 @@ export default function PetTaskPage({
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {t.rewardStars > 0 ? (
                       <span className="inline-flex items-center gap-1 rounded-[8px] bg-card-alt px-2 py-0.5 text-[11px] text-ink-sub">
-                        <StarIcon className="h-3.5 w-3.5 text-[#e0a800]" />星 ×{t.rewardStars}
+                        <StarIcon className="h-3.5 w-3.5 text-coin" />星 ×{t.rewardStars}
                       </span>
                     ) : null}
                     {t.rewardShards > 0 ? (

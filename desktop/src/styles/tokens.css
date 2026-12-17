@@ -48,6 +48,12 @@
   --color-star-line: #fbcfe8;
   --color-star-strong: #ec4899;
 
+  /* 金币/星币金色：宠物面板里 "★ 数字" 的小图标用，原先写死 #e0a800（5.9.0 审核收进 token） */
+  --color-coin: #e0a800;
+  /* 稀有度描边：卡片底已用 rarity-*-soft，描边是同一色的浅一档，原先写死 */
+  --color-rarity-rare-line: #dcccfb;
+  --color-rarity-shine-line: #f0dca5;
+
   /* 数据可视化专用 5 档（热力图 / 薄弱条）—— 与上面三个语义色同族，
      只是取不同明度，避免"同屏两种红"。用法：bg-viz-1 … bg-viz-4 */
   --color-viz-1: #dc2626; /* 深红   <40%  */

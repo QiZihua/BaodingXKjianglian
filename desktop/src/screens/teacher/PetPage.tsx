@@ -307,7 +307,7 @@ export default function PetPage({ klass, filter, inClass }: {
                 <col className="w-[26%]" /><col className="w-[9%]" /><col className="w-[9%]" />
                 <col className="w-[9%]" /><col className="w-[10%]" /><col className="w-[28%]" /><col className="w-[9%]" />
               </colgroup>
-              <thead className="sticky top-0 z-[1] bg-card text-[10.5px] text-ink-faint">
+              <thead className="sticky top-0 z-[var(--z-sticky)] bg-card text-[10.5px] text-ink-faint">
                 <tr>
                   <th scope="col" className="px-3 py-1.5 font-medium">学生</th>
                   <th scope="col" className="px-1 py-1.5 text-right font-medium">星</th>
@@ -442,7 +442,7 @@ export default function PetPage({ klass, filter, inClass }: {
                     <div className="grid grid-cols-6 gap-1.5">
                       {(detail?.owned || []).slice(0, 6).map((p) => (
                         <div key={p.petId} title={`${p.name} Lv.${p.level}`}
-                          className={`flex h-14 flex-col items-center justify-center rounded-[9px] border ${p.rarity === "rare" ? "border-[#dcccfb] bg-[#f2ecfe]" : p.rarity === "shine" ? "border-[#f0dca5] bg-[#fdf3d7]" : "border-line bg-card-alt"}`}>
+                          className={`flex h-14 flex-col items-center justify-center rounded-[9px] border ${p.rarity === "rare" ? "border-rarity-rare-line bg-rarity-rare-soft" : p.rarity === "shine" ? "border-rarity-shine-line bg-rarity-shine-soft" : "border-line bg-card-alt"}`}>
                           <MiniPet petId={p.petId} size={24} />
                           <span className="text-[9px] text-ink-faint">Lv.{p.level}</span>
                         </div>

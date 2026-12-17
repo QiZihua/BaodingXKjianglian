@@ -1437,7 +1437,12 @@ export default function TeacherMain() {
                 ariaLabel="上课班级（必填，只能填数字，最多 6 位）"
                 invalid={!!previewClassError}
                 ariaDescribedBy={previewClassError ? "session-klass-error" : "session-klass-hint"}
-                onBlur={() => setSessionTouched(true)}
+                onBlur={() => {
+                  /* ★ 5.9.0 审核修复：只在"已经填过东西"时才标记 touched。
+                     以前无条件置 true，弹窗 autoFocus 抢焦点的瞬间会触发一次 blur，
+                     于是一打开就红框 + "上课前必须填班级"，看起来像填错了。 */
+                  if (sessionForm.klass.trim()) setSessionTouched(true);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !sessionBusy) void submitSessionStart();
                 }}
