@@ -97,21 +97,85 @@ class ContentService:
         return d
 
     @staticmethod
-    def _fingerprint(root: Path) -> str:
-        """内容指纹：路径 + 大小 + 内容哈希，排序后汇总。"""
+    def _scan(root: Path) -> tuple[str, dict[str, str]]:
+        """一次遍历同时算出内容版本与逐文件摘要。
+
+        版本算法与 5.10 台阶 1 完全一致（路径 + 内容 sha256 排序汇总），
+        所以**版本号不会因为加了这个方法而变**；另外返回 ``{相对路径: sha256[:16]}``
+        给「更新总结」做差异对比用 —— 原先只算汇总、不留明细，这里顺手存下来。
+        """
         h = hashlib.sha256()
-        files = sorted(p for p in root.rglob("*") if p.is_file())
-        for p in files:
+        files: dict[str, str] = {}
+        for p in sorted(x for x in root.rglob("*") if x.is_file()):
             rel = p.relative_to(root).as_posix()
-            h.update(rel.encode("utf-8"))
-            h.update(b"\0")
             fh = hashlib.sha256()
             with p.open("rb") as f:
                 for chunk in iter(lambda: f.read(1 << 20), b""):
                     fh.update(chunk)
-            h.update(fh.digest())
+            digest = fh.digest()
+            files[rel] = digest.hex()[:16]
+            h.update(rel.encode("utf-8"))
             h.update(b"\0")
-        return h.hexdigest()[:16]
+            h.update(digest)
+            h.update(b"\0")
+        return h.hexdigest()[:16], files
+
+    @classmethod
+    def _fingerprint(cls, root: Path) -> str:
+        """内容指纹：路径 + 大小 + 内容哈希，排序后汇总。"""
+        return cls._scan(root)[0]
+
+    # ------------------------------------------------- 更新总结：上一版明细
+    def _files_file(self) -> Path:
+        """上一版内容包的文件明细（给「更新总结」对比用）。
+
+        放在内容包缓存的同级目录，测试注入 cache_dir 时自然隔离。
+        """
+        return self._resolve_cache().parent / "content_last_files.json"
+
+    def _load_last(self) -> dict:
+        try:
+            obj = json.loads(self._files_file().read_text(encoding="utf-8"))
+            return obj if isinstance(obj, dict) else {}
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def _save_last(self, meta: dict, files: dict[str, str]) -> None:
+        try:
+            f = self._files_file()
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps({
+                "version": str(meta.get("version") or ""),
+                "size": int(meta.get("size") or 0),
+                "name": str(meta.get("name") or ""),
+                "at": int(meta.get("at") or time.time()),
+                "files": files,
+            }, ensure_ascii=False), encoding="utf-8")
+        except Exception:  # noqa: BLE001  写不下去不影响出包
+            pass
+
+    def _diff(self, old: dict, version: str, files: dict[str, str],
+              size: int, cost_ms: int) -> dict:
+        """新旧文件明细的差异：新增 / 删除 / 改动 / 未变。"""
+        prev = (old or {}).get("files") or {}
+        cur = set(files)
+        had = set(prev)
+        added = sorted(cur - had)
+        removed = sorted(had - cur)
+        changed = sorted(k for k in (cur & had) if files[k] != prev[k])
+        return {
+            "first": not prev,
+            "old_version": str((old or {}).get("version") or ""),
+            "new_version": version,
+            "added": added,
+            "removed": removed,
+            "changed": changed,
+            "same": len(cur & had) - len(changed),
+            "files": len(cur),
+            "old_size": int((old or {}).get("size") or 0),
+            "new_size": int(size or 0),
+            "cost_ms": int(cost_ms),
+        }
 
     def _pack(self, root: Path, version: str) -> tuple[Path, str, int]:
         """打包（+混淆）并算 sha256；已存在同版本同密钥的包就直接复用。"""
@@ -158,11 +222,20 @@ class ContentService:
         return h.hexdigest()
 
     # ------------------------------------------------------------------ 对外
-    def manifest(self, force: bool = False) -> dict:
+    def manifest(self, force: bool = False, record: bool = True,
+                 pin: bool = True) -> dict:
         """当前题库的清单；换题库后会自动重算、重打包。
 
-        ★ 5.10：一旦钉住（本堂课第一次出清单），后续一律返回**钉住的那个版本**，
+        ★ 5.10：一旦钉住（**学生真的来拿包**那一刻），后续一律返回钉住的那个版本，
         即使题库文件已经变了 —— 保证一堂课内全班拿到的是同一份题与同一套规则。
+
+        三个开关各管一件事，别混：
+        ``pin``    —— 拿到清单时是否建立本堂版本锁。只有 HTTP ``/manifest`` 该传 True
+                      （学生来拿了）；``warm_up``/``unpin``/``rebuild`` 必须传 False，
+                      否则下课刚放开就被自己重新钉回去，「下课解锁」等于没做。
+        ``record`` —— 出包成功时是否把逐文件明细记成"上一版基线"。
+                      ``rebuild()`` 传 False，由它比对完差异后自己写。
+        ``force``  —— 忽略"目录没动过"的缓存，强制重算重打包。
         """
         root = self._bank_dir()
         if root is None or not root.is_dir():
@@ -176,6 +249,10 @@ class ContentService:
             if self._manifest and not force:
                 # 目录没动过（大小 + mtime 粗判）就直接返回缓存，避免每次请求都全量哈希
                 if self._manifest.get("_sig") == self._dir_sig(root):
+                    # ★ 缓存命中也要能上锁：学生第二次来拿、目录又没变，
+                    #   走的正是这条路，漏了这段就永远锁不上。
+                    if pin and not self._pinned:
+                        self._pinned = str(self._manifest.get("version") or "")
                     return self._public(self._manifest)
             try:
                 version = self._fingerprint(root)
@@ -198,8 +275,12 @@ class ContentService:
                     "_pkg": str(pkg),
                 }
                 self._by_version[version] = self._manifest
-                if not self._pinned:
+                if pin and not self._pinned:
                     self._pinned = version
+                if record and not self._load_last().get("files"):
+                    # 只补一次基线：还没记录过"上一版"时，把当前状态当作起点，
+                    # 之后老师改题点「重新生成」才有东西可比。
+                    self._save_last(self._manifest, self._scan(root)[1])
                 return self._public(self._manifest)
             except Exception as e:  # noqa: BLE001  内容服务不能把教师端拖死
                 self.last_error = repr(e)
@@ -214,17 +295,66 @@ class ContentService:
             return str(self._pinned or (self._manifest or {}).get("version") or "")
 
     def unpin(self) -> str:
-        """下课后放开版本锁，让题库修改生效；返回释放后的新版本。"""
+        """下课后放开版本锁，让题库修改生效；返回释放后的新版本。
+
+        ★ 必须用 ``manifest(pin=False)``：早先这里用默认引脚，
+          算一遍清单又把版本钉回去，「下课解锁」等于没做。
+        """
         with self._lock:
             self._pinned = ""
             self._manifest = None
-        return str(self.manifest().get("version") or "")
+        return str(self.manifest(pin=False).get("version") or "")
+
+    def info(self) -> dict:
+        """给教师端「内容分发」卡片读的只读快照（不加锁调用别的加锁方法，防死锁）。"""
+        with self._lock:
+            m = self._manifest or {}
+            return {
+                "version": str(self._pinned or m.get("version") or ""),
+                "name": str(m.get("name") or ""),
+                "size": int(m.get("size") or 0),
+                "count": int(m.get("count") or 0),
+                "at": int(m.get("at") or 0),
+                "enc": str(m.get("enc") or ""),
+                "pinned": bool(self._pinned),
+                "port": int(self.port or 0),
+                "running": self._srv is not None,
+                "error": self.last_error,
+            }
+
+    def rebuild(self) -> dict:
+        """改完题点「重新生成内容包」：放开版本锁 + 强制重算指纹与重打包，
+        并把「相比上一版改了什么」一起返回（前端弹更新总结）。
+
+        课中不允许走到这里（设置页整页置灰）；下课自动 unpin 之后老师再点也一样有效。
+        出包过程**不引脚**：新版本要等下一台学生机真的来拿时才锁住。
+        """
+        root = self._bank_dir()
+        if root is None or not root.is_dir():
+            return {"ok": False, "reason": "还没有题库"}
+        old = self._load_last()
+        t0 = time.time()
+        with self._lock:
+            self._pinned = ""
+            self._manifest = None
+        m = self.manifest(force=True, record=False, pin=False)
+        if not m.get("ok"):
+            return {"ok": False, "reason": str(m.get("reason") or "打包失败")}
+        version, files = self._scan(root)
+        cost = int((time.time() - t0) * 1000)
+        diff = self._diff(old, version, files, int(m.get("size") or 0), cost)
+        self._save_last(m, files)
+        return {"ok": True, "info": self.info(), "diff": diff}
 
     def warm_up(self) -> None:
-        """后台预热一次清单（教师端刚起来、还没学生来拉时就能报出版本）。"""
+        """后台预热一次清单（教师端刚起来、还没学生来拉时就能报出版本）。
+
+        ★ 预热**不引脚**：版本锁的语义是"学生已经拿走这一份了"，没人来拿就
+          不该锁住 —— 否则老师下课后改题库、重启教师端，锁着自己又白钉一遍。
+        """
         def _go():
             try:
-                self.manifest()
+                self.manifest(pin=False)
             except Exception:  # noqa: BLE001
                 pass
         threading.Thread(target=_go, name="xk-content-warm", daemon=True).start()

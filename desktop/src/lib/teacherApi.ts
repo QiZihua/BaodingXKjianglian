@@ -5,6 +5,37 @@
  */
 
 import { request, post } from "./api";
+
+/** 5.10 内容分发：内容包状态（设置页「内容分发」卡片） */
+export type ContentPkg = {
+  version: string;
+  name: string;
+  size: number;
+  count: number;
+  at: number;
+  /** "xke1" = 混淆包；空 = 明文（教师端关掉了 XK_CONTENT_ENCRYPT） */
+  enc: string;
+  pinned: boolean;
+  port: number;
+  running: boolean;
+  error: string;
+};
+
+/** 5.10 更新总结：相比上一版新增 / 修改 / 删除的文件 */
+export type ContentDiff = {
+  /** 第一次生成（没有可比对的上一版） */
+  first: boolean;
+  old_version: string;
+  new_version: string;
+  added: string[];
+  removed: string[];
+  changed: string[];
+  same: number;
+  files: number;
+  old_size: number;
+  new_size: number;
+  cost_ms: number;
+};
 import type * as Contract from "./apiContract";
 import type {
   TeacherArchive,
@@ -273,7 +304,16 @@ export const teacherApi = {
       pinned: boolean;
       service: boolean;
       error: string;
+      /** 内容分发卡片用的包信息（5.10 台阶 3 起） */
+      pkg: ContentPkg;
     }>("/api/teacher/content"),
+
+  /** 改完题库点「重新生成内容包」：重算指纹重打包，并把差异带回来（课中被拦） */
+  contentRebuild: () =>
+    post<{ info: ContentPkg; diff: ContentDiff }>("/api/teacher/content/rebuild", {}),
+
+  /** 手动解锁本堂内容版本（课后会自动解锁，这里是失败时的手动兜底） */
+  contentUnlock: () => post<{ version: string }>("/api/teacher/content/unlock", {}),
 
   /** 上课 / 下课（上课选班级锁定本堂范围；下课导出扣分 JSON、归档成绩、重置全部课堂态） */
   session: (action: "start" | "end", opts?: {

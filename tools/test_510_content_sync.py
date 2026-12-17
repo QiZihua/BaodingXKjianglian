@@ -296,6 +296,81 @@ def test_sync_crypto(tmp: Path):
         svc.stop()
 
 
+def test_rebuild_diff(tmp: Path):
+    """更新总结：重新生成内容包时给出「相比上一版改了什么」。"""
+    bank = _fake_bank(tmp, "E")
+    svc = ContentService(bank_dir_provider=lambda: bank, cache_dir=tmp / "cache")
+    m0 = svc.manifest()                       # 首次出包即写下基线
+    ok("首次出包写下基线", svc._files_file().exists())
+    base = svc._load_last()
+    ok("基线记下逐文件摘要", len(base.get("files") or {}) == 2, str(len(base.get("files") or {})))
+
+    # 改一个、删一个、加一个
+    (bank / "question.mdb").write_bytes(b"changed-question-bank")
+    (bank / "Exam" / "t1.docx").unlink()
+    (bank / "Exam" / "t2.docx").write_bytes(b"new-docx-file")
+
+    r = svc.rebuild()
+    d = r.get("diff") or {}
+    ok("重建成功", r.get("ok") and r.get("info"))
+    ok("不是首版", d.get("first") is False)
+    ok("版本已变", d.get("new_version") and d.get("new_version") != m0["version"],
+       "%s → %s" % (m0["version"], d.get("new_version")))
+    ok("新增 1 个", d.get("added") == ["Exam/t2.docx"], str(d.get("added")))
+    ok("删除 1 个", d.get("removed") == ["Exam/t1.docx"], str(d.get("removed")))
+    ok("修改 1 个", d.get("changed") == ["question.mdb"], str(d.get("changed")))
+    ok("未变 0 个", d.get("same") == 0, str(d.get("same")))
+    ok("带上包大小与耗时", int(d.get("new_size") or 0) > 0 and int(d.get("cost_ms") or 0) >= 0)
+    ok("重建后基线更新", "Exam/t2.docx" in (svc._load_last().get("files") or {}))
+
+    # 没改任何东西再点一次 → 必须如实说"没有变化"，不能假装更新
+    r2 = svc.rebuild()
+    d2 = r2.get("diff") or {}
+    ok("无改动时差异为空", not d2.get("added") and not d2.get("removed")
+       and not d2.get("changed") and d2.get("first") is False, str(d2))
+    ok("无改动时版本不变", d2.get("new_version") == d.get("new_version"))
+
+    # 基线上根本没有记录（模拟老版本升级上来）→ 报首版
+    svc._files_file().unlink()
+    r3 = svc.rebuild()
+    ok("没有基线时报首版", bool((r3.get("diff") or {}).get("first")))
+
+
+def test_pin_semantics(tmp: Path):
+    """版本锁语义：**有学生来拿**才锁，下课解锁后不能被自己重新钉回去。
+
+    这是 5.10 台阶 2 的一个真 bug：``unpin()`` 内部调 ``manifest()``，
+    而 ``manifest()`` 默认引脚，算完清单又把版本锁上了 ——
+    「下课解锁」等于没做，改完题库学生永远拿旧版。
+    """
+    bank = _fake_bank(tmp, "P")
+    svc = ContentService(bank_dir_provider=lambda: bank, cache_dir=tmp / "cache")
+
+    # 1. 预热（教师端刚启动）不锁
+    svc.manifest(pin=False)
+    ok("预热不占锁", svc.info()["pinned"] is False, str(svc.info()["pinned"]))
+
+    # 2. 学生来拿（HTTP /manifest 走默认引脚）→ 锁住
+    v1 = svc.manifest()["version"]
+    ok("学生来拿即锁版本", svc.info()["pinned"] is True)
+    ok("锁住的版本就是发出去的那份", svc.info()["version"] == v1)
+
+    # 3. 下课解锁 → 必须真的放开（不被 manifest 重新钉回去）
+    (bank / "question.mdb").write_bytes(b"edited-after-class")
+    svc.unpin()
+    ok("下课解锁真的放开", svc.info()["pinned"] is False, str(svc.info()["pinned"]))
+    v2 = svc.info()["version"]
+    ok("解锁后版本跟着题库变", v2 != v1, "%s → %s" % (v1, v2))
+
+    # 4. 老师在解锁态下重新生成内容包 → 仍不锁，等下一台机器来拿
+    r = svc.rebuild()
+    ok("重建后不自动上锁", (r.get("info") or {}).get("pinned") is False)
+
+    # 5. 新学生来拿 → 锁到新版本
+    v3 = svc.manifest()["version"]
+    ok("下一台来拿锁新版本", svc.info()["pinned"] is True and svc.info()["version"] == v3)
+
+
 def main() -> int:
     print("=== 5.10 内容同步 ===")
     with tempfile.TemporaryDirectory(prefix="xk-510-") as d:
@@ -316,6 +391,12 @@ def main() -> int:
         test_crypto_real(tmp / "e")
         (tmp / "f").mkdir()
         test_sync_crypto(tmp / "f")
+        print("[6/6] 更新总结：版本差异")
+        (tmp / "g").mkdir()
+        test_rebuild_diff(tmp / "g")
+        print("[7/7] 版本锁语义（下课解锁不能被自己钉回去）")
+        (tmp / "h").mkdir()
+        test_pin_semantics(tmp / "h")
     print("\n通过 %d / 失败 %d" % (PASS, FAIL))
     return 0 if FAIL == 0 else 1
 

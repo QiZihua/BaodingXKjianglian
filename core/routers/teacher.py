@@ -184,15 +184,20 @@ def teacher_content() -> dict:
 
     ``expected`` = 本堂课钉住的版本；``mismatch`` = 还跑着旧题库的机号数。
     这两个数对不上，就说明有学生机的题和老师不是同一份 —— 判分会莫名其妙。
+    ``pkg`` 是「内容分发」卡片用的包信息（大小 / 文件数 / 生成时间 / 混淆状态）。
     """
     from .. import state as kstate
     out = {"expected": "", "items": [], "mismatch": 0, "unknown": 0,
-           "synced": 0, "pinned": False, "service": False, "error": ""}
+           "synced": 0, "pinned": False, "service": False, "error": "",
+           "pkg": {"version": "", "name": "", "size": 0, "count": 0, "at": 0,
+                   "enc": "", "pinned": False, "port": 0, "running": False,
+                   "error": ""}}
     svc = kstate.STATE.content_service
     if svc is not None:
         out["service"] = True
         try:
             out["expected"] = svc.version_cached()
+            out["pkg"] = svc.info()
         except Exception as e:  # noqa: BLE001
             out["error"] = "%s: %s" % (type(e).__name__, e)
     srv = _SERVER
@@ -216,6 +221,34 @@ def teacher_content_unlock() -> dict:
         return {"ok": False, "error": "当前不是教师端"}
     try:
         return {"ok": True, "data": {"version": svc.unpin()}}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}
+
+
+@router.post("/content/rebuild")
+def teacher_content_rebuild() -> dict:
+    """改完题库点「重新生成内容包」：重算指纹、重打包，新内容立刻可发。
+
+    只影响**还没开机**的学生机；已经在课上的机器本堂仍用旧题（版本锁的意义）。
+    课中不让点 —— 设置页整页已置灰，这里再兜一道。
+    """
+    from .. import state as kstate
+    svc = kstate.STATE.content_service
+    if svc is None:
+        return {"ok": False, "error": "当前不是教师端"}
+    try:
+        db_obj = db()
+        flag = db_obj.get_flag("session") if db_obj else None
+        if flag:
+            return {"ok": False, "error": "正在上课，下课后才能重新生成内容包"}
+    except Exception:  # noqa: BLE001  读不到上课状态就不拦
+        pass
+    try:
+        r = svc.rebuild()
+        if not r.get("ok"):
+            return {"ok": False, "error": str(r.get("reason") or "打包失败")}
+        return {"ok": True, "data": {"info": r.get("info") or svc.info(),
+                                     "diff": r.get("diff") or {}}}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}
 

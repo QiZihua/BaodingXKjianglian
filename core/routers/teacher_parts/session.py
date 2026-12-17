@@ -288,9 +288,18 @@ def session_action(model: SessionActionBody) -> dict:
 
     info, arr = d.session_end()
 
-    # ★ 5.4.0：内容补丁（题库/规则热更新）随内容服务一起下线。
-    #   题库现在跟着学生端安装包走，「待生效版本在下课切换」这条链路不再存在。
+    # ★ 5.10：下课自动放开内容版本锁。
+    #   5.4.0 内容服务下线时这里留了空壳（switched = ""），5.10 冷启动整包同步
+    #   回来之后必须接上：不接的话，改完题库不重启教师端，学生永远拿旧版。
+    #   放开的时机只影响**下一次开机同步**，本堂已经开机的机器不受影响。
     switched = ""
+    try:
+        from ... import state as kstate
+        svc = kstate.STATE.content_service
+        if svc is not None:
+            switched = svc.unpin()
+    except Exception:  # noqa: BLE001  解锁失败不影响下课流程
+        switched = ""
     ts = int(time.time())
     started = int(info.get("started_at") or ts)
     session_klass = str(info.get("klass") or "").strip() or "未选班级"
