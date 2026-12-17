@@ -163,6 +163,7 @@ export type AboutData = {
   changes?: string;
   bank_name?: string;
   bank_total?: number;
+  content_label?: string;
 };
 
 export type CallItem = {

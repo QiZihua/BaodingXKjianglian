@@ -77,8 +77,10 @@ class ContentSync:
             "attempts": 0,
             "started_at": 0.0,
             "waited_ms": 0,
-            "version": "",          # 本地持有
-            "remote": "",           # 教师端最新
+            "version": "",          # 本地持有（指纹）
+            "label": "",            # 本地持有的版本名（12-17 17:03）
+            "remote": "",           # 教师端最新（指纹）
+            "remote_label": "",     # 教师端最新（版本名）
             "error": "",
             "done": False,
             "degraded": False,      # True = 等到超时也没见到教师端，已切单机模式
@@ -118,11 +120,19 @@ class ContentSync:
         except Exception:  # noqa: BLE001
             return ""
 
-    def _write_local_version(self, version: str, name: str):
+    def _read_local_label(self) -> str:
+        try:
+            obj = json.loads(self.version_file().read_text(encoding="utf-8"))
+            return str(obj.get("label") or "")
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def _write_local_version(self, version: str, name: str, label: str = ""):
         try:
             f = self.version_file()
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(json.dumps({"version": version, "name": name,
+            # 6.0：多存一个 label，学生端「关于」与同步提示都显示成时间
+            f.write_text(json.dumps({"version": version, "name": name, "label": label,
                                      "at": int(time.time())}, ensure_ascii=False),
                          encoding="utf-8")
         except Exception:  # noqa: BLE001
@@ -184,11 +194,15 @@ class ContentSync:
             return False
 
         remote = str(m.get("version") or "")
+        # 6.0：教师端给的是内容指纹 + 时间名字，界面上只显示名字
+        remote_label = str(m.get("label") or "") or remote
         local = self._read_local_version()
-        self._set(remote=remote, version=local)
+        local_label = self._read_local_label() or local
+        self._set(remote=remote, remote_label=remote_label,
+                  version=local, label=local_label)
         if local and local == remote:
             self._set(phase="done", percent=100, done=True,
-                      message="题库已是最新（%s）" % remote)
+                      message="题库已是最新（%s）" % remote_label)
             return True
 
         # 下载
@@ -247,9 +261,9 @@ class ContentSync:
                 self._set(phase="error", message="载入失败：%s" % e, error=repr(e))
                 return False
 
-        self._write_local_version(remote, str(m.get("name") or ""))
+        self._write_local_version(remote, str(m.get("name") or ""), remote_label)
         self._set(phase="done", percent=100, done=True, version=remote,
-                  message="题库已更新到 %s" % remote)
+                  label=remote_label, message="题库已更新到 %s" % remote_label)
         return True
 
     def _download(self, url: str, dst: Path, expect: int):
@@ -349,6 +363,20 @@ def local_version() -> str:
         f = Path(config.user_dir()) / "content_version.json"
         return str(json.loads(f.read_text(encoding="utf-8")).get("version") or "")
     except Exception:            # noqa: BLE001  拿不到就当没同步过
+        return ""
+
+
+def local_label() -> str:
+    """本机这份题库的版本名（12-17 17:03），给「关于」窗口显示。
+
+    老版本落盘的 content_version.json 里没有 label，那就退回空串，
+    调用方自己退回显示指纹 —— 不能为了显示把整段逻辑搞脆。
+    """
+    try:
+        from src import config
+        f = Path(config.user_dir()) / "content_version.json"
+        return str(json.loads(f.read_text(encoding="utf-8")).get("label") or "")
+    except Exception:            # noqa: BLE001
         return ""
 
 

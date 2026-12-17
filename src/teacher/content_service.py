@@ -182,6 +182,52 @@ class ContentService:
         except Exception:  # noqa: BLE001  写不下去不影响出包
             pass
 
+    # ------------------------------------------------- 内容版本的人读名字
+    # 「41ddfb76」拿来比对是对的（改一个字节就变），但老师看界面时看不出
+    # 哪个新哪个旧 —— 两个 8 位十六进制并排，观感上几乎是同一个东西。
+    # 所以给每个指纹记一个「第一次启用它的时刻」，界面显示成「12-17 17:03」。
+    # ★ 指纹本身一点不动：学生端 if_ver、打包缓存、节流判定全还按 version 走。
+    def _label_file(self) -> Path:
+        return self._resolve_cache().parent / "content_labels.json"
+
+    def _labels(self) -> dict:
+        try:
+            obj = json.loads(self._label_file().read_text(encoding="utf-8"))
+            return obj if isinstance(obj, dict) else {}
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def _label_of(self, version: str, at: int | None = None) -> str:
+        """指纹 → 时间名字；第一次见到这个指纹时用 ``at``（缺省现在）记下来。
+
+        好处是名字稳定且可逆：同一份内容反复重新生成，名字不变（老师不会以为
+        又变了）；换回以前用过的那一套，名字也回到当初那一刻（一眼认出"这是上次那版"）。
+        """
+        if not version:
+            return ""
+        m = self._labels()
+        hit = m.get(version)
+        if isinstance(hit, dict) and hit.get("label"):
+            return str(hit["label"])
+        ts = int(at or time.time())
+        label = time.strftime("%m-%d %H:%M", time.localtime(ts))
+        # 同一分钟里连着换两次内容，两个版本会显示成同一个名字 —— 这种情况
+        # 补上秒。平时不补，保持「12-17 17:03」这种短格式。
+        if any(str(v.get("label") or "") == label
+               for v in m.values() if isinstance(v, dict)):
+            label = time.strftime("%m-%d %H:%M:%S", time.localtime(ts))
+        m[version] = {"label": label, "at": ts}
+        if len(m) > 40:  # 只留最近的，防止这个文件无限长大
+            keep = sorted(m.items(), key=lambda kv: int((kv[1] or {}).get("at") or 0))[-40:]
+            m = dict(keep)
+        try:
+            f = self._label_file()
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
+        except Exception:  # noqa: BLE001  写不下去只影响显示，不影响出包
+            pass
+        return label
+
     def _diff(self, old: dict, version: str, files: dict[str, str],
               size: int, cost_ms: int) -> dict:
         """新旧文件明细的差异：新增 / 删除 / 改动 / 未变。"""
@@ -191,10 +237,14 @@ class ContentService:
         added = sorted(cur - had)
         removed = sorted(had - cur)
         changed = sorted(k for k in (cur & had) if files[k] != prev[k])
+        old_ver = str((old or {}).get("version") or "")
         return {
             "first": not prev,
-            "old_version": str((old or {}).get("version") or ""),
+            "old_version": old_ver,
             "new_version": version,
+            # 界面上「内容版本」只显示这两个时间名字；指纹留在 tooltip / 文档里
+            "old_label": self._label_of(old_ver, int((old or {}).get("at") or 0)) if old_ver else "",
+            "new_label": self._label_of(version),
             "added": added,
             "removed": removed,
             "changed": changed,
@@ -291,6 +341,8 @@ class ContentService:
                 self._manifest = {
                     "ok": True,
                     "version": version,
+                    # 给人看的名字（12-17 17:03）；version 仍是真正的比对依据
+                    "label": self._label_of(version),
                     "size": size,
                     "sha256": sha,
                     "name": root.name,
@@ -341,8 +393,13 @@ class ContentService:
         """给教师端「内容分发」卡片读的只读快照（不加锁调用别的加锁方法，防死锁）。"""
         with self._lock:
             m = self._manifest or {}
+            ver = str(self._pinned or m.get("version") or "")
             return {
-                "version": str(self._pinned or m.get("version") or ""),
+                "version": ver,
+                # 名字跟着 version 走，不跟 self._manifest 走：钉住的版本可能
+                # 不是最近算出来的那一版，两个字段错配会让老师看到"时间对不上"
+                "label": str(m.get("label") or "") if ver == str(m.get("version") or "")
+                else self._label_of(ver),
                 "name": str(m.get("name") or ""),
                 "size": int(m.get("size") or 0),
                 "count": int(m.get("count") or 0),

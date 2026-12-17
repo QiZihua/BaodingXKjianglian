@@ -1,4 +1,4 @@
-# 信考讲练 5.11.0（当前版本）
+# 信考讲练 6.0.0（当前版本）
 
 面向中学信息技术**操作题**的练习 + 自动判分 + 课堂讲评软件。
 机房环境：Windows + Microsoft Office 2010（32 位），不用 WPS。
@@ -35,10 +35,10 @@ cd desktop
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
 # 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\5.11.0" -Python ".\.venv\Scripts\python.exe"
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.0.0" -Python ".\.venv\Scripts\python.exe"
 ```
 
-产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_5.11.0_x64-setup.exe`。
+产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.0.0_x64-setup.exe`。
 **改过 `core/` 或 `src/` 下任何 .py，打壳之前必须先重打 sidecar**，否则装出来是旧内核。
 
 **5.8 沿革**：5.8.0 版本基线（产物见 `发布/5.8.0/`）；5.8.1 碎片商店改为
@@ -73,6 +73,14 @@ P1 把 `StudentMain.tsx` 从 2,452 行拆到 1,177 行：仪式层（彩蛋+本�
 配套 `src/teacher/bank_import.py` 做「预检 → 二次确认 → 替换留档」的导入流程
 （旧题库整份进 `题库/_备份`，可手动拿回），设置页「本机题库」新增「导入内容包…」，
 预检会报题数、题型中文名、体积、评分模块自检结果，坏包与课中一律拦下。
+
+**6.0 设置页重排 + 内容版本改时间名**：设置页「题库与判分」按老师的动作顺序重写
+（状态条 → 换内容 → 让它生效 → 发给学生 → 判分小卡 → 折叠的细节与排障），
+三张卡五个按钮收成一条主线三个按钮。内容版本不再显示 8 位指纹，改成
+「12-17 17:03」这种时间名：指纹一个字节没动（学生端比对、打包缓存、节流全还按它），
+只是多记一份「这个指纹第一次启用的时刻」，同一份内容反复重新生成名字不变，
+换回旧题库名字也回到当初那一刻；同一分钟内换两次自动补到秒，不会两个版本同一个名。
+教师端设置页、更新总结、导入预检、学生端同步提示与「关于」窗口用的是同一个名字。
 
 ## 新设备开发环境（2026-11-11 补齐）
 

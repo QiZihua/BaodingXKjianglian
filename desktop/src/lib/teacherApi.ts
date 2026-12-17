@@ -8,7 +8,10 @@ import { request, post } from "./api";
 
 /** 5.10 内容分发：内容包状态（设置页「内容分发」卡片） */
 export type ContentPkg = {
+  /** 内容指纹（16 位十六进制），学生端据此判断要不要重新下载 */
   version: string;
+  /** 给人看的版本名，形如「12-17 17:03」= 这一份内容第一次启用的时刻 */
+  label?: string;
   name: string;
   size: number;
   count: number;
@@ -49,7 +52,14 @@ export type BankImportPrecheck = {
   rules: number;
   by_type: Record<string, number>;
   judge: BankImportJudge;
-  current: { name?: string; questions?: number; rules?: number; by_type?: Record<string, number> };
+  current: {
+    name?: string;
+    questions?: number;
+    rules?: number;
+    by_type?: Record<string, number>;
+    /** 现在这套内容的版本名（12-17 17:03） */
+    label?: string;
+  };
   warnings: string[];
   blocked: string;
   can_apply: boolean;
@@ -81,6 +91,9 @@ export type ContentDiff = {
   first: boolean;
   old_version: string;
   new_version: string;
+  /** 两个版本的时间名字，界面就显示这两个 */
+  old_label?: string;
+  new_label?: string;
   added: string[];
   removed: string[];
   changed: string[];

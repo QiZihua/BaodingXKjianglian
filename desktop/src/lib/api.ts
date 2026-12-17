@@ -656,6 +656,8 @@ export type AboutInfo = {
   changes: string;
   bank_name: string;
   bank_total: number;
+  /** 本机这份题库的版本名（12-17 17:03）；空 = 还没同步过 */
+  content_label?: string;
 };
 
 /* ----------------------------- 教室呼叫 ----------------------------- */

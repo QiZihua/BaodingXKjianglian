@@ -447,6 +447,27 @@ def help_request(body: HelpBody) -> dict:
 
 
 # ---------------------------------------------------------------- 关于
+def _content_label() -> str:
+    """本机这一份题库的版本名（形如 12-17 17:03）。
+
+    两端取法不同：教师端问内容服务，学生端读开机同步落盘的
+    content_version.json。取不到就返回空串，「关于」窗口自己退回显示指纹。
+    """
+    svc = getattr(kstate.STATE, "content_service", None)
+    if svc is not None:
+        try:
+            lab = str(svc.info().get("label") or "")
+            if lab:
+                return lab
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        from src import content_sync
+        return content_sync.local_label()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 @router.get("/about", response_model=ApiOk)
 def about() -> dict:
     """「关于」窗口的内容（4.0 里由「设置」改名而来）。
@@ -485,4 +506,5 @@ def about() -> dict:
         changes=changes,
         bank_name=kstate.STATE.bank_name,
         bank_total=kstate.STATE.bank_total,
+        content_label=_content_label(),
     ).model_dump()}

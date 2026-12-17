@@ -79,6 +79,7 @@ export default function AboutDialog({
             版本 v{info?.version ?? APP_VERSION}　内核 {info?.kernel_version ?? "—"}　
             默认练习环境：{info?.office ?? "—"}
             {info?.bank_name ? `　当前题库：${info.bank_name}` : "　当前题库：（未找到）"}
+            {info?.content_label ? `（内容版 ${info.content_label}）` : ""}
           </div>
         </div>
 

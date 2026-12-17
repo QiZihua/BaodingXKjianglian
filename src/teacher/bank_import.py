@@ -149,6 +149,28 @@ def _read_bank(bank_dir: Path) -> dict:
             "by_type": by_type}
 
 
+def _cur_label() -> str:
+    """当前这套内容的版本名（12-17 17:03）。
+
+    预检里要摆出「你现在这套是几号换的」，老师才判断得出该不该换。
+    教师端问内容服务，单机/学生端退回开机同步落盘的那份记录。
+    """
+    try:
+        from core import state as kstate
+        svc = getattr(kstate.STATE, "content_service", None)
+        if svc is not None:
+            lab = str(svc.info().get("label") or "")
+            if lab:
+                return lab
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from src import content_sync
+        return content_sync.local_label()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _check_judge(bank_dir: Path) -> dict:
     """验评分模块：语法 + 用当前题库的样题做一次对拍自检。
 
@@ -245,6 +267,7 @@ def precheck(src: str | Path) -> dict:
             try:
                 cur_info = _read_bank(Path(cur))
                 cur_info["name"] = Path(cur).name
+                cur_info["label"] = _cur_label()
             except Exception:  # noqa: BLE001
                 cur_info = {"name": Path(cur).name}
 

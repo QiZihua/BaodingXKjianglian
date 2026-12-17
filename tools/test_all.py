@@ -50,6 +50,8 @@ SUITES = [
     ("5.11 评分判分包", "tools/test_511_judge_pkg.py"),
     # 5.11：内容包导入（预检拦截 / 旧版留档 / 替换生效，32 项）
     ("5.11 内容包导入", "tools/test_511_bank_import.py"),
+    # 6.0：内容版本的人读名字（时间命名 / 稳定性 / 同分钟不撞，24 项）
+    ("6.0 版本时间名", "tools/test_600_label.py"),
 ]
 UI_SUITES = [
     ("上课弹窗 UI", "tmp-ui/test_forms.py"),

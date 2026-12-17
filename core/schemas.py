@@ -182,6 +182,9 @@ class AboutData(BaseModel):
     changes: str = Field(default="", description="4.0 相对 3.x 的变化说明")
     bank_name: str = ""
     bank_total: int = 0
+    content_label: str = Field(
+        default="",
+        description="本机这份题库的版本名（12-17 17:03）；空表示还没同步过或老数据")
 
 
 # ---------------------------------------------------------------- 教室呼叫
