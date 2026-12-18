@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""6.1 的两件事：一键导出运行日志 + 数据源维护能动手清。
+"""6.1 的两件事：一键导出运行日志 + 清理与备份页能动手清。
 
 这一套守的是下面这些容易悄悄坏掉的地方：
 
@@ -184,6 +184,9 @@ def test_clean(tmp: Path):
        "库 %s 行 / 归档 %s / 课堂 %s" % (
            ov["db"]["rows"], ov["classroom"]["archives"], ov["classroom"]["lessons"]))
     ok("库行数是正数", ov["db"]["rows"] > 0)
+    ok("备份保留默认份数下发到前端",
+       ov["backups"]["keepDefault"] == 20,
+       "keepDefault=%s" % ov["backups"].get("keepDefault"))
 
     cls = db.data_classroom()
     ok("归档与课堂都有明细",

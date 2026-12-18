@@ -1,4 +1,4 @@
-/* 教师端数据源维护 API（5.3.5）。 */
+/* 教师端清理与备份 API（5.3.5）。 */
 import { post, request } from "./api";
 
 export type Inventory = {
@@ -38,7 +38,7 @@ export type Overview = {
     people: number; peopleStars: number; peopleRows: number;
     classes: number; emptyClasses: number;
   };
-  backups: { count: number; size: number; dir: string };
+  backups: { count: number; size: number; dir: string; keepDefault: number };
   trash: number;
 };
 export type ArchiveItem = {

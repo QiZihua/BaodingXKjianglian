@@ -31,7 +31,7 @@ const TABS = [
   { key: "content", label: "题库与判分" },
   { key: "net", label: "网络与连接" },
   { key: "data", label: "数据与归档" },
-  { key: "maintenance", label: "数据源维护" },
+  { key: "maintenance", label: "清理与备份" },
   { key: "help", label: "帮助与诊断" },
   { key: "about", label: "关于" },
 ];
@@ -47,7 +47,7 @@ export default function SettingsPage({
   const [tab, setTab] = useState("classroom");
   const [info, setInfo] = useState<TeacherSettings | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  /* ★ 5.10 课堂锁定：上课期间「题库与判分」「数据源维护」置灰。
+  /* ★ 5.10 课堂锁定：上课期间「题库与判分」「清理与备份」置灰。
      理由不是权限，是数据一致 —— 学生端开机整包同步，中途换题会让先开机的
      机器拿旧题、后开机的拿新题，同一堂课两套题两套判分规则。
      每 15 秒问一次内核：上课/下课是另一个页面的动作，这里得跟上。 */

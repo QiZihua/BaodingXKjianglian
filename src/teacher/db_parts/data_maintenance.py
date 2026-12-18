@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""教师端数据源维护域（5.3.5）。
+"""教师端清理与备份域（5.3.5）。
 
 硬原则：
   · 体检只读；删除先备份、再进隔离区，可恢复。
@@ -60,7 +60,7 @@ RULES = {
 PROTECTED_TABLES = {"flags", "kpoint_map", "identity_map", "seen", "assign",
                     "assign_points", "teach_progress", "pet_config",
                     # ★ 5.6.0：课堂任务 / 商店 / 羁绊是运行态配置与发放凭据，
-                    #   数据源维护里要可见且不可误删（data_inventory 会列出全部表）。
+                    #   清理与备份里要可见且不可误删（data_inventory 会列出全部表）。
                     "class_task", "class_task_progress", "shop_item",
                     "bond_rule", "shop_purchase"}
 
@@ -166,7 +166,7 @@ def data_rows(_db, kind: str, limit=50, offset=0) -> dict:
 def data_backup(_db) -> dict:
     """用 SQLite 在线备份生成带时间戳的副本，不锁死读写。"""
     now = int(time.time())
-    folder = tpaths.user_dir() / "data_maintenance" / "backups"
+    folder = _backup_dir(_db)
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / ("teacher-backup-%d.db" % now)
     dst = sqlite3.connect(str(target))
@@ -358,15 +358,30 @@ def data_log(_db, limit=100) -> dict:
 # 一律：备份 → 每行一条隔离记录 → 删除。恢复仍走 data_restore。
 
 CLEAN_KINDS = ("archive", "lesson", "orphan_person", "orphan_class")
-BACKUP_KEEP_DEFAULT = 10
+# 默认留 20 份：一份约 330 KB，20 份才 6.6 MB，却能把「上周清错了、这周才发现」
+# 这类真实情形罩住。10 份偏紧，省下的 3 MB 不值这个风险。
+BACKUP_KEEP_DEFAULT = 20
 
 
-def _backup_dir() -> Path:
-    return tpaths.user_dir() / "data_maintenance" / "backups"
+def _backup_dir(db=None) -> Path:
+    """备份目录跟着成绩库走：库在哪，备份就在它旁边的 data_maintenance/backups。
+
+    ★ 以前固定取 tpaths.user_dir()，与库的实际位置脱钩 —— 测试拿临时库跑清理时，
+      备份照样写进真实的 %LOCALAPPDATA%\\XKTeacher，实测跑一轮门禁多出 4 份。
+      生产中库就在 user_dir 下，所以这条改动对老师机器是等价的。
+    """
+    base = None
+    p = getattr(db, "path", None) if db is not None else None
+    if p:
+        try:
+            base = Path(str(p)).resolve().parent
+        except Exception:
+            base = None
+    return (base or tpaths.user_dir()) / "data_maintenance" / "backups"
 
 
-def _backup_list() -> list:
-    folder = _backup_dir()
+def _backup_list(db=None) -> list:
+    folder = _backup_dir(db)
     items = []
     if not folder.is_dir():
         return items
@@ -386,20 +401,20 @@ def _backup_list() -> list:
 
 def data_backups(_db=None) -> dict:
     """备份目录盘查。这个目录以前界面上完全看不见 —— 实测能长到库的 100 倍。"""
-    items = _backup_list()
-    return {"dir": str(_backup_dir()), "count": len(items),
+    items = _backup_list(_db)
+    return {"dir": str(_backup_dir(_db)), "count": len(items),
             "size": sum(i["size"] for i in items),
             "items": items[:200], "keepDefault": BACKUP_KEEP_DEFAULT}
 
 
-def data_backup_prune(_db, keep=10, operator="teacher") -> dict:
+def data_backup_prune(_db, keep=20, operator="teacher") -> dict:
     """只留最近 keep 份备份，其余删掉。返回删了几个、腾出多少。"""
     keep = max(1, min(500, int(keep or BACKUP_KEEP_DEFAULT)))
-    items = _backup_list()
+    items = _backup_list(_db)
     if len(items) <= keep:
         return {"ok": True, "deleted": 0, "freed": 0,
                 "kept": len(items), "keep": keep}
-    folder = _backup_dir()
+    folder = _backup_dir(_db)
     deleted = freed = 0
     for it in items[keep:]:
         try:
@@ -621,7 +636,7 @@ def data_overview(_db) -> dict:
                "tables": len(inv["tables"]), "rows": inv["totalRows"]},
         "classroom": cls, "orphans": orp,
         "backups": {"count": bk["count"], "size": bk["size"],
-                    "dir": bk["dir"]},
+                    "dir": bk["dir"], "keepDefault": bk["keepDefault"]},
         "trash": trash,
     }
 

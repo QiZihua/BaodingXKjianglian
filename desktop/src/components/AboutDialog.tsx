@@ -13,10 +13,29 @@ import { APP_VERSION } from "@/lib/version";
    正文由内核 /api/about 下发（内容真源是 3.x 的 src/version.py，两端共用），
    前端不复制一份文案，避免两边说法不一致。
 
-   ★ 6.1：这一页多了一个「导出运行日志」，并且**界面不再显示开发者邮箱**。
-     原来 footer 直接印着 address，旁边还有「复制联系方式」——
-     学生导出日志的门禁要求填写这个地址，印在这里等于把答案给了出来，
-     门禁就白做了。现在改为：填对邮箱 → 才能导出 → 导出成功后才显示地址。 */
+   ★ 6.1：这一页多了一个「导出运行日志」。
+     学生端导出前要填开发者邮箱当门禁（src/support.py），防止好奇的学生
+     反复点这个功能。邮箱仍然显示在页脚，但做成**不可复制**——
+     学生要手抄 liyang_lssz@outlook.com 这 20 多个字符，够麻烦了；
+     门禁挡的是「顺手点一下」，不是有心破解的人，所以不必把地址藏起来。 */
+
+/** 可见但不可复制的一段文字：挡住选中、右键、拖拽和 Ctrl+C。
+    用 CSS 之外再拦一次事件，是因为 select-none 在部分 WebView 里
+    仍能被「全选页面」带出去。 */
+function LockedText({ text }: { text: string }) {
+  return (
+    <span
+      className="select-none font-medium text-ink"
+      draggable={false}
+      onCopy={(e) => e.preventDefault()}
+      onCut={(e) => e.preventDefault()}
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
+    >
+      {text}
+    </span>
+  );
+}
 
 const TABS = [
   { key: "features", label: "功能" },
@@ -108,7 +127,8 @@ export default function AboutDialog({
       footer={
         <>
           <span className="text-[12px] text-ink-faint">
-            遇到问题请找任课老师，用上面的「导出运行日志」一起排查
+            遇到问题：<LockedText text={info?.contact ?? ""} />
+            　也可以用上面的「导出运行日志」把日志交给老师
           </span>
           <Button variant="primary" className="ml-auto" onClick={onClose}>
             关闭
@@ -146,7 +166,7 @@ export default function AboutDialog({
                 </Button>
               </div>
               <div className="mt-2 text-[12px] text-ink-sub">
-                把这个 zip 交给老师，或发到：<span className="font-medium text-ink">{info?.contact}</span>
+                把这个 zip 交给老师，或发到：<LockedText text={info?.contact ?? ""} />
               </div>
             </div>
           ) : !expOpen ? (

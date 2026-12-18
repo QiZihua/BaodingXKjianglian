@@ -1,8 +1,8 @@
-/* 教师端 · 数据源维护（6.1 整页重做）
+/* 教师端 · 清理与备份（6.1 整页重做，页签原名「数据源维护」）
  *
  * 改版理由：旧版是一张「风险清单」——33 张表的行数、6 条永远全中的规则、
- * 50 行硬上限，老师看得到问题却动不了手。实测用户的库：备份目录 134 个文件
- * 43.4 MB（库本身只有 408 KB），界面上完全看不见也删不掉；16 条课堂全是
+ * 50 行硬上限，老师看得到问题却动不了手。实测用户的库：备份目录 138 个文件
+ * 44.8 MB（库本身只有 416 KB），界面上完全看不见也删不掉；16 条课堂全是
  * 0 秒；还有一批名单里已经不存在的人留着 70 颗星。
  *
  * 新版按「老师真正想清什么」分成三个入口：
@@ -22,6 +22,10 @@ import {
   type OrphansData, type Overview, type QuarantineItem,
 } from "@/lib/dataMaintenanceApi";
 import { cn } from "@/lib/cn";
+
+/** 默认保留多少份备份。与后端 BACKUP_KEEP_DEFAULT 一致：
+    一份约 330 KB，20 份才 6.6 MB，够罩住「上周清错、这周才发现」。 */
+const KEEP_DEFAULT = 20;
 
 const fmtSize = (n?: number) => {
   const v = Number(n || 0);
@@ -62,7 +66,7 @@ export default function DataMaintenancePanel() {
 
   const [bkOpen, setBkOpen] = useState(false);
   const [bk, setBk] = useState<BackupsData | null>(null);
-  const [keep, setKeep] = useState(10);
+  const [keep, setKeep] = useState(KEEP_DEFAULT);
 
   const load = useCallback(async () => {
     try {
@@ -104,7 +108,7 @@ export default function DataMaintenancePanel() {
     try {
       const r = await dataMaintenanceApi.backups();
       setBk(r);
-      setKeep(r.keepDefault || 10);
+      setKeep(r.keepDefault || KEEP_DEFAULT);
     } catch { /* 同上 */ }
   };
 
@@ -237,7 +241,7 @@ export default function DataMaintenancePanel() {
           c ? `${c.archives} 份归档 · ${c.lessons} 条课堂` : "读取中…")}
         {metric("备份占用", fmtSize(ov?.backups.size),
           ov ? `${ov.backups.count} 份` : "读取中…",
-          (ov?.backups.count || 0) > 20 ? "warn" : undefined)}
+          (ov?.backups.count || 0) > (ov?.backups.keepDefault ?? KEEP_DEFAULT) ? "warn" : undefined)}
         {metric("回收站", String(ov?.trash ?? "—"),
           "可随时恢复", ov?.trash ? "warn" : undefined)}
       </div>
@@ -262,7 +266,7 @@ export default function DataMaintenancePanel() {
           "每次清理前都会自动留一份备份。备份只增不减，攒多了会明显占地方。",
           ov ? `${ov.backups.count} 份 · ${fmtSize(ov.backups.size)}` : "读取中…",
           "查看", () => void openBackups(),
-          (ov?.backups.count || 0) > 20 ? "warn" : undefined,
+          (ov?.backups.count || 0) > (ov?.backups.keepDefault ?? KEEP_DEFAULT) ? "warn" : undefined,
         )}
       </div>
 
