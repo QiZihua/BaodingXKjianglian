@@ -330,9 +330,20 @@ def _wrong_snapshot(f=None, hotspot=None):
     }
 
 
+def _pending_items(snap):
+    """清单里该出现的题：至少还有一个学生没改对。
+
+    ★ 2026-12-18（数据清洗时发现）：``items`` 包含"全班都已改对"的题
+      （``students == 0``），原先整份塞进讲义，一份 24 题的清单里能有 14 道
+      谁都不需要再看 —— 发到班级群等于让学生白复习一半。
+      屏幕上的错题页有「只看未改对」开关挡着，导出这一路没有，所以在这里收口。
+    """
+    return [it for it in snap["items"] if int(it.get("students") or 0) > 0]
+
+
 def _txt_class_handout(snap, klass, label, start_txt, scope_txt):
     """① 全班讲义：按题、不点名，可直接整份发班级群。"""
-    items = snap["items"]
+    items = _pending_items(snap)
     L = [
         "%s · %s · %s错题清单" % (klass or "全部班级", label or "本节课", "本堂"),
         "上课时间：%s" % start_txt,
@@ -403,7 +414,7 @@ def _write_wrong_txt(snap, mode="class", folder=None, stamp=None,
     stamp = str(stamp or "错题清单")
     files = []
     n_class = n_each = 0
-    items = snap["items"]
+    items = _pending_items(snap)
     if mode in ("class", "both") and items:
         f = folder / _safe_file("%s_错题清单.txt" % stamp)
         f.write_text(_txt_class_handout(snap, klass, label, start_txt, scope_txt),

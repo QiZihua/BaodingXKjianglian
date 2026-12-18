@@ -384,7 +384,7 @@ def session_action(model: SessionActionBody) -> dict:
         }
         _n_reports, _n_seen, _n_calls, saved = d.archive_all(
             label, folder=folder, filename="%s_成绩归档.json" % stamp,
-            extra=extra)
+            extra=extra, klass=str(info.get("klass") or "").strip())
         archived = str(saved) if saved else None
         if archived:
             files.append(archived)

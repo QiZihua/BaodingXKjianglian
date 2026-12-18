@@ -128,30 +128,41 @@ def _migrate_v500(_db):
         logging.getLogger("xk.core").warning("5.0.0 学情历史迁移未执行：%r", e)
 
 
-def archive_all(_db, label="", folder=None, filename=None, extra=None):
+def archive_all(_db, label="", folder=None, filename=None, extra=None,
+                klass=""):
     """归档当前全部数据：成绩(reports) + 在线(seen) + 呼叫(calls) 一并封存。
 
-    返回 ``(reports, seen, calls, 落盘文件路径 或 None)``。
+    返回 ``(reports, seen, calls, 落盘文件 或 None)``。
 
     ``label`` 是老师给这次归档起的名字（会写进库、也用作文件名）；
     ``folder`` 是老师选的存放位置，不给就用 :func:`paths.archive_dir`；
     ``filename`` 由调用方指定（4.3.1 下课归档要求「时间_班级_节次_序号」
     统一命名，与扣分 JSON 成对放进安装目录下的固定文件夹）；
-    ``extra`` 是额外写进 JSON 的元数据（上课/下课时间、课堂摘要等）。
+    ``extra`` 是额外写进 JSON 的元数据（上课/下课时间、课堂摘要等）；
+    ``klass`` 只封存并清空这个班的 ``seen`` 行，留空＝整表（老行为）。
+
+    ★ 为什么 ``seen`` 要按班过滤：``seen`` 是"学生机上报在线"写的，课前开机、
+      课间乱点、上节课留下的机位都会在表里；整表封存会让这份归档的
+      "签到人次"虚高，也会把别班的机位算进本堂。成绩 ``reports`` 由作答产生、
+      只可能是本堂的，仍整表封存。
 
     做法：先把三张表的行原样序列化成 JSON，存进 ``archives`` 表，并额外写一个
     带时间戳的 JSON 文件到成绩库同目录的 ``归档/`` 下（便于老师拷贝/打印）；
     再从活动表 DELETE。活动表一清空，所有汇总查询天然返回空 ——
     界面立刻干净，无需在每个视图里逐个加"排除归档"的过滤，杜绝漏网。
     """
+    k = str(klass or "").strip()
     with _db._lock:
         rc = [d[0] for d in _db.con.execute("SELECT * FROM reports").description]
         sc = [d[0] for d in _db.con.execute("SELECT * FROM seen").description]
         cc = [d[0] for d in _db.con.execute("SELECT * FROM calls").description]
         reps = [dict(zip(rc, r)) for r in
                 _db.con.execute("SELECT * FROM reports").fetchall()]
-        seens = [dict(zip(sc, r)) for r in
-                 _db.con.execute("SELECT * FROM seen").fetchall()]
+        seens_raw = [dict(zip(sc, r)) for r in
+                     _db.con.execute("SELECT * FROM seen").fetchall()]
+        # 只收本班：别班的在线行不进这份归档，也不删（留着给它们自己的课堂）
+        seens = [r for r in seens_raw
+                 if not k or str(r.get("klass") or "").strip() == k]
         call_rows = [dict(zip(cc, r)) for r in
                      _db.con.execute("SELECT * FROM calls").fetchall()]
         blob = json.dumps(
@@ -170,7 +181,10 @@ def archive_all(_db, label="", folder=None, filename=None, extra=None):
     # 文件落地：写到老师选的文件夹，文件名带他起的名字。失败不阻断归档。
     saved = None
     try:
-        from . import paths
+        # ★ 2026-12-18 修：db.py 拆成 db_parts 后这里还写着 `from . import paths`，
+        #   而 paths.py 在上一层（src/teacher/paths.py）—— 每份归档都走进
+        #   ImportError，再被下面的 except 吞掉，于是"库里有归档、文件夹里没有文件"。
+        from .. import paths
         d = Path(str(folder)) if folder else paths.archive_dir()
         d = Path(d)
         d.mkdir(parents=True, exist_ok=True)
@@ -186,11 +200,17 @@ def archive_all(_db, label="", folder=None, filename=None, extra=None):
             json.dumps(payload, ensure_ascii=False, indent=2),
             encoding="utf-8")
         saved = f
-    except Exception:
-        pass
+    except Exception:                                        # noqa: BLE001
+        # 落盘失败不阻断归档（库内 archives 才是权威），但必须留痕，
+        # 否则"没有文件"会像功能缺失一样无声无息。
+        logging.getLogger("xk.archive").exception(
+            "归档 %s 写文件失败（folder=%r）", label or "-", folder)
     with _db._lock:
         _db.con.execute("DELETE FROM reports")
-        _db.con.execute("DELETE FROM seen")
+        if k:
+            _db.con.execute("DELETE FROM seen WHERE klass=?", (k,))
+        else:
+            _db.con.execute("DELETE FROM seen")
         _db.con.execute("DELETE FROM calls")
         _db.con.commit()
     _db._cache_drop()      # 活动表清空 → 班级/日期/题号清单全要重算

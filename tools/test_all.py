@@ -54,6 +54,8 @@ SUITES = [
     ("6.0 版本时间名", "tools/test_600_label.py"),
     # 6.1：日志导出（门禁/打包/编码）与数据清理（四类对象/恢复/裁备份，62 项）
     ("6.1 日志导出与数据清理", "tools/test_610_diag_clean.py"),
+    # 6.2：讲义清单过滤"全班已改对" + 归档 seen 按班封存 + 归档文件落盘
+    ("6.2 讲义清单与归档按班", "tools/test_620_handout_seen.py"),
 ]
 UI_SUITES = [
     ("上课弹窗 UI", "tmp-ui/test_forms.py"),
