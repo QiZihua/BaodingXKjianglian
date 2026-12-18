@@ -358,9 +358,16 @@ class TeacherServer:
                 sess = await asyncio.to_thread(self.db.session)
                 cur = str((sess or {}).get("klass") or "").strip()
                 in_class = bool((sess or {}).get("started_at"))
+                mixed = bool((sess or {}).get("mixed")) and in_class
                 seat_info = {}
                 if in_class and cur and k_stu and k_stu != cur:
                     status = "wrong_class"
+                elif mixed:
+                    # ★ 6.2.2 混班练习：不锁定班级 —— 任何班的学生都能登记，
+                    #   仍按学生自报的班级查该班名单；座位表是每班一张，同一机号
+                    #   在两个班的表里是两个人，混班下跳过座位校验（否则必打架）。
+                    status = await asyncio.to_thread(
+                        self.db.roster_check, k_stu, n_stu)
                 else:
                     status = await asyncio.to_thread(
                         self.db.roster_check, k_stu, n_stu)
@@ -381,6 +388,7 @@ class TeacherServer:
                     {"type": "roster_check_ack", "magic": netproto.MAGIC,
                      "status": status, "strict": bool(strict),
                      "current": cur if in_class else "",
+                     "mixed": mixed,
                      "seat": seat_info.get("seat", ""),
                      "occupant": seat_info.get("occupant", ""),
                      "mine": seat_info.get("mine", ""),

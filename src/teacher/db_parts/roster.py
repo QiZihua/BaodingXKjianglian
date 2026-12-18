@@ -377,12 +377,19 @@ def canonical_student(_db, klass, student, ip=""):
     """
     k = str(klass or "").strip()
     n = str(student or "").strip()
+    mixed = False
     try:
         session = json.loads(_db.get_flag("session") or "{}") or {}
+        if session.get("mixed") and int(session.get("started_at") or 0):
+            mixed = True
         if str(session.get("klass") or "").strip():
             k = str(session["klass"]).strip()
     except Exception:
         pass
+    # ★ 6.2.2 混班练习：不按座位表改名。座位表是每班一张，同一机号在两个班的
+    #   表里是两个人，混班下按它认人必然串名 —— 混班按学生自报的「班级+姓名」记。
+    if mixed:
+        return k, n
     no = _db.seat_no(ip)
     if not k or not no:
         return k, n
@@ -424,6 +431,15 @@ def poll_identity(_db, klass, student, ip=""):
         return k, n, "as-is"
     no = _db.seat_no(ip) if ip else None
 
+    try:
+        session = json.loads(_db.get_flag("session") or "{}") or {}
+    except Exception:  # noqa: BLE001
+        session = {}
+    # ★ 6.2.2 混班练习：既不改名也不把人认到"上课班"去（本堂不锁班级，
+    #   座位表跨班会打架）—— 与 canonical_student 同一口径：原样认自报的班级+姓名。
+    if session.get("mixed") and int(session.get("started_at") or 0):
+        return k, n, "as-is"
+
     def _name_at(klass_name):
         """某个班里这个机号的学生姓名；没有就空串。"""
         if not klass_name or not no:
@@ -445,11 +461,7 @@ def poll_identity(_db, klass, student, ip=""):
         if hit:
             return k, hit, ("roster" if hit != n else "as-is")
 
-    try:
-        session = json.loads(_db.get_flag("session") or "{}") or {}
-        sk = str(session.get("klass") or "").strip()
-    except Exception:  # noqa: BLE001
-        sk = ""
+    sk = str(session.get("klass") or "").strip()
     if sk and sk != k and no:
         try:
             w = _db.pet_wallet(k, n)

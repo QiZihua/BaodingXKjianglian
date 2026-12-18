@@ -352,7 +352,7 @@ export type TeacherDeduction = {
 };
 
 /** 课堂状态（上课中 / 未上课）—— klass = 本堂课锁定的班级（可空） */
-export type TeacherSession = { started_at?: number; label?: string; klass?: string };
+export type TeacherSession = { started_at?: number; label?: string; klass?: string; mixed?: boolean };
 
 /** 上课弹窗开课前检查（只读）：名单 / 机号 / 上一堂残留数据 */
 export type SessionPreflight = Contract.SessionPreflightData & {

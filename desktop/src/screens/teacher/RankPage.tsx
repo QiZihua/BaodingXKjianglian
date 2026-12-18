@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/kit";
 import Empty from "@/components/ui/Empty";
-import ScopeBar from "@/components/ScopeBar";
+import ScopeBar, { ClassGrid, type ScopeView } from "@/components/ScopeBar";
 import { cn } from "@/lib/cn";
 import { ApiError } from "@/lib/api";
 import { teacherApi, type TeacherFilter } from "@/lib/teacherApi";
@@ -72,8 +72,32 @@ export default function RankPage({
   inClass?: boolean;
   sessionKlass?: string;
 }) {
-  const [klass, setKlass] = useState("");
-  const [day, setDay] = useState("");
+  /* ★ 6.2.2：照抄 5.9.0 进度页 —— 「全部班级 | 本班」两段。
+     「全部班级」= 班级卡片网格（点卡片进那个班），「本班」= 当前班的排行榜。
+     课中默认本堂班 + 本堂时间，但不锁死，可切任意班 / 全部历史。 */
+  const [view, setView] = useState<ScopeView>(inClass ? "class" : "all");
+  const [klass, setKlass] = useState(inClass && sessionKlass ? sessionKlass : "");
+  const [day, setDay] = useState(inClass ? "session" : "");
+  useEffect(() => {
+    if (inClass) {
+      setView("class");
+      setKlass(sessionKlass || "");
+      setDay("session");
+    } else {
+      setView("all");
+      setDay("");
+    }
+  }, [inClass, sessionKlass]);
+  const pickClass = (k: string) => {
+    setKlass(k);
+    setView("class");
+    if (inClass && k && k !== sessionKlass) setDay("");
+  };
+  const pickAllAggregate = () => {
+    setKlass("");
+    setView("class");
+    if (inClass) setDay("session");
+  };
   const [tab, setTab] = useState<Tab>("subject");
   /** 题目榜的第二种排法：默认按正确率（最难先），可切按用时（最慢先） */
   const [qBy, setQBy] = useState<"rate" | "seconds">("rate");
@@ -82,7 +106,7 @@ export default function RankPage({
   const [err, setErr] = useState<string | null>(null);
 
   const filter: TeacherFilter = useMemo(
-    () => ({ klass: klass || undefined, day: day || undefined }),
+    () => ({ klass: klass || undefined, day: day || "all" }),
     [klass, day],
   );
 
@@ -113,6 +137,42 @@ export default function RankPage({
 
   const scopeName = klass ? `${klass} 班` : "全校";
 
+  const bar = (
+    <ScopeBar
+      view={view}
+      klass={klass}
+      classes={classes}
+      onView={setView}
+      onPick={pickClass}
+      day={day}
+      days={days}
+      onDay={setDay}
+      showDay={view === "class"}
+      inClass={inClass}
+      sessionKlass={sessionKlass}
+    />
+  );
+
+  /* 「全部班级」= 班级卡片网格（照 5.9.0 进度页）；点卡片进那个班的排行榜 */
+  if (view === "all") {
+    return (
+      <div className="flex flex-col gap-2">
+        <div className="text-[12px] text-ink-faint">
+          按最新成绩算：科目看整体强弱，题目看哪里最难，记录看最快做满分的是谁。
+        </div>
+        {bar}
+        <ClassGrid
+          classes={classes}
+          active={undefined}
+          onPick={pickClass}
+          showAll
+          allHint="各班合计（全校排行榜）"
+          onAll={pickAllAggregate}
+        />
+      </div>
+    );
+  }
+
   return (
     <>
       <div className="mb-3 flex flex-col gap-2">
@@ -120,16 +180,7 @@ export default function RankPage({
         <div className="text-[12px] text-ink-faint">
           按最新成绩算：科目看整体强弱，题目看哪里最难，记录看最快做满分的是谁。
         </div>
-        <ScopeBar
-          klass={klass}
-          day={day}
-          classes={classes}
-          days={days}
-          onKlass={setKlass}
-          onDay={setDay}
-          inClass={inClass}
-          sessionKlass={sessionKlass}
-        />
+        {bar}
       </div>
 
       {err ? (

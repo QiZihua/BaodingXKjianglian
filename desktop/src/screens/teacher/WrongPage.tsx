@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Select, TextInput } from "@/components/ui/kit";
-import ScopeBar from "@/components/ScopeBar";
+import ScopeBar, { ClassGrid, type ScopeView } from "@/components/ScopeBar";
 import Empty from "@/components/ui/Empty";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
@@ -73,14 +73,36 @@ export default function WrongPage({
   sessionKlass?: string;
 }) {
   /* ★ 6.2：班级 / 时间从顶栏搬到页内（`filter` 只保留热点与演示开关）。
-     上课时自动锁本堂班，下课恢复"全部"。 */
-  const [klass, setKlass] = useState(inClass ? sessionKlass : "");
-  const [day, setDay] = useState("");
+     ★ 6.2.2：照抄 5.9.0 进度页：「全部班级 | 本班」两段；
+     「全部班级」= 班级卡片网格（点卡片进那个班），「本班」= 当前班的错题明细。
+     上课中默认停在本堂班 + 本堂时间，但不再锁死 —— 可切任意班 / 全部历史。 */
+  const [view, setView] = useState<ScopeView>(inClass ? "class" : "all");
+  const [klass, setKlass] = useState(inClass && sessionKlass ? sessionKlass : "");
+  const [day, setDay] = useState(inClass ? "session" : "");
   useEffect(() => {
-    if (inClass && sessionKlass) setKlass(sessionKlass);
+    if (inClass) {
+      setView("class");
+      setKlass(sessionKlass || "");   // 混班（sessionKlass 为空）= 本堂全体
+      setDay("session");
+    } else {
+      setView("all");
+      setDay("");
+    }
   }, [inClass, sessionKlass]);
+  const pickClass = (k: string) => {
+    setKlass(k);
+    setView("class");
+    /* 课中切到别的班：时间自动放宽到「全部」，否则看到的是「别班本堂」= 空 */
+    if (inClass && k && k !== sessionKlass) setDay("");
+  };
+  const pickAllAggregate = () => {
+    setKlass("");
+    setView("class");
+    if (inClass) setDay("session");
+  };
   const f: TeacherFilter = useMemo(
-    () => ({ ...filter, klass: klass || undefined, day: day || undefined }),
+    /* day 显式传 "all"：告诉后端「这是我主动选的全部」，课中也不要再套本堂 */
+    () => ({ ...filter, klass: klass || undefined, day: day || "all" }),
     [filter, klass, day],
   );
   const [items, setItems] = useState<TeacherWrongItem[]>([]);
@@ -194,22 +216,48 @@ export default function WrongPage({
     }
   };
 
+  const isSessionView = day === "session";
+
+  const bar = (
+    <div className="mb-2">
+      <ScopeBar
+        view={view}
+        klass={klass}
+        classes={classes}
+        onView={setView}
+        onPick={pickClass}
+        day={day}
+        days={days}
+        onDay={setDay}
+        showDay={view === "class"}
+        inClass={inClass}
+        sessionKlass={sessionKlass}
+      />
+    </div>
+  );
+
+  /* 「全部班级」= 班级卡片网格（照 5.9.0 进度页）；点卡片进那个班的错题 */
+  if (view === "all") {
+    return (
+      <>
+        {bar}
+        <ClassGrid
+          classes={classes}
+          active={undefined}
+          onPick={pickClass}
+          showAll
+          allHint="各班合计（全校错题）"
+          onAll={pickAllAggregate}
+        />
+      </>
+    );
+  }
+
   if (loading) {
     /* 读取中也保留范围条：换完班要能立刻再换回去 */
     return (
       <>
-        <div className="mb-2">
-          <ScopeBar
-            klass={klass}
-            day={day}
-            classes={classes}
-            days={days}
-            onKlass={setKlass}
-            onDay={setDay}
-            inClass={inClass}
-            sessionKlass={sessionKlass}
-          />
-        </div>
+        {bar}
         <div className="py-16 text-center text-[13px] text-ink-faint">正在读取…</div>
       </>
     );
@@ -236,18 +284,7 @@ export default function WrongPage({
       ) : null}
 
       {/* ------------------------------ 页头 ------------------------------ */}
-      <div className="mb-2">
-        <ScopeBar
-          klass={klass}
-          day={day}
-          classes={classes}
-          days={days}
-          onKlass={setKlass}
-          onDay={setDay}
-          inClass={inClass}
-          sessionKlass={sessionKlass}
-        />
-      </div>
+      {bar}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="flex overflow-hidden rounded-[8px] border border-line bg-card-alt p-0.5">
           <button
@@ -280,12 +317,16 @@ export default function WrongPage({
 
         {/* ★ 5.1.1：原来「本堂锁定 · 3 班 · 只看本堂数据」+ 第二枚徽标 + 达标线三块
             并排，把工具条挤成了两行。现在合并成一段紧凑说明：状态 → 数字 → 口径。 */}
-        <Badge tone={scope.inClass ? "brand" : "muted"} title={
-          scope.inClass
-            ? "上课后由内核锁定：只看本班 + 上课之后上报的成绩，导出不会串班串堂"
-            : "还没上课：按当前筛选显示与导出，不是本堂数据"
+        {/* 6.2.2：徽标说的是「现在这一屏看的是什么」—— 跟着页内范围条走，
+            课中切到别班 / 全部历史时不再冒充「本堂」。 */}
+        <Badge tone={scope.inClass && isSessionView ? "brand" : "muted"} title={
+          isSessionView && scope.inClass
+            ? "正在看本堂：本班 + 上课之后上报的成绩"
+            : `正在看${klass ? ` ${klassLabel(klass)} ` : "全校"}${day === "session" ? " · 本堂" : day && day !== "all" ? ` · ${day}` : " · 全部历史"}（随上方范围条变化）`
         }>
-          {scope.inClass ? `本堂 · ${klassLabel(scope.klass)}` : "未上课"}
+          {isSessionView && scope.inClass
+            ? `本堂 · ${klass ? klassLabel(klass) : "全体"}`
+            : `${klass ? klassLabel(klass) : "全校"} · ${day === "session" ? "本堂" : day && day !== "all" ? day : "全部"}`}
         </Badge>
 
         {scope.inClass ? (
@@ -395,7 +436,7 @@ export default function WrongPage({
               title="纯 TXT、不带姓名；下课时还会自动生成一份全班讲义"
               onClick={() => setExportOpen((v) => !v)}
             >
-              {busy ? "导出中…" : scope.inClass ? "导出本堂错题 ▾" : "导出当前筛选 ▾"}
+              {busy ? "导出中…" : isSessionView && scope.inClass ? "导出本堂错题 ▾" : "导出当前筛选 ▾"}
             </Button>
             {exportOpen ? (
               <>
@@ -440,7 +481,7 @@ export default function WrongPage({
           {shown.length === 0 ? (
             <div className="flex min-h-[52vh] items-center justify-center">
               <Empty
-                title={items.length === 0 ? "本堂还没有错题" : "没有符合筛选条件的题目"}
+                title={items.length === 0 ? (isSessionView ? "本堂还没有错题" : "还没有错题记录") : "没有符合筛选条件的题目"}
                 hint={items.length === 0
                   ? "学生做完题点「评分上报」后，失分的操作点会汇总到这里。"
                   : "把上面的科目 / 考点筛选放宽，或清空关键词再试。"}

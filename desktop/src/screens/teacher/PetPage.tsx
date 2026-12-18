@@ -6,7 +6,7 @@
  * 断线不清空：15 秒一轮聚合请求，OFFLINE 静默保留上次数据，页头标"数据截止"。 */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, Switch, TextInput } from "@/components/ui/kit";
-import ScopeBar from "@/components/ScopeBar";
+import ScopeBar, { ClassGrid, type ScopeView } from "@/components/ScopeBar";
 import { rarityMeta } from "@/lib/petRare";
 import PetRulesDrawer from "@/components/teacher/pet/PetRulesDrawer";
 import PetCatalogDrawer from "@/components/teacher/pet/PetCatalogDrawer";
@@ -78,12 +78,28 @@ type SortKey = typeof SORTS[number]["key"];
 export default function PetPage({ klass, filter, inClass, classes = [] }: {
   klass: string; filter: TeacherFilter; inClass: boolean; classes?: string[];
 }) {
-  /* 宠物页自己选班：默认跟授课班，老师可在顶部换班，不影响其它页 */
-  const [pickKlass, setPickKlass] = useState(klass);
-  useEffect(() => {
-    if (inClass) setPickKlass(klass);
-  }, [inClass, klass]);
+  /* ★ 6.2.2：照抄 5.9.0 进度页 —— 「全部班级 | 本班」两段。
+     「全部班级」= 班级卡片网格（点卡片进那个班），「本班」= 当前班/当前范围的宠物看板。
+     课中默认单班授课班（混班时 klass 为空 = 本堂全体）+ 本堂时间，不再锁死。 */
+  const [view, setView] = useState<ScopeView>(inClass ? "class" : "all");
+  const [pickKlass, setPickKlass] = useState(inClass ? klass : "");
   const [scope, setScope] = useState<Scope>(inClass ? "session" : "all");
+  useEffect(() => {
+    if (inClass) {
+      setView("class");
+      setPickKlass(klass);
+      setScope("session");
+    } else {
+      setView("all");
+      setScope("all");
+    }
+  }, [inClass, klass]);
+  const pickClass = (k: string) => {
+    setPickKlass(k);
+    setView("class");
+    /* 课中切到别的班：时间放宽到「全部」，否则看到的是「别班本堂」= 空 */
+    if (inClass && k !== klass) setScope("all");
+  };
   const [dash, setDash] = useState<PetDashboard | null>(null);
   const [config, setConfig] = useState<Config>({});
   const [students, setStudents] = useState<TeacherStudent[]>([]);
@@ -99,9 +115,6 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [msg, setMsg] = useState("");
-
-  /* 作用域跟随上课状态：上课默认本堂，下课默认全部；老师仍可手动切。 */
-  useEffect(() => { setScope(inClass ? "session" : "all"); }, [inClass]);
 
   const load = useCallback(async () => {
     const [d, c, stu] = await Promise.allSettled([
@@ -249,30 +262,45 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
     ? new Date(dash.updatedAt * 1000).toLocaleTimeString("zh-CN", { hour12: false })
     : "—";
 
+  /* 「全部班级」= 班级卡片网格（照 5.9.0 进度页）；点卡片进那个班的宠物看板 */
+  if (view === "all") {
+    return (
+      <div className="space-y-3.5 text-[12px]">
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h2 className="text-[15px] font-semibold tracking-tight">宠物养成</h2>
+          <ScopeBar
+            view="all"
+            klass={pickKlass}
+            classes={classes}
+            onView={setView}
+            onPick={pickClass}
+            inClass={inClass}
+            sessionKlass={klass}
+          />
+        </header>
+        <ClassGrid classes={classes} active={pickKlass} onPick={pickClass} />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3.5 text-[12px]">
       {/* ① 状态条 */}
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="text-[15px] font-semibold tracking-tight">宠物养成</h2>
         <ScopeBar
+          view={view}
           klass={pickKlass}
-          day=""
           classes={classes}
+          onView={setView}
+          onPick={pickClass}
+          day={scope === "session" ? "session" : ""}
           days={[]}
-          onKlass={setPickKlass}
-          onDay={() => undefined}
+          onDay={(v) => setScope(v === "session" ? "session" : "all")}
           inClass={inClass}
           sessionKlass={klass}
-          showDay={false}
+          showDay={view === "class"}
         />
-        <div className="flex items-center gap-0.5 rounded-[9px] bg-card-alt p-0.5">
-          {(["session", "all"] as const).map((s) => (
-            <button key={s} type="button" onClick={() => setScope(s)}
-              className={`rounded-[7px] px-2.5 py-1 text-[11px] ${scope === s ? "bg-card font-semibold text-ink shadow-sm" : "text-ink-sub"}`}>
-              {s === "session" ? "本堂" : "全部"}
-            </button>
-          ))}
-        </div>
         <span className="text-[11px] text-ink-faint">数据截止 {cutoff}</span>
         <div className="ml-auto flex items-center gap-2">
           <span className="text-[11px] text-ink-sub">宠物操作</span>

@@ -56,6 +56,8 @@ SUITES = [
     ("6.1 日志导出与数据清理", "tools/test_610_diag_clean.py"),
     # 6.2：讲义清单过滤"全班已改对" + 归档 seen 按班封存 + 归档文件落盘
     ("6.2 讲义清单与归档按班", "tools/test_620_handout_seen.py"),
+    # 6.2.2：混班练习 + 未上课下发门禁 + 课中可切班 + 历史数据并源
+    ("6.2.2 混班与下发门禁", "tools/test_622_mixed_class.py"),
 ]
 UI_SUITES = [
     ("上课弹窗 UI", "tmp-ui/test_forms.py"),

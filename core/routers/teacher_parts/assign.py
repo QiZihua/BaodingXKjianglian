@@ -53,6 +53,14 @@ def assign_set(body: dict) -> dict:
             msg = "已清除下发。"
         else:
             d = db()
+            # ★ 6.2.2 下发门禁：必须先「上课」并选定模式（单班授课 / 混班练习）
+            _s = d.session() or {}
+            if not int(_s.get("started_at") or 0):
+                return JSONResponse(status_code=400, content={
+                    "ok": False, "error": {
+                        "code": "NO_SESSION",
+                        "message": "还没开始上课：请先在顶栏点「上课」，"
+                                   "选择「单班授课」或「混班练习」，再下发题目。"}})
             # 自动时长：按勾选题型累加；老师手改（duration）优先
             try:
                 from src import bank

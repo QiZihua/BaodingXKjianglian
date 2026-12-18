@@ -243,20 +243,23 @@ class SessionActionBody(BaseModel):
     label: str = ""
     seats: str = ""
     force: bool = Field(default=False, description="有未归档残留时确认强制开课")
+    mode: str = Field(default="", description="6.2.2 授课模式：single 单班授课 / mixed 混班练习；空=按 klass 兼容旧版")
 
 
 class SessionStartBody(BaseModel):
     action: Literal["start"] = "start"
-    klass: str
+    klass: str = ""
     label: str = ""
     seats: str = ""
     force: bool = Field(default=False, description="有未归档残留时确认强制开课")
+    mode: str = Field(default="", description="single 单班授课 / mixed 混班练习")
 
 
 class TeacherSessionData(BaseModel):
     started_at: int = 0
     klass: str = ""
     label: str = ""
+    mixed: bool = False
 
 
 class SessionConflictData(BaseModel):

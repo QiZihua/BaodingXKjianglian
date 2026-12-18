@@ -350,21 +350,29 @@ def _filter(klass: str | None, day: str | None,
     ``demo=True`` = 把**教师机自己的演示记录**也算进来（3.x 的 inc 开关）。
     默认 False：老师在自己机上演示的满分不能污染班级统计。
 
-    ★ 4.3.1 课中由内核**强制**本堂范围：老师传来的班级 / 日期一律作废，
-      统一换成上课时选的班级 + 上课之后的时间。下拉在课中已收起（前端），
-      这里是真源，防止绕过界面直接调接口看到串堂数据。
+    ★ 4.3.1 课中由内核**强制**本堂范围。
+    ★ 6.2.2 改成「课中默认本堂、但老师可以自己切」：
+      - ``day="session"``  → 本堂（上课以来；没说班级时单班锁上课班）；
+      - ``day`` 不传/空     → 课中默认按本堂（概览、学生网格、奖励候选等
+                              不带时间筛选的老调用方口径不变）；
+      - ``day="all"`` 或其他日期 → 老师显式选了时间，照办，不再强套本堂；
+      - ``klass`` 传了就按那个班查（上课中也能切到别班看）。
     """
-    try:
-        sk, since = db().classroom_scope()
-    except Exception:
-        sk, since = None, 0
-    if since:
-        return {"klass": sk, "day": None, "demo": bool(demo)}
-    return {
-        "klass": (klass or "").strip() or None,
-        "day": (day or "").strip() or None,
-        "demo": bool(demo),
-    }
+    k = (klass or "").strip() or None
+    d = (day or "").strip()
+    if d == "session":
+        return {"klass": k, "day": "session", "demo": bool(demo)}
+    if not d:
+        try:
+            _sk, _since = db().classroom_scope()
+        except Exception:
+            _since = 0
+        if _since:
+            return {"klass": k, "day": "session", "demo": bool(demo)}
+        return {"klass": k, "day": None, "demo": bool(demo)}
+    if d == "all":
+        return {"klass": k, "day": None, "demo": bool(demo)}
+    return {"klass": k, "day": d, "demo": bool(demo)}
 
 
 
@@ -680,6 +688,15 @@ def teacher_task_create(body: dict = Body(...)):
     """布置任务。目标由内核在交卷时判定，奖励走 pet_grant 同一发放通道。"""
     d = body or {}
     klass = str(d.get("klass") or "").strip()
+    # ★ 6.2.2 发放弹窗带过来的是空班级：按当前课堂补 ——
+    #   混班练习 → '*'（跨班任务，所有班都命中）；单班授课 → 本堂班。
+    if not klass:
+        try:
+            _sess = db().session() or {}
+            if int(_sess.get("started_at") or 0):
+                klass = "*" if _sess.get("mixed") else str(_sess.get("klass") or "").strip()
+        except Exception:      # noqa: BLE001
+            pass
     template = str(d.get("template") or "").strip()
     # 前端历史别名 → 数据层模板名（features._TEMPLATES）
     template = {"correct": "correct_n", "qids": "question"}.get(template, template)
@@ -764,6 +781,14 @@ def teacher_task_progress(klass: str = ""):
 def teacher_task_end(body: dict = Body(...)):
     """提前结束本班当前任务（下课也会由 session 路由自动调用）。"""
     klass = str((body or {}).get("klass") or "").strip()
+    if not klass:
+        # ★ 6.2.2 混班练习：结束的是跨班任务（klass='*'）
+        try:
+            _sess = db().session() or {}
+            if _sess.get("mixed") and int(_sess.get("started_at") or 0):
+                klass = "*"
+        except Exception:      # noqa: BLE001
+            pass
     if not klass:
         return _fail("BAD_CLASS", "请先选择班级。")
     try:

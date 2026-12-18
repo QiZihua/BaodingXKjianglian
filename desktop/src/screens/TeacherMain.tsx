@@ -416,6 +416,8 @@ export default function TeacherMain() {
        筛选锁定到该班、下发只发给该班学生；下课后一切回到初始状态。 */
   const [inClass, setInClass] = useState(false);
   const [sessionKlass, setSessionKlass] = useState("");
+  /** ★ 6.2.2 授课模式：false = 单班授课（锁班）；true = 混班练习（不锁班，全机房任何班都能登记） */
+  const [sessionMixed, setSessionMixed] = useState(false);
   /* 上课弹窗：班级 + 节次 + 机号范围（4.3.3） */
   const [sessionOpen, setSessionOpen] = useState(false);
   /** 下课归档不可逆，必须先过 Modal 确认 */
@@ -423,7 +425,7 @@ export default function TeacherMain() {
   /* 上课弹窗的班级 / 节次 / 机号范围：草稿自动保存，关掉再开不丢 */
   const [sessionForm, setSessionForm, clearSessionDraft] = useDraft(
     "session-start",
-    { klass: "", label: "", seats: "" },
+    { klass: "", label: "", seats: "", mode: "single" as "single" | "mixed" },
   );
   const [sessionBusy, setSessionBusy] = useState(false);
   const [sessionTouched, setSessionTouched] = useState(false);
@@ -438,9 +440,11 @@ export default function TeacherMain() {
         const r = await teacherApi.deductions();
         setInClass(!!r.session?.started_at);
         setSessionKlass(r.session?.klass || "");
+        setSessionMixed(!!r.session?.mixed);
       } catch {
         setInClass(false);
         setSessionKlass("");
+        setSessionMixed(false);
       }
     })();
   }, []);
@@ -643,6 +647,7 @@ export default function TeacherMain() {
         klass: f.klass || klass || "",
         label: f.label || "",
         seats: f.seats || book.seats[0] || "",
+        mode: f.mode || "single",
       }));
       setSessionTouched(false);
       setSessionOpen(true);
@@ -658,6 +663,7 @@ export default function TeacherMain() {
       const r = await teacherApi.session("end");
       setInClass(false);
       setSessionKlass("");
+      setSessionMixed(false);
       setKlass("");
       setIssued(false);
       toastApi.push({ message: r.message || "本堂课已归档并结束", tone: "ok" });
@@ -671,10 +677,12 @@ export default function TeacherMain() {
   };
 
   /** 真正上课：冲突已确认（或本来就没有）才会走到这里。 */
-  const startSessionNow = async (k: string, label: string, seats: string, force = false) => {
+  const startSessionNow = async (k: string, label: string, seats: string, force = false, mixed = false) => {
     setSessionBusy(true);
     try {
-      const r = await teacherApi.session("start", { klass: k, label, seats, force });
+      const r = await teacherApi.session("start", {
+        klass: k, label, seats, force, mode: mixed ? "mixed" : "single",
+      });
       /* 4.3.2：这次用的班级 / 节次进本机名单，下一堂课一键就能选。
          内核的 session_start 也会把班级写进 flags 班级簿，双保险。
          4.3.3 机号范围同样记住（存内核 flags + 本机名单）。 */
@@ -682,9 +690,10 @@ export default function TeacherMain() {
       if (label) setBook((b) => pushSessionValue(b, "labels", label, 12));
       if (seats) setBook((b) => pushSessionValue(b, "seats", seats, 6));
       setInClass(true);
-      setSessionKlass(k);
+      setSessionKlass(mixed ? "" : k);
+      setSessionMixed(mixed);
       setIssued(false);
-      if (k) setKlass(k);
+      setKlass(mixed ? "" : k);
       setSessionOpen(false);
       setSessionConflictOpen(false);
       clearSessionDraft();     // 提交成功才清草稿；中途关掉下次接着填
@@ -699,8 +708,14 @@ export default function TeacherMain() {
 
   /* 弹窗里的「开始上课」：先归一化 + 现查一次冲突，确认后才提交。 */
   const submitSessionStart = async () => {
-    const k = normalizeClassText(sessionForm.klass);
+    const mixed = sessionForm.mode === "mixed";
     const label = sessionForm.label.trim();
+    if (mixed) {
+      // 混班练习：不锁班级、不校验名单/座位，节次可留空
+      await startSessionNow("", label, "", false, true);
+      return;
+    }
+    const k = normalizeClassText(sessionForm.klass);
     const seats = normalizeSeatText(sessionForm.seats).trim();
     setSessionTouched(true);
     if (k !== sessionForm.klass) setSessionForm((f) => ({ ...f, klass: k }));
@@ -721,7 +736,7 @@ export default function TeacherMain() {
       setSessionConflictOpen(true);
       return;
     }
-    await startSessionNow(k, label, seats);
+    await startSessionNow(k, label, seats, false, false);
   };
 
   /* 弹窗里的实时影响预览：机号口径和后端 parse_seats 同源，不靠猜。 */
@@ -1026,7 +1041,7 @@ export default function TeacherMain() {
             <div className="truncate text-[15px] font-semibold">{navLabel(page)}</div>
             <div className="truncate text-[12px] text-ink-faint">
               {net?.running
-                ? `${net.port} 端口已监听 · ${inClass ? `本堂 · ${klassLabel(sessionKlass || klass)}` : "未开始上课"}`
+                ? `${net.port} 端口已监听 · ${inClass ? (sessionMixed ? "混班练习中（不锁班级）" : `本堂 · ${klassLabel(sessionKlass || klass)}`) : "未开始上课"}`
                 : "教师端服务未启动，收不到学生端上报"}
             </div>
           </div>
@@ -1048,10 +1063,10 @@ export default function TeacherMain() {
             </span>
           ) : null}
 
-          {/* ★ 6.2：顶栏的「全部班级 / 全部日期」两个下拉撤了。
-              理由见 ScopeBar.tsx 顶部注释：上课时本来就收起、跟进度页两套逻辑、
-              全局状态还会串页。现在每个数据页在页头自己带一条范围条，
-              默认"全部"，互不影响；课堂范围仍由内核定死（本班 + 本堂之后）。 */}
+          {/* ★ 6.2：顶栏的「全部班级 / 全部日期」两个下拉撤了，各数据页在页头自己带
+              范围条，互不影响。
+              ★ 6.2.2：五页统一成 5.9.0 进度页那一套 —— 「全部班级 | 本班」两段 +
+              班级卡片网格；课中默认本堂班 + 本堂时间，但不再锁死，可随时切班/切时间。 */}
 
           <div className="ml-auto flex items-center gap-2">
             {/* ★ 5.2.0 / 8.1：题库内容就绪状态（自动构建可视化） */}
@@ -1333,7 +1348,7 @@ export default function TeacherMain() {
 
           {page === "pets" ? (
             <PetPage
-              klass={sessionKlass || klass}
+              klass={inClass ? sessionKlass : ""}
               filter={filter}
               inClass={inClass}
               classes={klassOptions}
@@ -1347,6 +1362,7 @@ export default function TeacherMain() {
           {page === "teach" ? (
             <StudentMain
               mode="teach"
+              inClass={inClass}
               progressKlass={progressKlass || filter.klass || sessionKlass || ""}
               progressQid={progressQid}
             />
@@ -1386,7 +1402,7 @@ export default function TeacherMain() {
       {sessionOpen ? (
         <Modal
           title="开始上课"
-          subtitle="班级必须填、而且只能填数字（学生端填的是同一个数字）。上课后学生登记的班级与它不一致会被拒绝。"
+          subtitle="先选授课模式：单班授课要填班级（只能数字，学生端填同一个数字）；混班练习不锁班级。"
           onClose={() => setSessionOpen(false)}
           width={440}
           footer={
@@ -1409,6 +1425,40 @@ export default function TeacherMain() {
               以前叠加成左右各 40px、上下重复）；footer 改用 Modal 的 footer 槽，
               按钮固定在底部，长内容滚动时不会跟着滚走。 */}
           <div className="flex flex-col gap-3.5">
+            {/* ★ 6.2.2 授课模式：先选单班授课还是混班练习，选定后才能开始上课、下发任务 */}
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[12px] text-ink-faint">授课模式（先选一种）</span>
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="授课模式">
+                {([
+                  ["single", "单班授课", "锁定一个班：学生登记只能是这个班，按本班名单 / 座位校验"],
+                  ["mixed", "混班练习", "不锁班级：全机房任何班的学生都能登记，成绩按各自班级 + 姓名记录"],
+                ] as const).map(([key, title, desc]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="radio"
+                    aria-checked={sessionForm.mode === key}
+                    onClick={() => setSessionForm((f) => ({ ...f, mode: key }))}
+                    className={cn(
+                      "rounded-[8px] border px-3 py-2 text-left transition-colors",
+                      sessionForm.mode === key
+                        ? "border-brand bg-brand-soft"
+                        : "border-line hover:border-brand/50 hover:bg-card-alt",
+                    )}
+                  >
+                    <div className={cn(
+                      "text-[13px] font-semibold",
+                      sessionForm.mode === key ? "text-brand-dark" : "text-ink",
+                    )}>
+                      {title}
+                    </div>
+                    <div className="mt-0.5 text-[11px] leading-relaxed text-ink-faint">{desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {sessionForm.mode === "single" ? (
             <div className="flex flex-col gap-1.5">
               <span className="text-[12px] text-ink-faint">
                 班级 <span className="text-danger">*</span>
@@ -1473,6 +1523,7 @@ export default function TeacherMain() {
                 </span>
               ) : null}
             </div>
+            ) : null}
             <div className="flex flex-col gap-1.5">
               <span className="text-[12px] text-ink-faint">节次（可留空，如"第 3 节"）</span>
               <TextInput
@@ -1502,7 +1553,8 @@ export default function TeacherMain() {
               ) : null}
             </div>
 
-            {/* 4.3.3 机号范围：未签到机位的唯一分母 */}
+            {/* 4.3.3 机号范围：未签到机位的唯一分母（只有单班授课才需要） */}
+            {sessionForm.mode === "single" ? (
             <div className="flex flex-col gap-1.5">
               <span className="text-[12px] text-ink-faint">
                 机号范围（可选，例如 <span className="tnum">1-56</span>）
@@ -1547,10 +1599,23 @@ export default function TeacherMain() {
                 </span>
               ) : null}
             </div>
+            ) : null}
 
             {/* 5.2.1 影响预览：班级 / 节次 / 机号 / 名单 / 残留数据一次看清 */}
             <div className="rounded-[8px] border border-line bg-bg px-3 py-2.5 text-[11.5px] leading-5 text-ink-sub">
-              <div className="mb-0.5 font-medium text-ink">本堂影响预览</div>
+              <div className="mb-0.5 font-medium text-ink">
+                {sessionForm.mode === "mixed" ? "混班练习预览" : "本堂影响预览"}
+              </div>
+              {sessionForm.mode === "mixed" ? (
+                <>
+                  <div>锁定班级：<b>不锁</b>（全机房各班学生都能登记，成绩按各自班级 + 姓名记录）</div>
+                  <div>名单校验：按学生自报的班级查该班名单；该班没有名单直接放行</div>
+                  <div>机位：不校验座位（各班座位表不同，混班按座位改名会串人）</div>
+                  <div>下发：题目面向全体，成绩归档合成一份（每条带班级），错题清单按班各出一份</div>
+                  <div>节次：{sessionForm.label.trim() || "留空（只在归档文件名体现）"}</div>
+                </>
+              ) : (
+                <>
               <div>
                 锁定：<b className="tnum">{previewClass || "—"}</b> 班 ·
                 节次：{sessionForm.label.trim() || "留空（只在归档文件名体现）"}
@@ -1582,14 +1647,17 @@ export default function TeacherMain() {
                   开始前注意：{previewConflicts.join("；")}。
                 </div>
               ) : null}
+                </>
+              )}
             </div>
 
             <p className="rounded-[8px] bg-bg px-3 py-2 text-[12px] leading-relaxed text-ink-faint">
-              上课后：教师端只看本班、只看本堂课的成绩，顶栏班级/日期筛选自动收起。
-              下课时<b>三份归档</b>按 时间_班级_节次_序号 命名，存进「课堂记录」：
-              「课堂扣分」和「成绩归档」两份 JSON，以及一份<b>错题清单 .txt</b>
-              （纯文本、不带姓名，可直接发给学生课后复习；本堂无错题则不生成）。
-              下发 / 小组竞赛 / 分组 / 积分全部重置，班级与机号范围会保留。
+              {sessionForm.mode === "mixed"
+                ? "混班练习：全机房各班学生都能登记，题目全体可见；教师端默认看本堂，范围条仍可切到某个班或看历史。"
+                : "单班授课：锁定这个班，按本班名单 / 座位校验；教师端默认看本堂，范围条仍可切到别的班或看历史。"}
+              下课时<b>成绩归档与课堂扣分</b>按 时间_班级_节次_序号 存进「课堂记录」，
+              <b>错题清单 .txt</b> 按班各出一份（混班也是这样，纯文本、不带姓名，无错题则不生成）。
+              下发 / 小组竞赛 / 分组 / 积分全部重置。
             </p>
           </div>
         </Modal>

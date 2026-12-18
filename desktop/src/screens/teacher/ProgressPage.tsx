@@ -313,11 +313,25 @@ export default function ProgressPage({
       {/* 页头 */}
       <div className="flex flex-wrap items-center gap-2">
         <ScopeBar
+          view={mode === "overview" ? "all" : "class"}
           klass={klass}
-          day=""
           classes={ov.map((o) => o.klass)}
-          days={[]}
-          onKlass={(v) => {
+          onView={(v) => {
+            if (v === "all") {
+              setKlass("");
+              setSubject("");
+            } else if (!klass) {
+              /* 5.9.0 的老规矩：课中取授课班，否则取列表第一个班 */
+              const k = (inClass && sessionKlass) || ov[0]?.klass || "";
+              if (k) {
+                setKlass(k);
+                setSubject("");
+                setShowAll(false);
+                setTab("todo");
+              }
+            }
+          }}
+          onPick={(v) => {
             setKlass(v);
             if (v) {
               setSubject("");
@@ -325,11 +339,8 @@ export default function ProgressPage({
               setTab("todo");
             }
           }}
-          onDay={() => {}}
           inClass={inClass}
           sessionKlass={sessionKlass}
-          showDay={false}
-          allInline
         />
         <span className="text-[11px] text-ink-faint">操作题 {opTotal || "—"} 题</span>
         <Badge tone="brand" title="下发题目、学生实际练过都会自动补进已覆盖；口头讲可手动补记">

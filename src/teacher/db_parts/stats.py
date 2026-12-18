@@ -355,20 +355,31 @@ def ranking(_db, qid, include_demo=False, klass=None, day=None):
     ★ 口径与全班其它页一致：默认排除演示（``include_demo=False``）、
     可叠加班级 / 日期筛选。
     """
-    parts, args = _db._parts(include_demo, klass, day)
-    parts.append("qid=?")
-    args.append(qid)
-    where = (" WHERE " + " AND ".join(parts)) if parts else ""
     # ★ 每人取最新一次交给 SQL 的 ROW_NUMBER，不再把整题的所有提交拉回来
     #   在 Python 里比 ts（一道题做 5 遍 × 60 人就是 300 行白读）。
+    # ★ 6.2.2：未归档 reports ∪ 已归档 lesson_reports（后者没有 host/ip，用 '' 顶位），
+    #   排行榜页点「按题排名」在下课后 / 切到别班时也看得到历史。
+    parts, args = _db._parts(include_demo, klass, day)
+    lparts, largs = _db._lr_parts(klass, day)
+    parts.append("qid=?")
+    args.append(qid)
+    lparts.append("qid=?")
+    largs.append(qid)
+    src = (
+        "(SELECT id, klass, student, COALESCE(host,'') AS host, score, total,"
+        " COALESCE(seconds,0) AS seconds, COALESCE(ip,'') AS ip, ts"
+        " FROM reports WHERE " + " AND ".join(parts)
+        + " UNION ALL SELECT id, klass, student, '' AS host, score, total,"
+        " COALESCE(seconds,0) AS seconds, '' AS ip, ts FROM lesson_reports"
+        " WHERE " + " AND ".join(lparts) + ")"
+    )
     rows = _db.q.execute(
         "SELECT COALESCE(klass,''), COALESCE(student,''),"
         " COALESCE(host,''), score, total, COALESCE(seconds,0),"
         " COALESCE(ip,''), COALESCE(ts,0) FROM ("
-        " SELECT klass, student, host, score, total, seconds, ip, ts,"
-        " ROW_NUMBER() OVER (PARTITION BY COALESCE(klass,''),"
+        " SELECT *, ROW_NUMBER() OVER (PARTITION BY COALESCE(klass,''),"
         "   COALESCE(student,'') ORDER BY ts DESC, id DESC) AS rn"
-        " FROM reports" + where + ") WHERE rn=1", args).fetchall()
+        " FROM " + src + ") WHERE rn=1", list(args) + list(largs)).fetchall()
     out = []
     for kl, stu, host, sc, tt, sec, ip, ts in rows:
         out.append({"klass": kl, "student": stu or "", "host": host,

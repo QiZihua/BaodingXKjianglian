@@ -613,24 +613,59 @@ class TeacherDB:
         return (" WHERE " + " AND ".join(parts) if parts else ""), args
 
     def _parts(self, include_demo, klass=None, day=None):
-        """筛选条件零件 ``(parts, args)``，供还要再追加条件的查询复用。"""
+        """筛选条件零件 ``(parts, args)``，供还要再追加条件的查询复用。
+
+        ★ 6.2.2：课中不再**强制**锁本堂。是否「本堂口径」由调用方通过
+          ``day="session"`` 显式表达（前端范围条时间段的「本堂」选项；
+          不传时间时的默认本堂由 core.routers.teacher._filter 兜底）。
+          传了 klass → 就查那个班（课中也能切班看别班历史）。
+        """
         parts, args = [], []
         if not include_demo:
             parts.append("COALESCE(demo,0)=0")
-        sk, since = self.classroom_scope()
-        if since:
-            # 课中：强制本堂口径（本班 + 上课之后），忽略外部 klass / day
-            if sk:
-                parts.append("klass=?")
-                args.append(sk)
-            parts.append("ts>=?")
-            args.append(since)
-            return parts, args
+        if isinstance(day, str) and day.strip() == "session":
+            sk, since = self.classroom_scope()
+            if since:
+                k = (klass or "").strip() or sk
+                if k:
+                    parts.append("klass=?")
+                    args.append(k)
+                parts.append("ts>=?")
+                args.append(since)
+                return parts, args
+            day = None          # 不在上课中：「本堂」退化成不筛时间
         if klass:
             parts.append("klass=?")
             args.append(klass)
         if day:
             # ★ 用 ts 区间，不写 date(ts,...)=?：后者在列上套函数，索引全废。
+            lo, hi = _day_range(day)
+            parts.append("ts>=? AND ts<?")
+            args.extend((lo, hi))
+        return parts, args
+
+    def _lr_parts(self, klass=None, day=None):
+        """``lesson_reports``（已归档长期明细）版筛选零件。
+
+        这张表没有 demo 列，其余口径与 :meth:`_parts` 一致：
+        klass / day（"session" = 上课以来）/ 都不给 = 全部历史。
+        """
+        parts, args = [], []
+        if isinstance(day, str) and day.strip() == "session":
+            sk, since = self.classroom_scope()
+            if since:
+                k = (klass or "").strip() or sk
+                if k:
+                    parts.append("klass=?")
+                    args.append(k)
+                parts.append("ts>=?")
+                args.append(since)
+                return parts, args
+            day = None
+        if klass:
+            parts.append("klass=?")
+            args.append(klass)
+        if day:
             lo, hi = _day_range(day)
             parts.append("ts>=? AND ts<?")
             args.extend((lo, hi))

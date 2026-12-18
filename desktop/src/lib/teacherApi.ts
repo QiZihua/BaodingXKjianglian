@@ -361,9 +361,14 @@ export const teacherApi = {
 
   /** 当前是否在上课（只读）。5.10：课堂期间题库/数据源入口要锁住。 */
   sessionState: () =>
-    request<{ on: boolean; startedAt: number; klass: string; label: string }>(
-      "/api/teacher/session",
-    ),
+    request<{
+      on: boolean;
+      startedAt: number;
+      klass: string;
+      label: string;
+      /** ★ 6.2.2：混班练习（不锁班级，全机房任何班都能登记） */
+      mixed?: boolean;
+    }>("/api/teacher/session"),
 
   /** 5.10 内容版本：本堂课钉住的版本 + 各机同步情况（学生卡片「未同步」角标用） */
   contentState: () =>
@@ -410,6 +415,8 @@ export const teacherApi = {
     seats?: string;
     /** 有未归档残留时，确认后强制开课（服务端会重置课堂态） */
     force?: boolean;
+    /** ★ 6.2.2 授课模式："single" 单班授课（默认）| "mixed" 混班练习（不锁班级） */
+    mode?: "single" | "mixed";
   }) =>
     post<{
       on: boolean;
@@ -422,6 +429,7 @@ export const teacherApi = {
       label: opts?.label || "",
       seats: opts?.seats || "",
       force: !!opts?.force,
+      mode: opts?.mode || (action === "start" ? "single" : ""),
     }),
 
   /** 小组竞赛开关（L2 开始/结束竞赛，默认关；关着时学生端界面不变） */

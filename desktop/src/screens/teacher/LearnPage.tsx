@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Checkbox, TextInput } from "@/components/ui/kit";
-import ScopeBar from "@/components/ScopeBar";
+import ScopeBar, { ClassGrid, type ScopeView } from "@/components/ScopeBar";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
 import { POLL, usePolling } from "@/lib/poll";
@@ -185,7 +185,6 @@ export default function LearnPage({
   inClass = false,
   sessionKlass = "",
   classes,
-  days,
 }: {
   onOpenStudent: (klass: string, student: string) => void;
   /** 热点行「看错题」：打开本班错题页，并带上该热点过滤 */
@@ -195,12 +194,24 @@ export default function LearnPage({
   classes: string[];
   days: string[];
 }) {
-  /* ★ 6.2：查看范围从顶栏搬到页内。学情只按班级看（诊断接口没有日期维度），
-     所以这里 showDay 关掉，只留班级一排按钮。上课时自动锁到本堂班。 */
+  /* ★ 6.2.2：照抄 5.9.0 进度页 —— 「全部班级 | 本班」两段。
+     「全部班级」= 班级卡片网格（点卡片进那个班），「本班」= 当前班的学情分析。
+     学情只按班级看（诊断接口没有日期维度），所以不显示时间段。
+     课中默认本班（单班授课取授课班），不再锁死，可切任意班；混班时停卡片网格。 */
+  const [view, setView] = useState<ScopeView>(inClass ? "class" : "all");
   const [klass, setKlass] = useState(inClass ? sessionKlass : "");
   useEffect(() => {
-    if (inClass && sessionKlass) setKlass(sessionKlass);
+    if (inClass) {
+      setView("class");
+      if (sessionKlass) setKlass(sessionKlass);
+    } else {
+      setView("all");
+    }
   }, [inClass, sessionKlass]);
+  const pickClass = (k: string) => {
+    setKlass(k);
+    setView("class");
+  };
   const toast = useToast();
   const [pickList, setPickList] = useState<string[]>([]);
 
@@ -528,32 +539,32 @@ export default function LearnPage({
     toast.push({ message: `已导出 ${supportAll.length} 人帮扶名单。`, tone: "ok" });
   };
 
-  if (!klass) {
+  const bar = (
+    <ScopeBar
+      view={view}
+      klass={klass}
+      classes={classes}
+      onView={setView}
+      onPick={pickClass}
+      inClass={inClass}
+      sessionKlass={sessionKlass}
+    />
+  );
+
+  /* 「全部班级」= 班级卡片网格（照 5.9.0 进度页）；点卡片进那个班的学情 */
+  if (view === "all" || !klass) {
     return (
       <div className="flex h-full flex-col">
-        <div className="mb-3 flex flex-col gap-2">
-          <ScopeBar
-            klass={klass}
-            day=""
-            classes={classes}
-            days={days}
-            onKlass={setKlass}
-            onDay={() => undefined}
-            inClass={inClass}
-            sessionKlass={sessionKlass}
-            showDay={false}
-          />
-        </div>
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-          <div className="max-w-[420px] text-[13px] leading-relaxed text-ink-sub">
-            学情按班级跨课堂聚合。上面选一个班级，就能看到能力域、薄弱热点和帮扶名单。
-          </div>
-          {pickList.length === 0 ? (
+        <div className="mb-3 flex flex-col gap-2">{bar}</div>
+        {pickList.length === 0 && classes.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
             <div className="max-w-[420px] text-[12px] leading-relaxed text-ink-faint">
               还没有班级数据。先让学生机连上来，或到「学生 → 名单」建一个班。
             </div>
-          ) : null}
-        </div>
+          </div>
+        ) : (
+          <ClassGrid classes={classes} active={klass} onPick={pickClass} />
+        )}
       </div>
     );
   }
@@ -562,19 +573,7 @@ export default function LearnPage({
     /* 骨架屏也保留范围条：不然点完班看到一片白，换班按钮也没了，像点坏了 */
     return (
       <div className="flex h-full flex-col">
-        <div className="mb-3">
-          <ScopeBar
-            klass={klass}
-            day=""
-            classes={classes}
-            days={days}
-            onKlass={setKlass}
-            onDay={() => undefined}
-            inClass={inClass}
-            sessionKlass={sessionKlass}
-            showDay={false}
-          />
-        </div>
+        <div className="mb-3">{bar}</div>
         <LearnSkeleton />
       </div>
     );
@@ -598,17 +597,7 @@ export default function LearnPage({
   return (
     <>
       <div className="mb-3 flex flex-col gap-2">
-        <ScopeBar
-          klass={klass}
-          day=""
-          classes={classes}
-          days={days}
-          onKlass={setKlass}
-          onDay={() => undefined}
-          inClass={inClass}
-          sessionKlass={sessionKlass}
-          showDay={false}
-        />
+        {bar}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {/* 页面名在顶栏已显示；这里只放工具与状态 */}
           <div className="ml-auto flex flex-wrap items-center gap-2">

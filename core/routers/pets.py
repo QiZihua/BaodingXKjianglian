@@ -229,17 +229,20 @@ def student_pet_op(body: dict):
 # 教师端
 # --------------------------------------------------------------------------
 def _teacher_scope(klass: str):
-    """课中强制本堂班级 + 上课起点（与 teacher.py::_filter 同口径）。
+    """宠物页的班级 / 时间口径（6.2.2 起与 teacher.py::_filter 对齐）。
 
-    下课返回传入的 klass（空 = 全部学生），上课忽略前端传来的值。
+    - 课中：老师选了哪个班就查哪个班；没选（空）→ 单班上课班 / 混班全体；
+      时间起点用上课时刻（真要跨课堂看全部时由调用方传 scope=all 把 since 清掉）。
+    - 课后：传入的 klass（空 = 全部学生），没有时间起点。
     """
     try:
         sk, since = teacher_db().classroom_scope()
     except Exception:                                # noqa: BLE001
         sk, since = None, 0
+    k = (klass or "").strip() or None
     if since:
-        return sk, since
-    return (klass or "").strip() or None, 0
+        return (k or sk), since
+    return k, 0
 
 
 @router.get("/teacher/pet/overview")

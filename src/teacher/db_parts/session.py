@@ -26,12 +26,19 @@ def session(_db):
         return {}
 
 
-def session_start(_db, klass="", label="", seats=None):
+def session_start(_db, klass="", label="", seats=None, mixed=False):
     """上课：开一堂新课（清空上堂扣分，重新从每组 10 分开始）。
 
     ★ 4.2.3 起上课要**选班级**：这一堂课教师端就只处理这个班 ——
       下发只发给这个班的学生、课堂状态围绕这个班转。klass 可为空
       （= 不限定，老用法），但推荐课堂里都选上。
+
+    ★ 6.2.2 两种授课模式：
+      · 单班授课（mixed=False）：klass 必填，本堂口径 = 该班 + 上课之后；
+      · 混班练习（mixed=True）：klass 留空、``mixed: True``。不锁班级，
+        学生按各自班级 + 姓名登记与记成绩；本堂口径 = 所有班 + 上课之后。
+        （``classroom_scope()`` 对空 klass 返回 ``(None, since)``，_parts /
+        roster / students / unsigned_seats 在 sk=None 时天然就是"不限班"。）
 
     ★ 4.3.3 ``seats`` 是本堂机号范围（如 "1-56"），用来兜住「学生端
       根本没开 / 没登记 / 断网」的机位 —— 那些机位连 seen 都没有，
@@ -40,10 +47,15 @@ def session_start(_db, klass="", label="", seats=None):
     d = {"started_at": int(time.time()),
          "klass": str(klass or "").strip()[:40],
          "label": str(label or "").strip()[:40]}
+    if mixed:
+        d["klass"] = ""
+        d["mixed"] = True
     _db.set_flag("session", json.dumps(d, ensure_ascii=False))
     # ★ 4.3.2：把这次选的班级记进班级簿。下课归档会清空 reports/seen，
     #   不记下来的话，下一堂课「上课」弹窗的班级下拉又是空的。
-    _db.remember_klass(d["klass"])
+    #   混班（klass 空）不是班级名，不记进班级簿。
+    if d["klass"]:
+        _db.remember_klass(d["klass"])
     if seats is not None:
         _db.set_seats(seats)
     _db.set_goal(None)             # 新的一堂课回到自动

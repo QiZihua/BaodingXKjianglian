@@ -207,11 +207,22 @@ def assign_set(model: AssignSetBody) -> dict:
     if kstate.STATE.mode == "teacher":
         from . import teacher as teacher_router
         d = teacher_router.db()
+        # ★ 6.2.2 下发门禁：必须先「上课」并选定模式（单班授课 / 混班练习）。
+        #   没上课时 classroom_scope 是空的，成绩会落进"不属于任何一堂课"的
+        #   真空区（下课归档打包不到、课中统计也看不见）——直接拦住。
+        _sess = d.session() or {}
+        if not int(_sess.get("started_at") or 0):
+            return JSONResponse(
+                status_code=400,
+                content=ApiFail(error=ApiError(
+                    code="NO_SESSION",
+                    message="还没开始上课：请先在顶栏点「上课」，"
+                            "选择「单班授课」或「混班练习」，再下发题目。")).model_dump())
         # ★ 4.2.3 上课时选了班 → 下发自动带上这个班（分发只发给本班学生）。
-        #   老师没开课堂就保持"全部班级"的老行为。
+        #   混班练习会话 klass 为空 → 保持"全部班级"= 全体混班学生。
         if not klass:
             try:
-                klass = str((d.session() or {}).get("klass") or "")
+                klass = str(_sess.get("klass") or "")
             except Exception:                             # noqa: BLE001
                 klass = ""
         auto_sec = 0

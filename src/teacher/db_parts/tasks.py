@@ -28,6 +28,15 @@ __all__ = (
 
 _TEMPLATES = ("correct_n", "streak", "accuracy", "question")
 
+# ★ 6.2.2 混班练习：跨班任务用 klass='*' 存一行（不再一个班建一条）。
+#   读取/结算侧统一用 "(klass=? OR klass='*')"：单班任务照旧，混班任务所有班都命中。
+MIXED_KLASS = "*"
+
+
+def _k_or_mixed(klass):
+    """班级匹配片段：本班 + 混班练习('*')。返回 (sql, args)。"""
+    return "(COALESCE(klass,'')=? OR COALESCE(klass,'')=?)", [_s(klass), MIXED_KLASS]
+
 
 def _task_dict(r):
     tid = _s(r[1])
@@ -106,21 +115,37 @@ def task_create(_db, klass, template, name, target, reward_points=0,
 
 
 def task_list(_db, klass, active_only=True) -> dict:
-    """教师端任务列表，按创建时间倒序。"""
-    where = "klass=?" + (" AND status='active'" if active_only else "")
+    """教师端任务列表，按创建时间倒序。
+
+    ★ 6.2.2：klass 空 = 不限班级（全部）；非空时也带出混班练习的跨班任务（'*'）。
+    """
+    w = "status='active'" if active_only else "1=1"
+    args = []
+    if _s(klass):
+        w = "(COALESCE(klass,'')=? OR COALESCE(klass,'')=?) AND " + w
+        args = [_s(klass), MIXED_KLASS]
     rows = _db.q.execute(
-        "SELECT " + _TASK_COLS + " FROM class_task WHERE " + where +
-        " ORDER BY created_at DESC, id DESC", (_s(klass),)).fetchall()
+        "SELECT " + _TASK_COLS + " FROM class_task WHERE " + w +
+        " ORDER BY created_at DESC, id DESC", tuple(args)).fetchall()
     return {"items": [_task_dict(r) for r in rows]}
 
 
 def task_progress(_db, klass) -> dict:
     """本班所有学生的任务进度（含已完成/已领取标记）。"""
-    rows = _db.q.execute(
-        "SELECT p.task_id,p.klass,p.student,p.progress,p.claimed,p.achieved_at,"
-        "t.status,t.template,t.target,t.name FROM class_task_progress p"
-        " LEFT JOIN class_task t ON t.task_id=p.task_id"
-        " WHERE p.klass=? ORDER BY p.task_id, p.student", (_s(klass),)).fetchall()
+    if _s(klass):
+        # 进度行永远记学生自己的班级（混班任务也一样），按班查就是本班的人
+        rows = _db.q.execute(
+            "SELECT p.task_id,p.klass,p.student,p.progress,p.claimed,p.achieved_at,"
+            "t.status,t.template,t.target,t.name FROM class_task_progress p"
+            " LEFT JOIN class_task t ON t.task_id=p.task_id"
+            " WHERE p.klass=? ORDER BY p.task_id, p.student",
+            (_s(klass),)).fetchall()
+    else:
+        rows = _db.q.execute(
+            "SELECT p.task_id,p.klass,p.student,p.progress,p.claimed,p.achieved_at,"
+            "t.status,t.template,t.target,t.name FROM class_task_progress p"
+            " LEFT JOIN class_task t ON t.task_id=p.task_id"
+            " ORDER BY p.task_id, p.student").fetchall()
     return {"items": [{
         "taskId": _s(r[0]), "klass": _s(r[1]), "student": _s(r[2]),
         "name": _s(r[2]), "progress": _i(r[3]), "claimed": bool(_i(r[4])),
@@ -224,7 +249,8 @@ def task_report(_db, klass, student, qid, is_full=False, streak=0,
         rows = _db.q.execute(
             "SELECT task_id,template,target,audience,created_at,"
             " COALESCE(assign_ts,0) FROM class_task"
-            " WHERE klass=? AND status='active'", (_s(klass),)).fetchall()
+            " WHERE " + _k_or_mixed(klass)[0] + " AND status='active'",
+            tuple(_k_or_mixed(klass)[1])).fetchall()
         # ★ 5.7.0：绑定下发的任务只统计"这批题 + 下发之后交的卷"。
         #   没有绑定（assign_ts=0）的独立任务仍按整堂课统计（5.6.x 行为）。
         batch = _assign_batch(_db, _db.con)
@@ -420,9 +446,10 @@ def task_settle(_db, klass, student, task_id=None, reason="complete") -> dict:
         else:
             rows = _db.q.execute(
                 "SELECT " + _TASK_COLS + " FROM class_task"
-                " WHERE klass=? AND status='active'", (klass,)).fetchall()
+                " WHERE " + _k_or_mixed(klass)[0] + " AND status='active'",
+                tuple(_k_or_mixed(klass)[1])).fetchall()
         for t in rows:
-            if not t or _s(t[2]) != klass:
+            if not t or _s(t[2]) not in (klass, MIXED_KLASS):
                 continue
             r = _settle_locked(_db, t, klass, student, reason, now, _db.con)
             if r:
@@ -443,9 +470,9 @@ def task_settle_due(_db, klass, student) -> list:
     now = _now()
     try:
         rows = _db.q.execute(
-            "SELECT 1 FROM class_task WHERE klass=? AND status='active'"
+            "SELECT 1 FROM class_task WHERE " + _k_or_mixed(klass)[0] + " AND status='active'"
             " AND COALESCE(deadline_ts,0)>0 AND deadline_ts<=? LIMIT 1",
-            (klass, now)).fetchone()
+            tuple(_k_or_mixed(klass)[1]) + (now,)).fetchone()
     except Exception:      # noqa: BLE001  老库没这列也不能挡住轮询
         return []
     if not rows:
@@ -514,23 +541,28 @@ def task_end_class(_db, klass) -> dict:
     with _db._lock:
         tasks = _db.q.execute(
             "SELECT " + _TASK_COLS + " FROM class_task"
-            " WHERE klass=? AND status='active'", (_s(klass),)).fetchall()
+            " WHERE " + _k_or_mixed(klass)[0] + " AND status='active'",
+            tuple(_k_or_mixed(klass)[1])).fetchall()
         ids = [_s(t[1]) for t in tasks]
         for t in tasks:
             tid = _s(t[1])
+            # ★ 6.2.2：进度行记的是学生自己的班级（混班任务也一样），
+            #   所以这里不能再按任务班级过滤 —— 取回每个人自己的班级去结算。
             rows = _db.q.execute(
-                "SELECT student FROM class_task_progress WHERE task_id=?"
-                " AND klass=? AND claimed=0", (tid, _s(klass))).fetchall()
-            for (stu,) in rows:
+                "SELECT student, klass FROM class_task_progress WHERE task_id=?"
+                " AND claimed=0", (tid,)).fetchall()
+            for (stu, pklass) in rows:
                 stu = _s(stu)
+                who_k = _s(pklass) or _s(klass)
                 if not stu:
                     continue
-                r = _settle_locked(_db, t, _s(klass), stu, "endclass", now,
+                r = _settle_locked(_db, t, who_k, stu, "endclass", now,
                                    _db.con)
                 if r:
                     settled.append(dict(r, student=stu))
         _db.con.execute(
             "UPDATE class_task SET status='ended',ended_at=?,round_key=0"
-            " WHERE klass=? AND status='active'", (now, _s(klass)))
+            " WHERE " + _k_or_mixed(klass)[0] + " AND status='active'",
+            (now,) + tuple(_k_or_mixed(klass)[1]))
         _db.con.commit()
     return {"ok": True, "ended": ids, "settled": settled}

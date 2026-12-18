@@ -140,6 +140,7 @@ def session_state() -> dict:
 
     返回的 ``on`` 只看"有没有还没结束的课次"，与有没有下发无关：
     老师上了课但还没下发题目时，题库照样不能改。
+    ★ 6.2.2：``mixed`` = 混班练习（klass 为空，不锁班级）。
     """
     d = db()
     s = d.session() or {}
@@ -149,6 +150,9 @@ def session_state() -> dict:
         "startedAt": started,
         "klass": str(s.get("klass") or ""),
         "label": str(s.get("label") or ""),
+        "mixed": bool(s.get("mixed")) and bool(started),
+        "mode": ("mixed" if (s.get("mixed") and started) else
+                 ("single" if started else "")),
     }}
 
 
@@ -205,24 +209,36 @@ def session_action(model: SessionActionBody) -> dict:
     d = db()
 
     if action == "start":
-        # ★ 5.0.5：上课**必须填班级**，而且只能填数字。
-        #   原因：学生端登记时要把"我填的班级"和"这堂课上的班级"对账，
-        #   老师不填或填「八年级(1)班」，学生就永远对不上（学生端只能敲数字）。
+        # ★ 6.2.2 两种授课模式：单班授课（single）/ 混班练习（mixed）。
+        #   混班练习不锁定班级：来自任何班的学生都能登记，成绩按各自班级 + 姓名记录，
+        #   本堂口径 = 所有班 + 上课之后（classroom_scope 对空 klass 返回 (None, since)）。
+        #   老调用不带 mode 时按 klass 兼容：有 klass = 单班。
         from src import validate
-        if not klass:
-            return JSONResponse(status_code=400, content={
-                "ok": False,
-                "error": {"code": "NO_KLASS",
-                          "message": "上课前必须先填班级 —— 就是学生端要填的那个数字，"
-                                     "例如 3。学生填错班级将无法登记。"}})
-        ok_k, k_msg = validate.check_class(klass)   # 返回 (ok, 规范值 或 提示语)
-        if not ok_k:
-            return JSONResponse(status_code=400, content={
-                "ok": False,
-                "error": {"code": "CLASS_INVALID",
-                          "message": "%s。教师端和名单里都填这个数字，"
-                                     "否则学生端对不上班级。" % (k_msg or "班级不合规")}})
-        klass = k_msg
+        mode = str(body.get("mode") or "").strip().lower()
+        if mode and mode not in ("single", "mixed"):
+            return _fail("BAD_MODE", "上课模式只能是单班授课（single）或混班练习（mixed）。")
+        mixed = mode == "mixed"
+        if mixed:
+            klass = ""           # 混班不锁定班级；误传的班级也一律忽略
+        else:
+            # ★ 5.0.5：单班授课**必须填班级**，而且只能填数字。
+            #   原因：学生端登记时要把"我填的班级"和"这堂课上的班级"对账，
+            #   老师不填或填「八年级(1)班」，学生就永远对不上（学生端只能敲数字）。
+            if not klass:
+                return JSONResponse(status_code=400, content={
+                    "ok": False,
+                    "error": {"code": "NO_KLASS",
+                              "message": "单班授课前必须先填班级 —— 就是学生端要填的那个数字，"
+                                         "例如 3。学生填错班级将无法登记；"
+                                         "如果这堂是多个班一起练，请选「混班练习」。"}})
+            ok_k, k_msg = validate.check_class(klass)   # 返回 (ok, 规范值 或 提示语)
+            if not ok_k:
+                return JSONResponse(status_code=400, content={
+                    "ok": False,
+                    "error": {"code": "CLASS_INVALID",
+                              "message": "%s。教师端和名单里都填这个数字，"
+                                         "否则学生端对不上班级。" % (k_msg or "班级不合规")}})
+            klass = k_msg
 
         # ★ 2026-11-12 加固：同一堂课重复点「开始上课」不再重置 started_at。
         #   重置会把 ts>=since 的门槛推后，前半堂成绩在课中被整批过滤，而
@@ -251,7 +267,7 @@ def session_action(model: SessionActionBody) -> dict:
                     },
                     "data": conflicts,
                 })
-        info = d.session_start(klass, label, seats)
+        info = d.session_start(klass, label, seats, mixed=mixed)
         # ★ 4.2.3 开新课堂时把上一堂残留的课堂态清干净：下发 / 手动分组不带进新课堂。
         d.assign_clear()
         # ★ 5.5.0：竞赛不强制关，按老师的课堂偏好恢复（设一次就一直保持）。
@@ -260,7 +276,10 @@ def session_action(model: SessionActionBody) -> dict:
         d.set_group_race(_pref["autoRace"])
         d.set_group_mode(_pref["autoRace"])
         msg = "已开始上课"
-        if info.get("klass"):
+        if mixed:
+            msg = ("已开始混班练习（不锁定班级）：任何班的学生都能登记，"
+                   "成绩按各自班级 + 姓名记录，下发全体可见")
+        elif info.get("klass"):
             # 班级名可能自带「班」字（初二3班），别再补一个变成「初二3班 班」。
             k = str(info["klass"])
             msg += "（%s）" % (k if k.endswith(("班", "年级")) else k + " 班")
@@ -287,6 +306,26 @@ def session_action(model: SessionActionBody) -> dict:
         below, unsigned, goal = [], [], 0
 
     info, arr = d.session_end()
+    mixed = bool(info.get("mixed"))
+
+    # ★ 6.2.2 混班练习：错题清单按班各出一份 —— 趁「会话已清、表还没删」这一刻
+    #   用明确的 klass 再算几份按班快照（此时 classroom_scope 已失效，_filter
+    #   会把 klass 原样放行）；archive_all() 之后 reports 就空了，算不出来。
+    mixed_snaps: list[tuple[str, dict]] = []
+    if mixed:
+        try:
+            ks = {str(p.get("klass") or "").strip() for p in (snap.get("people") or [])}
+            for it in (snap.get("items") or []):
+                for nm in (it.get("names") or []):
+                    ks.add(str(nm.get("klass") or "").strip())
+            for _k in sorted(x for x in ks if x):
+                try:
+                    mixed_snaps.append((_k, _wrong_snapshot(
+                        {"klass": _k, "day": None, "demo": False})))
+                except Exception:              # noqa: BLE001
+                    continue
+        except Exception:                      # noqa: BLE001
+            mixed_snaps = []
 
     # ★ 5.10：下课自动放开内容版本锁。
     #   5.4.0 内容服务下线时这里留了空壳（switched = ""），5.10 冷启动整包同步
@@ -302,7 +341,8 @@ def session_action(model: SessionActionBody) -> dict:
         switched = ""
     ts = int(time.time())
     started = int(info.get("started_at") or ts)
-    session_klass = str(info.get("klass") or "").strip() or "未选班级"
+    session_klass = str(info.get("klass") or "").strip() or (
+        "混班" if mixed else "未选班级")
 
     # ★ 4.3.1 两项归档数据统一落到安装目录下的固定文件夹「课堂记录」，
     #   共用一套 ``时间_班级_节次_序号`` 命名，成对好认、不会互相覆盖。
@@ -368,6 +408,7 @@ def session_action(model: SessionActionBody) -> dict:
     try:
         extra = {
             "班级": session_klass,
+            "授课模式": "混班练习" if mixed else "单班授课",
             "节次": info.get("label") or "",
             "序号": seq,
             "上课时间": start_txt,
@@ -393,12 +434,22 @@ def session_action(model: SessionActionBody) -> dict:
 
     # ③ 错题清单 TXT（4.3.3 第三份）：只出全班讲义、不带姓名；
     #    本堂一道错题都没有就跳过，不产生空文件；不自动出 26 份按人文件。
+    #    ★ 6.2.2 混班练习：按班各出一份（一份里混着几个班没法直接发班群）。
     try:
-        wf, _nc, _ne = _write_wrong_txt(
-            snap, "class", folder=folder, stamp=stamp,
-            klass=session_klass, label=info.get("label") or "",
-            start_txt=start_txt, scope_txt="本班本堂课")
-        files.extend(wf)
+        if mixed:
+            for _k, _sk_snap in mixed_snaps:
+                wf, _nc, _ne = _write_wrong_txt(
+                    _sk_snap, "class", folder=folder,
+                    stamp="%s_%s班" % (stamp, _k),
+                    klass="%s班" % _k, label=info.get("label") or "",
+                    start_txt=start_txt, scope_txt="本班本堂课（混班练习）")
+                files.extend(wf)
+        else:
+            wf, _nc, _ne = _write_wrong_txt(
+                snap, "class", folder=folder, stamp=stamp,
+                klass=session_klass, label=info.get("label") or "",
+                start_txt=start_txt, scope_txt="本班本堂课")
+            files.extend(wf)
     except Exception:
         pass
 

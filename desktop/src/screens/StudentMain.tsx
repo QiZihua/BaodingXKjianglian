@@ -79,7 +79,7 @@ const EGG_DEMO_REPORT: GradeReport = {
  *   讲题**不是另一套界面**（矩阵 B02），只是同一套组件换几处呈现：
  *   不登记身份、不求指教、不显示联网状态。
  */
-export default function StudentMain({ mode = "student", offline = false, progressKlass = "", progressQid = 0 }: { mode?: "student" | "teach"; offline?: boolean; progressKlass?: string; progressQid?: number }) {
+export default function StudentMain({ mode = "student", offline = false, progressKlass = "", progressQid = 0, inClass = true }: { mode?: "student" | "teach"; offline?: boolean; progressKlass?: string; progressQid?: number; inClass?: boolean }) {
   /* ★ 2026-11-13 离线版：壳注入 entry="offline" 或浏览器 ?offline=1 时，
      裁掉教师机/局域网相关功能，但**保留本机内核链路**（127.0.0.1 的
      /api/* 与 WS）——那是选题、发卷、判分、成绩库的生命线。 */
@@ -419,6 +419,15 @@ export default function StudentMain({ mode = "student", offline = false, progres
    */
   const doAssign = (ids?: number[]) => {
     if (!live) return;
+    /* ★ 6.2.2：还没点「上课」不能下发 —— 先在顶栏点「上课」，选「单班授课」或「混班练习」 */
+    if (isTeach && !inClass) {
+      toastApi.push({
+        message: "还没开始上课",
+        detail: "请先在顶栏点「上课」，选择「单班授课」或「混班练习」，再下发题目。",
+        tone: "info",
+      });
+      return;
+    }
     const targets = (ids && ids.length ? ids : detail ? [detail.id] : []).slice(0, 50);
     if (!targets.length) return;
     setAssignDlg(true);

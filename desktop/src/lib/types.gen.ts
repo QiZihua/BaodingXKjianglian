@@ -207,20 +207,23 @@ export type SessionActionBody = {
   label?: string;
   seats?: string;
   force?: boolean;
+  mode?: string;
 };
 
 export type SessionStartBody = {
   action?: "start";
-  klass: string;
+  klass?: string;
   label?: string;
   seats?: string;
   force?: boolean;
+  mode?: string;
 };
 
 export type TeacherSessionData = {
   started_at?: number;
   klass?: string;
   label?: string;
+  mixed?: boolean;
 };
 
 export type SessionConflictData = {

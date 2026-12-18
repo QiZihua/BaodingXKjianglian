@@ -33,31 +33,40 @@ def wrong_items(_db, include_demo=False, klass=None, day=None,
     不需要额外"只要错题"的开关。
     """
     w, args = _db._cond(include_demo, klass, day)
+    lw, largs = _db._lr_parts(klass, day)
     # ★ 只取"有错点"的提交（SQL 侧过滤）：满分提交不产生错题行，
     #   以前是把整表拉回 Python 再逐条跳过，等于白搬几百兆 JSON。
+    # ★ 6.2.2：近端（reports，未归档）与已归档长期明细（lesson_reports）合并取，
+    #   这样下课之后、上课中切到别的班 / 选「全部」「某天」都能看到历史错题；
+    #   「本堂」= day="session" 时两边都只取上课以来的记录。
+    flt = "(COALESCE(failed_items,'')<>'' OR COALESCE(failed_ops,'')<>'')"
+    wr = w[7:] if w.startswith(" WHERE ") else ""     # _cond 给的是一整段 " WHERE ..."
     base = (
         "SELECT ts, klass, student, qid, subject, COALESCE(qtitle,''),"
         " COALESCE(failed_ops,''), COALESCE(failed_items,''),"
         " score, total, COALESCE(seconds,0) FROM reports"
-        + (w or " WHERE 1=1")
-        + " AND (COALESCE(failed_items,'')<>'' OR COALESCE(failed_ops,'')<>'')"
+        + " WHERE " + " AND ".join([x for x in (wr, flt) if x])
+        + " UNION ALL SELECT ts, klass, student, qid, subject, '',"
+        " COALESCE(failed_ops,''), COALESCE(failed_items,''),"
+        " score, total, COALESCE(seconds,0) FROM lesson_reports"
+        + " WHERE " + " AND ".join(list(lw) + [flt])
     )
-    args = list(args)
-    if include_archive and str(klass or "").strip():
-        # 学情是跨课堂的；已归档课堂的成绩只在 lesson_reports 里。
-        # 热点过滤必须把两边都带上，否则老师从学情点「看错题」会看到空页。
-        base += (
-            " UNION ALL SELECT ts, klass, student, qid, subject, '',"
-            " COALESCE(failed_ops,''), COALESCE(failed_items,''),"
-            " score, total, COALESCE(seconds,0) FROM lesson_reports"
-            " WHERE klass=? AND"
-            " (COALESCE(failed_items,'')<>'' OR COALESCE(failed_ops,'')<>'')"
-        )
-        args.append(str(klass).strip())
+    args = list(args) + list(largs)
+    # 已归档行没有 qtitle：借当前 reports / 授课进度里的题面补一下，补不到就空着
+    try:
+        titles = {int(q): (t or "") for q, t in _db.q.execute(
+            "SELECT qid, MAX(qtitle) FROM ("
+            " SELECT qid, qtitle FROM reports WHERE COALESCE(qtitle,'')<>''"
+            " UNION ALL SELECT qid, qtitle FROM teach_progress"
+            " WHERE COALESCE(qtitle,'')<>'') GROUP BY qid").fetchall()}
+    except Exception:      # noqa: BLE001
+        titles = {}
     rows = _db.q.execute("SELECT * FROM (" + base + ") ORDER BY ts DESC", args)
     out = []
     # 用游标迭代而不是 fetchall：够 limit 行就停，后面的行连读都不读
     for (ts, k, stu, qid, subj, title, fops, fitems, sc, tt, sec) in rows:
+        if not title:
+            title = titles.get(qid, "")
         for it in _db._items_of(fops, fitems):
             if labels is not None and it["label"] not in labels:
                 continue
@@ -77,18 +86,20 @@ def last_attempt(_db, include_demo=False, klass=None, day=None,
     再讲一遍。这个表就是给错题行补"后来改对没有"的判据。
     """
     w, args = _db._cond(include_demo, klass, day)
+    lw, largs = _db._lr_parts(klass, day)
     inner = (
         "SELECT klass, student, qid, score, total, ts,"
         " COALESCE(seconds,0) AS seconds, id FROM reports" + w
     )
     args = list(args)
-    if include_archive and str(klass or "").strip():
-        inner += (
-            " UNION ALL SELECT klass, student, qid, score, total, ts,"
-            " COALESCE(seconds,0) AS seconds, id FROM lesson_reports"
-            " WHERE klass=?"
-        )
-        args.append(str(klass).strip())
+    # ★ 6.2.2：和 wrong_items 同一口径 —— 已归档课堂也一起算，
+    #   「还没改对 / 已改对」才不会被下课归档一刀切清空。
+    inner += (
+        " UNION ALL SELECT klass, student, qid, score, total, ts,"
+        " COALESCE(seconds,0) AS seconds, id FROM lesson_reports"
+        + (" WHERE " + " AND ".join(lw) if lw else "")
+    )
+    args += list(largs)
     # ★ 每人每题的"最后一次"交给 SQL 的 ROW_NUMBER：原来拉全表再按 ts 覆盖，
     #   10 万行时要搬 10 万个元组（实测 138ms）；现在只回 1000 多行。
     rows = _db.q.execute(
@@ -191,15 +202,38 @@ def student_weak(_db, name, host="", klass=None, include_demo=False,
     return out
 
 
+def _src_all(_db, include_demo=False, klass=None, day=None, extra=None):
+    """★ 6.2.2 统一成绩源：未归档的 reports ∪ 已归档的 lesson_reports。
+
+    排行榜 / 题目清单 / 错题都走这一份：下课归档清空 reports 之后页面不会变空，
+    上课中切到别的班 / 选「全部」「某天」「本堂」看到的都是同一套口径。
+    返回 (子查询 SQL, 参数)；已归档表没有 demo / qtitle 列，用 '' 顶位。
+    """
+    parts, args = _db._parts(include_demo, klass, day)
+    lparts, largs = _db._lr_parts(klass, day)
+    if extra:
+        parts.append(extra)
+        lparts.append(extra)
+    sql = (
+        "(SELECT id, klass, student, qid, subject, score, total,"
+        " COALESCE(seconds,0) AS seconds, ts, COALESCE(qtitle,'') AS qtitle"
+        " FROM reports WHERE " + " AND ".join(parts)
+        + " UNION ALL SELECT id, klass, student, qid, subject, score, total,"
+        " COALESCE(seconds,0) AS seconds, ts, '' AS qtitle FROM lesson_reports"
+        + (" WHERE " + " AND ".join(lparts) if lparts else "") + ")"
+    )
+    return sql, list(args) + list(largs)
+
+
 def questions(_db, include_demo=False, klass=None, day=None):
     """按题汇总：[(题号, 科目, 标题, 作答人次, 平均得分率, 满分人次, 平均用时)]"""
-    w, args = _db._cond(include_demo, klass, day)
+    src, args = _src_all(_db, include_demo, klass, day)
     rows = _db.q.execute(
-        "SELECT qid, subject, MAX(COALESCE(qtitle,'')), COUNT(*),"
+        "SELECT qid, subject, MAX(qtitle), COUNT(*),"
         " SUM(score), SUM(total),"
-        " SUM(COALESCE(seconds,0)),"
+        " SUM(seconds),"
         " SUM(CASE WHEN total>0 AND score>=total-0.0001 THEN 1 ELSE 0 END)"
-        " FROM reports" + w + " GROUP BY qid, subject", args).fetchall()
+        " FROM " + src + " GROUP BY qid, subject", args).fetchall()
     out = []
     for qid, subj, title, n, s, t, sec, full in rows:
         rate = (s / t) if t else 0.0
@@ -225,15 +259,13 @@ def board(_db, include_demo=False, klass=None, day=None):
     两边同时给没有意义（全部班级时"班记录"该列哪个班？），所以只给一份，
     前端按当前范围改标题。
     """
-    parts, args = _db._parts(include_demo, klass, day)
-    parts.append("total>0")
-    where = " WHERE " + " AND ".join(parts)
+    src, args = _src_all(_db, include_demo, klass, day, extra="total>0")
 
     row = _db.q.execute(
         "SELECT COUNT(*), COUNT(DISTINCT COALESCE(klass,'')||'/'||COALESCE(student,'')),"
-        " SUM(score), SUM(total), SUM(COALESCE(seconds,0)),"
+        " SUM(score), SUM(total), SUM(seconds),"
         " SUM(CASE WHEN score>=total-0.0001 THEN 1 ELSE 0 END)"
-        " FROM reports" + where, args).fetchone()
+        " FROM " + src, args).fetchone()
     n, people, s, t, sec, full = [x or 0 for x in row]
     summary = {
         "calls": n, "people": people,
@@ -246,9 +278,9 @@ def board(_db, include_demo=False, klass=None, day=None):
     subjects = []
     for sj, cn, ss, st, cs, cf in _db.q.execute(
             "SELECT COALESCE(subject,''), COUNT(*), SUM(score), SUM(total),"
-            " SUM(COALESCE(seconds,0)),"
+            " SUM(seconds),"
             " SUM(CASE WHEN score>=total-0.0001 THEN 1 ELSE 0 END)"
-            " FROM reports" + where + " GROUP BY COALESCE(subject,'')", args).fetchall():
+            " FROM " + src + " GROUP BY COALESCE(subject,'')", args).fetchall():
         cn = cn or 0
         subjects.append({
             "subject": sj, "n": cn,
@@ -262,10 +294,10 @@ def board(_db, include_demo=False, klass=None, day=None):
 
     questions = []
     for qid, sj, title, cn, ss, st, cs, cf in _db.q.execute(
-            "SELECT qid, COALESCE(subject,''), MAX(COALESCE(qtitle,'')), COUNT(*),"
-            " SUM(score), SUM(total), SUM(COALESCE(seconds,0)),"
+            "SELECT qid, COALESCE(subject,''), MAX(qtitle), COUNT(*),"
+            " SUM(score), SUM(total), SUM(seconds),"
             " SUM(CASE WHEN score>=total-0.0001 THEN 1 ELSE 0 END)"
-            " FROM reports" + where + " GROUP BY qid, COALESCE(subject,'')",
+            " FROM " + src + " GROUP BY qid, COALESCE(subject,'')",
             args).fetchall():
         cn = cn or 0
         questions.append({
@@ -280,14 +312,14 @@ def board(_db, include_demo=False, klass=None, day=None):
     recs = []
     # ★ 满分过滤必须写在子查询里：写在外层会让"每题第一次提交"先被挑出来、
     #   再因不满分被丢掉 —— 记录榜会整片空掉。
-    where_full = where + " AND score>=total-0.0001"
     for qid, sj, ti, kl, stu, se, tot, ts in _db.q.execute(
             "SELECT qid, COALESCE(subject,''), COALESCE(qtitle,''),"
             " COALESCE(klass,''), COALESCE(student,''), COALESCE(seconds,0),"
             " total, COALESCE(ts,0) FROM ("
             "  SELECT *, ROW_NUMBER() OVER (PARTITION BY qid ORDER BY"
             "    COALESCE(seconds,0) ASC, COALESCE(ts,0) ASC, id ASC) AS rn"
-            "  FROM reports" + where_full + ") WHERE rn=1", args).fetchall():
+            "  FROM " + src + " WHERE score>=total-0.0001) WHERE rn=1",
+            args).fetchall():
         recs.append({"qid": qid, "subject": sj, "qtitle": ti, "klass": kl,
                      "student": stu, "seconds": se, "total": tot, "ts": ts})
     recs.sort(key=lambda x: x["seconds"])
