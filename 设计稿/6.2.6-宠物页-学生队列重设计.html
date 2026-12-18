@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>宠物页学生队列重设计 · 6.2.6 可用性改造（详情抽屉版）</title>
+<style>
+  :root{
+    --bg:#f4f6fb; --card:#fff; --card-alt:#f7f9fd; --line:#e6eaf2; --line-strong:#d5dbe8;
+    --ink:#1b2233; --ink-sub:#5b6474; --ink-faint:#8a93a5;
+    --brand:#3b82f6; --brand-dark:#2563eb; --brand-soft:#e8f0fe;
+    --ok:#0f8f6b; --ok-soft:#e6f7f1; --warn:#d97706; --warn-soft:#fef4e3;
+    --danger:#dc2626; --danger-soft:#fdecec;
+    --rarity-normal:#4a5568; --rarity-rare:#7c3aed; --rarity-shine:#a16207;
+    --rarity-shine-soft:#fdf3d7; --rarity-rare-soft:#f2ecfe;
+    --nav:#1b2130; --nav-ink:#c3cad6; --nav-hover:#252c3e; --nav-active:#2a3350;
+    --star:#db2777;
+    --z-sticky:20; --z-drawer-mask:40; --z-drawer:45; --z-toast:70;
+    --font:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:30px;background:#e9edf5;color:var(--ink);font-family:var(--font);
+       font-size:12px;line-height:1.6;-webkit-font-smoothing:antialiased}
+  .tnum{font-variant-numeric:tabular-nums}
+
+  /* ============ 设计说明头 ============ */
+  .brief{max-width:1440px;margin:0 auto 22px;background:#fff;border:1px solid var(--line);
+         border-radius:14px;padding:20px 24px;box-shadow:0 8px 28px rgba(27,34,51,.06)}
+  .brief h1{margin:0 0 4px;font-size:20px;font-weight:700;letter-spacing:-.3px}
+  .brief .kick{color:var(--brand-dark);font-size:11px;font-weight:700;letter-spacing:1.2px}
+  .brief .lead{margin:8px 0 0;color:var(--ink-sub);font-size:12.5px;max-width:1040px}
+  .brief .lead b{color:var(--ink)}
+  .fixgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}
+  .fix{background:var(--card-alt);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .fix .n{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:6px;
+          background:var(--brand);color:#fff;font-size:11px;font-weight:700;margin-right:6px}
+  .fix h4{margin:0 0 5px;font-size:12.5px;font-weight:650;display:flex;align-items:center}
+  .fix p{margin:0;color:var(--ink-sub);font-size:11px;line-height:1.65}
+  .fix p b{color:var(--brand-dark)}
+
+  /* ============ App 外壳 ============ */
+  .board{width:1440px;margin:0 auto;background:var(--bg);border-radius:14px;overflow:hidden;
+         box-shadow:0 18px 48px rgba(27,34,51,.16),0 1px 2px rgba(27,34,51,.06);display:flex;height:900px;position:relative}
+  .nav{width:216px;flex:none;background:var(--nav);color:var(--nav-ink);padding:18px 12px;display:flex;flex-direction:column;gap:4px}
+  .brand{display:flex;align-items:center;gap:9px;padding:4px 8px 18px}
+  .brand i{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#3b82f6,#7c3aed);display:block}
+  .brand b{color:#fff;font-size:13px;font-weight:650}
+  .brand span{display:block;color:#7c879b;font-size:10px}
+  .navitem{display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;border-radius:8px;font-size:12.5px}
+  .navitem svg{width:15px;height:15px;flex:none;opacity:.85}
+  .navitem.on{background:var(--nav-active);color:#fff}
+  .navitem.soft{color:#9aa5b8}
+  .navgap{height:10px}
+  .navlabel{padding:10px 10px 4px;color:#6b7689;font-size:10px;letter-spacing:1px}
+  .navfoot{margin-top:auto;display:flex;align-items:center;gap:9px;padding:10px;border-top:1px solid #2a3346;color:#9aa5b8;font-size:11px}
+  .avatar{width:26px;height:26px;border-radius:50%;background:#37456b;display:grid;place-items:center;color:#cfd8e8;font-size:11px;flex:none}
+
+  .main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .topbar{height:52px;flex:none;background:var(--card);border-bottom:1px solid var(--line);
+          display:flex;align-items:center;gap:12px;padding:0 20px}
+  .klass{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600}
+  .pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;
+        font-size:10.5px;border:1px solid var(--line);background:var(--card-alt);color:var(--ink-sub)}
+  .pill.live{border-color:#f6cfae;background:var(--warn-soft);color:#a35a06;font-weight:600}
+  .searchtop{margin-left:auto;display:flex;align-items:center;gap:6px;width:230px;height:30px;padding:0 10px;
+        border:1px solid var(--line);border-radius:8px;background:var(--card-alt);color:var(--ink-faint);font-size:11.5px}
+
+  .content{flex:1;min-height:0;padding:16px 20px 20px;display:flex;flex-direction:column;gap:13px}
+  .pagehead{display:flex;align-items:center;gap:14px}
+  .pagehead h1{margin:0;font-size:16px;font-weight:650}
+  .tabs{display:flex;gap:2px;background:#e9edf5;padding:3px;border-radius:9px}
+  .tabs b{font-weight:500;font-size:12px;color:var(--ink-sub);padding:4px 12px;border-radius:7px;cursor:default}
+  .tabs b.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(27,34,51,.08)}
+  .rightbar{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .switch{width:34px;height:18px;border-radius:999px;background:var(--ok);position:relative;flex:none}
+  .switch::after{content:"";position:absolute;top:2px;right:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+  .btn{height:28px;padding:0 11px;border-radius:8px;border:1px solid var(--line-strong);background:var(--card);
+       color:var(--ink);font-size:11.5px;display:inline-flex;align-items:center;gap:6px;font-family:inherit;cursor:pointer}
+  .btn:hover{background:var(--card-alt)}
+  .btn.ghost{border-color:transparent;background:transparent;color:var(--ink-sub)}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+  .btn.primary:hover{background:var(--brand-dark)}
+
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;flex:none}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 14px;min-width:0}
+  .kpi .lab{font-size:11px;color:var(--ink-faint)}
+  .kpi .val{font-size:21px;font-weight:650;letter-spacing:-.5px;margin-top:2px;line-height:1.25}
+  .kpi .val small{font-size:11px;font-weight:500;color:var(--ink-sub);margin-left:3px}
+  .kpi .hint{font-size:10.5px;color:var(--ink-sub);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kpi.warn .val{color:var(--warn)}
+
+  /* 列表占满主区 */
+  .listcard{flex:1;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+  .listcard>header{display:flex;align-items:center;gap:8px;padding:10px 13px;border-bottom:1px solid var(--line);flex:none}
+  .listcard>header h3{margin:0;font-size:12.5px;font-weight:650}
+  .badge{height:19px;padding:0 7px;border-radius:999px;background:var(--card-alt);border:1px solid var(--line);
+         color:var(--ink-sub);font-size:10px;display:inline-flex;align-items:center}
+  .hintline{margin-left:auto;color:var(--ink-faint);font-size:10.5px;display:inline-flex;align-items:center;gap:5px}
+  .filters{display:flex;gap:6px;padding:9px 13px;border-bottom:1px solid var(--line);flex-wrap:wrap;flex:none;align-items:center}
+  .chip{height:24px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);
+        color:var(--ink-sub);font-size:11px;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+  .chip.on{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-dark);font-weight:650}
+  .chip .cnt{font-size:9.5px;opacity:.75}
+  .find{margin-left:auto;width:170px;height:26px;border:1px solid var(--line);border-radius:7px;background:var(--card-alt);
+        padding:0 9px;font-size:11px;color:var(--ink);font-family:inherit;outline:none}
+  .find:focus{border-color:var(--brand)}
+
+  .thead,.trow{display:grid;grid-template-columns:38px minmax(120px,1.4fr) 90px 110px minmax(140px,1fr) 130px;align-items:center}
+  .thead{padding:7px 13px;background:var(--card);border-bottom:1px solid var(--line);font-size:10px;color:var(--ink-faint);flex:none}
+  .thead .r{text-align:right}
+  .tbody{flex:1;min-height:0;overflow-y:auto;position:relative}
+  .trow{height:44px;padding:0 13px;border-bottom:1px solid #eef1f6;cursor:pointer;position:relative;transition:background .12s}
+  .trow:hover{background:#f7faff}
+  .trow.sel{background:var(--brand-soft)}
+  .trow.sel::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--brand)}
+  .seat{width:27px;height:27px;border-radius:8px;background:var(--card-alt);border:1px solid var(--line);
+        display:grid;place-items:center;font-size:10.5px;font-weight:650;color:var(--ink-sub);tnum}
+  .trow.sel .seat{background:#fff;border-color:var(--brand);color:var(--brand-dark)}
+  .who{min-width:0}
+  .who .nm{font-size:12px;font-weight:600;display:flex;align-items:center;gap:5px}
+  .who .sub{font-size:9.5px;color:var(--ink-faint)}
+  .miniTag{height:15px;padding:0 5px;border-radius:4px;font-size:9px;font-weight:600;display:inline-flex;align-items:center}
+  .miniTag.idle{background:var(--card-alt);color:var(--ink-faint)}
+  .miniTag.egg{background:var(--warn-soft);color:#a35a06}
+  .stars{font-weight:700;font-size:12.5px;color:var(--ink)}
+  .stars small{font-size:9px;color:var(--ink-faint);font-weight:500}
+  .coins{display:flex;gap:8px;font-size:10.5px;color:var(--ink-sub)}
+  .coins b{color:var(--ink)}
+  .petcell{display:flex;align-items:center;gap:6px;min-width:0}
+  .petav{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;font-size:13px;flex:none}
+  .petcell .pn{font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rare-t{color:var(--rarity-rare)} .shine-t{color:var(--rarity-shine)} .normal-t{color:var(--rarity-normal)}
+  .rowact{display:flex;gap:4px;justify-content:flex-end;opacity:0;transition:opacity .12s}
+  .trow:hover .rowact,.trow.sel .rowact{opacity:1}
+  .qbtn{height:24px;padding:0 7px;border-radius:6px;border:1px solid var(--line);background:#fff;
+        color:var(--brand-dark);font-size:10px;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:3px}
+  .qbtn:hover{background:var(--brand-soft);border-color:var(--brand)}
+  .qbtn.egg{color:#a35a06}
+  .qbtn.egg:hover{background:var(--warn-soft);border-color:#e8b678}
+  .qbtn.more{color:var(--ink-sub)}
+  .qbtn.more:hover{background:var(--card-alt)}
+  .foot{height:30px;flex:none;display:flex;align-items:center;padding:0 13px;border-top:1px solid var(--line);
+        color:var(--ink-faint);font-size:10px;gap:10px}
+
+  /* ============ 抽屉（1:1 复刻项目 Drawer 组件） ============ */
+  .scrim{position:absolute;inset:0;background:rgba(27,34,51,.40);z-index:var(--z-drawer-mask);
+         opacity:0;pointer-events:none;transition:opacity .24s}
+  .scrim.show{opacity:1;pointer-events:auto}
+  .drawer{position:absolute;right:0;top:0;bottom:0;width:560px;background:var(--card);
+          border-left:1px solid var(--line);box-shadow:-12px 0 36px rgba(27,34,51,.18);
+          z-index:var(--z-drawer);display:flex;flex-direction:column;outline:none;
+          transform:translateX(100%);transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+  .drawer.show{transform:translateX(0)}
+  .drawer-head{display:flex;align-items:flex-start;gap:12px;padding:13px 16px;border-bottom:1px solid var(--line);flex:none}
+  .drawer-head .seat{width:36px;height:36px;font-size:12px;background:var(--brand-soft);border-color:#cfe0fd;color:var(--brand-dark);border-radius:9px}
+  .drawer-head .ttl{font-size:13.5px;font-weight:650;display:flex;align-items:center;gap:6px}
+  .drawer-head .sub{font-size:11.5px;color:var(--ink-faint);margin-top:2px}
+  .drawer-head .escnote{margin-left:auto;font-size:10.5px;color:var(--ink-faint);padding-top:3px}
+  .drawer-body{flex:1;min-height:0;overflow-y:auto;padding:13px 16px}
+  .drawer-foot{display:flex;align-items:center;gap:8px;padding:10px 16px;border-top:1px solid var(--line);background:var(--card-alt);flex:none}
+  .drawer-foot .close{height:30px;padding:0 14px;border-radius:8px;border:1px solid var(--line-strong);background:#fff;
+        color:var(--ink);font-size:11.5px;cursor:pointer;font-family:inherit}
+  .drawer-foot .close:hover{background:var(--card-alt)}
+  .drawer-foot .esc{margin-left:auto;color:var(--ink-faint);font-size:10px}
+
+  /* 抽屉内：学生翻页 */
+  .navstu{display:flex;align-items:center;gap:6px;background:var(--card-alt);border:1px solid var(--line);
+          border-radius:9px;padding:6px 8px;margin-bottom:12px}
+  .navstu button{height:24px;padding:0 9px;border-radius:6px;border:1px solid var(--line);background:#fff;
+        color:var(--ink-sub);font-size:10.5px;cursor:pointer;font-family:inherit}
+  .navstu button:hover{border-color:var(--brand);color:var(--brand-dark)}
+  .navstu .pos{margin-left:auto;font-size:10.5px;color:var(--ink-faint)}
+
+  .wallet{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:12px}
+  .wallet div{padding:10px 12px;border-right:1px solid var(--line)}
+  .wallet div:last-child{border-right:0}
+  .wallet .k{font-size:10px;color:var(--ink-faint)}
+  .wallet .v{font-size:18px;font-weight:650;line-height:1.3}
+  .wallet .v small{font-size:9.5px;color:var(--ink-sub);font-weight:500;margin-left:2px}
+  .grant{display:flex;gap:6px;margin-bottom:14px}
+  .grant .btn{height:28px}
+  .sec{margin-bottom:14px}
+  .sec h5{margin:0 0 7px;font-size:11px;color:var(--ink-sub);font-weight:600;display:flex}
+  .sec h5 span{margin-left:auto;color:var(--ink-faint);font-weight:500}
+  .petwall{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+  .petwall .cell{height:50px;border-radius:8px;border:1px solid var(--line);background:var(--card-alt);
+        display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:9px;color:var(--ink-faint)}
+  .petwall .cell.rare{border-color:#dcccfb;background:var(--rarity-rare-soft)}
+  .petwall .cell.shine{border-color:#f0dca5;background:var(--rarity-shine-soft)}
+  .bonds{display:flex;flex-wrap:wrap;gap:5px}
+  .bond{height:21px;padding:0 8px;border-radius:6px;background:var(--ok-soft);color:var(--ok);font-size:10px;display:inline-flex;align-items:center}
+  .ledger{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  .ledger .li{display:flex;gap:8px;padding:7px 10px;border-bottom:1px solid #f0f2f7;font-size:10.5px}
+  .ledger .li:last-child{border-bottom:0}
+  .ledger .t{width:38px;color:var(--ink-faint);font-size:9.5px;flex:none}
+  .ledger .d{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink-sub)}
+  .ledger .v{color:var(--ok);font-weight:600}
+
+  #toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(20px);background:#1b2233;
+         color:#fff;padding:10px 18px;border-radius:9px;font-size:12px;opacity:0;pointer-events:none;transition:.25s;z-index:var(--z-toast);
+         box-shadow:0 8px 24px rgba(0,0,0,.25)}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .cap{max-width:1440px;margin:14px auto 0;color:#6b7689;font-size:10.5px;text-align:center}
+</style>
+</head>
+<body>
+
+<div class="brief">
+  <div class="kick">6.2.6 可用性改造 · 高保真交互稿 · 详情抽屉版</div>
+  <h1>宠物页学生队列：高频操作留在行内，详情统一走抽屉</h1>
+  <p class="lead">按项目现有范式把学生详情改成<b>右侧抽屉</b>（宠物页的图鉴、规则本就是抽屉）。
+  为避免"抽屉遮住列表、点下一个学生要关了重开"退回老问题，做三处配合：<b>列表占满宽度</b>、<b>抽屉内上一位/下一位翻页</b>、<b>行内快捷补发照旧</b>。<b>可直接点击体验</b>：点任意学生开抽屉、用抽屉内翻页连看、关抽屉后点行尾 ＋★ 补发（抽屉打开时有遮罩，补发走抽屉内的按钮）。</p>
+  <div class="fixgrid">
+    <div class="fix"><h4><span class="n">1</span>行内高频操作</h4><p>补星/发蛋这类 80% 的高频动作，<b>行尾直接点</b>就完成，不开抽屉、不移视线。</p></div>
+    <div class="fix"><h4><span class="n">2</span>详情统一抽屉</h4><p>点学生从右侧滑出抽屉，与图鉴/规则/评分明细同一组件；<b>抽屉内翻页</b>连看学生，不用关了重开。</p></div>
+    <div class="fix"><h4><span class="n">3</span>重点学生减负</h4><p>默认置顶"需关注"学生，50 人名单里真正要看的十几人<b>不用翻</b>就能找到。</p></div>
+  </div>
+</div>
+
+<div class="board" id="board">
+  <!-- 侧栏 -->
+  <aside class="nav">
+    <div class="brand"><i></i><div><b>信考讲练</b><span>教师端 6.2.6</span></div></div>
+    <div class="navitem soft"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>概览</div>
+    <div class="navitem soft"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>学生</div>
+    <div class="navitem soft"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h20v14H2z"/><path d="M8 21h8"/></svg>讲题</div>
+    <div class="navitem soft"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M6 15l4-4 3 3 5-6"/></svg>错题</div>
+    <div class="navlabel">学情</div>
+    <div class="navitem on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>宠物</div>
+    <div class="navitem soft"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8"/></svg>进度</div>
+    <div class="navitem soft"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>学情</div>
+    <div class="navitem soft"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M6 4h12v6a6 6 0 0 1-12 0z"/></svg>排行</div>
+    <div class="navgap"></div>
+    <div class="navitem soft"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2 2-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21h-3v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1-2-2 .1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3v-3h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1 2-2 .1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V3h3v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1 2 2-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1H21v3h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>设置</div>
+    <div class="navfoot"><span class="avatar">李</span><div>本机 172.16.23.204<div style="color:#6b7689;font-size:10px">深色主题 · DARK</div></div></div>
+  </aside>
+
+  <!-- 主区 -->
+  <div class="main">
+    <div class="topbar">
+      <div class="klass">宠物 <span class="chev">›</span> 八年级(1)班</div>
+      <span class="pill live"><span class="dot"></span> 已上课 34:35 分钟</span>
+      <span class="pill">刷新</span><span class="pill">上课</span><span class="pill">禁止请款</span>
+      <div class="searchtop">⌕ 搜索学生 / 座号</div>
+    </div>
+    <div class="content">
+      <div class="pagehead">
+        <h1>宠物养成</h1>
+        <div class="tabs"><b>全部班级</b><b class="on">本班</b><b>本堂</b><b>全部</b></div>
+        <span style="color:var(--ink-faint);font-size:11px">数据截止 10:34:45</span>
+        <div class="rightbar">
+          <span style="color:var(--ink-sub);font-size:11px">宠物操作</span>
+          <div class="switch"></div><span style="color:var(--ok);font-size:11px;font-weight:600">开放中</span>
+          <button class="btn">规则</button><button class="btn ghost">图鉴</button>
+        </div>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><div class="lab">本堂发出</div><div class="val">86<small>★</small></div><div class="hint">21 / 50 人获得 · 人均 4.1 ★</div></div>
+        <div class="kpi warn"><div class="lab">还没参与</div><div class="val">12<small>人</small></div><div class="hint" style="color:var(--warn)">点此筛出，课中优先提醒</div></div>
+        <div class="kpi"><div class="lab">班级图鉴</div><div class="val">37<small>/ 60 只</small></div><div class="hint">稀有 8 · 闪光 3 · 本周新增 5</div></div>
+        <div class="kpi"><div class="lab">待处理</div><div class="val">6<small>蛋</small> · 3<small>件</small></div><div class="hint">5 人有蛋未孵</div></div>
+      </div>
+
+      <section class="listcard">
+        <header>
+          <h3>学生队列</h3><span class="badge tnum">50 人</span>
+          <span class="hintline">排序 星数↓　·　点学生开详情抽屉</span>
+        </header>
+        <div class="filters">
+          <button class="chip on" data-f="all" onclick="setFilter('all',this)">全部 <span class="cnt">50</span></button>
+          <button class="chip" data-f="focus" onclick="setFilter('focus',this)">需关注 <span class="cnt">17</span></button>
+          <button class="chip" data-f="idle" onclick="setFilter('idle',this)">未参与 <span class="cnt">12</span></button>
+          <button class="chip" data-f="egg" onclick="setFilter('egg',this)">有蛋未孵 <span class="cnt">5</span></button>
+          <input id="find" class="find" placeholder="⌕ 搜姓名 / 座号" oninput="renderList()">
+        </div>
+        <div class="thead">
+          <span></span><span>学生</span><span class="r">星</span><span>蛋 · 碎片</span><span>展示宠物</span><span class="r">快捷操作</span>
+        </div>
+        <div class="tbody" id="tbody"></div>
+        <div class="foot"><span id="shownCount">已显示 50 / 50 人</span><span style="margin-left:auto">需关注学生自动置顶 · 名单与钱包同源</span></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- 抽屉（覆盖在 board 之上，与项目 Drawer 同层级） -->
+  <div class="scrim" id="scrim" onclick="void(0)"></div>
+  <div class="drawer" id="drawer" role="dialog" aria-modal="true" tabindex="-1">
+    <div class="drawer-head">
+      <span class="seat tnum" id="dSeat">01</span>
+      <div><div class="ttl" id="dName">学生</div><div class="sub" id="dSub">八年级(1)班 · 01 号机</div></div>
+      <span class="escnote">按 ESC 也可关闭</span>
+    </div>
+    <div class="drawer-body" id="dBody"></div>
+    <div class="drawer-foot">
+      <button class="close" onclick="closeDrawer()">关闭详情</button>
+      <span class="esc">点蒙层不关闭 · 抽屉内可翻到上一位 / 下一位</span>
+    </div>
+  </div>
+</div>
+
+<p class="cap">↑ 交互稿：点任意学生开抽屉 · 抽屉内"上一位/下一位"连看 · 行尾 ＋★ 补发（不开抽屉）· ESC / 底部"关闭详情"关抽屉 · 点"需关注"筛选　　·　　设计稿随 6.2.6 可用性改造产出，非最终代码</p>
+
+<div id="toast"></div>
+
+<script>
+const SURNAME=["张","李","王","刘","陈","杨","赵","黄","周","吴","徐","孙","马","朱","胡","郭","何","高","林","罗","郑","梁","谢","唐","韩","冯","于","董","萧","程","曹","袁","邓","许","傅","沈","曾","彭","吕","苏","卢","蒋","蔡","贾","丁","魏","薛","叶","阎","余"];
+const GIVEN=["明","思远","雨桐","子涵","思彤","嘉懿","博文","若曦","天佑","佳怡","皓轩","梦琪","晨曦","一诺","可欣","雨泽","雨萱","子轩","宇轩","欣怡","嘉言","沛霖","可为","佳宁","浩然","子墨","欣妍","雅涵","梓涵","宇航","诗涵","若彤","俊熙","静怡","子豪","欣悦","一鸣","思琪","嘉豪","语桐","泽宇","安琪","浩然","子晴","婉清","博文","思源","欣彤","梓萱","天佑"];
+const PETS=[
+  {name:"云朵兔",emoji:"🐰",rare:"normal"},{name:"焰尾狐",emoji:"🦊",rare:"rare"},
+  {name:"星光鲸",emoji:"🐋",rare:"shine"},{name:"松果鼠",emoji:"🐹",rare:"normal"},
+  {name:"翡翠蛙",emoji:"🐸",rare:"rare"},{name:"棉花熊",emoji:"🐻",rare:"normal"},
+  {name:"月影猫",emoji:"🐱",rare:"shine"},{name:"琥珀雀",emoji:"🐦",rare:"normal"},
+  {name:"海盐狮",emoji:"🦁",rare:"rare"},{name:"抹茶龙",emoji:"🐲",rare:"shine"},
+];
+let seed=20261218;
+function rnd(){seed=(seed*9301+49297)%233280;return seed/233280;}
+const students=[];
+for(let i=0;i<50;i++){
+  const nm=SURNAME[i%SURNAME.length]+GIVEN[(i*7+3)%GIVEN.length];
+  const idle=i>=38;
+  const stars=idle?0:Math.round(rnd()*14)+1;
+  const eggs=(i%13===0&&!idle)?1+(i%2):0;
+  const shards=Math.round(rnd()*20);
+  const pet=idle?null:PETS[Math.floor(rnd()*PETS.length)];
+  const focus=idle||eggs>0||stars<=3;
+  let owned=idle?[]:[PETS[Math.floor(rnd()*PETS.length)],PETS[Math.floor(rnd()*PETS.length)]];
+  if(owned[0]&&owned[1]&&owned[0].name===owned[1].name) owned.pop();
+  students.push({i,seat:String(i+1).padStart(2,"0"),name:nm,stars,eggs,shards,pet,focus,owned});
+}
+let order=students.filter(s=>s.focus).concat(students.filter(s=>!s.focus));
+let filter='all', selI=null, drawerOpen=false;
+
+const tbody=document.getElementById('tbody');
+const drawer=document.getElementById('drawer');
+const scrim=document.getElementById('scrim');
+
+function petHtml(pet){
+  if(!pet) return '<span style="color:var(--ink-faint);font-size:11px">—</span>';
+  const cls=pet.rare==='rare'?'rare-t':pet.rare==='shine'?'shine-t':'normal-t';
+  const bg=pet.rare==='rare'?'var(--rarity-rare-soft)':pet.rare==='shine'?'var(--rarity-shine-soft)':'var(--card-alt)';
+  return `<span class="petcell"><span class="petav" style="background:${bg}">${pet.emoji}</span><span class="pn ${cls}">${pet.name}</span></span>`;
+}
+function tag(s){
+  if(s.stars===0) return '<span class="miniTag idle">未参与</span>';
+  if(s.eggs>0) return '<span class="miniTag egg">蛋×'+s.eggs+'</span>';
+  return '';
+}
+function visibleList(){
+  const q=document.getElementById('find').value.trim().toLowerCase();
+  return order.filter(s=>{
+    if(filter==='focus'&&!s.focus) return false;
+    if(filter==='idle'&&s.stars!==0) return false;
+    if(filter==='egg'&&!s.eggs) return false;
+    if(q&&!s.name.toLowerCase().includes(q)&&!s.seat.includes(q)) return false;
+    return true;
+  });
+}
+function renderList(){
+  const list=visibleList();
+  document.getElementById('shownCount').textContent=`已显示 ${list.length} / 50 人`;
+  tbody.innerHTML=list.map(s=>`
+    <div class="trow ${selI===s.i?'sel':''}" data-i="${s.i}" onclick="openStudent(${s.i})">
+      <span class="seat tnum">${s.seat}</span>
+      <span class="who"><span class="nm">${s.name} ${tag(s)}</span><span class="sub">${s.seat} 号机</span></span>
+      <span class="stars tnum r">${s.stars}<small> ★</small></span>
+      <span class="coins tnum"><span>🥚<b>${s.eggs}</b></span><span>◆<b>${s.shards}</b></span></span>
+      <span>${petHtml(s.pet)}</span>
+      <span><span class="rowact" onclick="event.stopPropagation()">
+        <button class="qbtn" onclick="grant(${s.i},'stars',1)">＋★</button>
+        <button class="qbtn egg" onclick="grant(${s.i},'egg',1)">＋🥚</button>
+        <button class="qbtn more" onclick="openStudent(${s.i})">详情 ›</button>
+      </span></span>
+    </div>`).join('');
+}
+function ledgerFor(s){
+  const rows=[["10:31","课堂任务完成","+5★"],["10:26","单题彩蛋","+2★"],["10:19","抽到稀有宠物","—"],["10:12","老师补发","+3★"]];
+  return rows.slice(0,Math.max(1,Math.min(4,Math.ceil(s.stars/4)))).map(r=>
+    `<div class="li"><span class="t">${r[0]}</span><span class="d">${r[1]}</span><span class="v">${r[2]}</span></div>`).join('');
+}
+function renderDrawer(){
+  const s=students[selI];
+  document.getElementById('dSeat').textContent=s.seat;
+  document.getElementById('dName').innerHTML=s.name+` <span class="miniTag ${s.stars===0?'idle':'egg'}">${s.stars===0?'未参与':s.owned.length+' 只'}</span>`;
+  document.getElementById('dSub').textContent='八年级(1)班 · '+s.seat+' 号机';
+  const list=visibleList();
+  const pos=list.findIndex(x=>x.i===selI);
+  const wall=Array.from({length:6},(_,k)=>{
+    const p=s.owned[k];
+    if(!p) return '<div class="cell">＋</div>';
+    const c=p.rare==='rare'?'rare':p.rare==='shine'?'shine':'';
+    return `<div class="cell ${c}">${p.emoji}</div>`;
+  }).join('');
+  document.getElementById('dBody').innerHTML=`
+    <div class="navstu">
+      <button onclick="navStudent(-1)" ${pos<=0?'disabled style="opacity:.4"':''}>‹ 上一位</button>
+      <button onclick="navStudent(1)" ${pos<0||pos>=list.length-1?'disabled style="opacity:.4"':''}>下一位 ›</button>
+      <span class="pos">第 ${pos+1} / ${list.length} 位${filter!=='all'?'（'+filter+'）':''}</span>
+    </div>
+    <div class="wallet">
+      <div><div class="k">星</div><div class="v tnum">${s.stars}<small>★</small></div></div>
+      <div><div class="k">碎片</div><div class="v tnum">${s.shards}<small>◆</small></div></div>
+      <div><div class="k">蛋</div><div class="v tnum">${s.eggs}<small>枚</small></div></div>
+    </div>
+    <div class="grant">
+      <button class="btn primary" onclick="grant(${s.i},'stars',1)">＋1 ★</button>
+      <button class="btn" onclick="grant(${s.i},'stars',5)">＋5 ★</button>
+      <button class="btn" onclick="grant(${s.i},'egg',1)">发蛋</button>
+      <button class="btn" onclick="grant(${s.i},'shards',5)">发碎片</button>
+    </div>
+    <div class="sec"><h5>宠物墙<span>${s.owned.length} 只</span></h5><div class="petwall">${wall}</div></div>
+    <div class="sec"><h5>已激活羁绊<span>2 项</span></h5><div class="bonds"><span class="bond">🐰+🐱 灵动</span><span class="bond">🦊+🐲 稀有共鸣</span></div></div>
+    <div class="sec" style="margin-bottom:0"><h5>本堂流水</h5><div class="ledger">${s.stars===0?'<div style="color:var(--ink-faint);font-size:10.5px;padding:10px">暂无流水</div>':ledgerFor(s)}</div></div>`;
+}
+function openStudent(i){
+  selI=i;
+  renderList();renderDrawer();
+  scrim.classList.add('show');drawer.classList.add('show');drawerOpen=true;
+  drawer.focus();
+}
+function closeDrawer(){
+  scrim.classList.remove('show');drawer.classList.remove('show');drawerOpen=false;
+}
+function navStudent(dir){
+  const list=visibleList();
+  const pos=list.findIndex(x=>x.i===selI);
+  const next=list[pos+dir];
+  if(!next) return;
+  selI=next.i;
+  renderList();renderDrawer();
+  const row=tbody.querySelector(`.trow[data-i="${selI}"]`);
+  if(row) row.scrollIntoView({block:'nearest'});
+}
+function setFilter(f,el){
+  filter=f;
+  document.querySelectorAll('.chip').forEach(c=>c.classList.remove('on'));
+  el.classList.add('on');
+  renderList();
+  if(drawerOpen&&selI!==null) renderDrawer();
+}
+function grant(i,kind,n){
+  const s=students[i];
+  if(kind==='stars') s.stars+=n;
+  if(kind==='egg'){s.eggs+=n;s.focus=true;}
+  if(kind==='shards') s.shards+=n;
+  renderList();
+  if(drawerOpen&&selI===i) renderDrawer();
+  const label = kind === 'stars' ? `+${n} ★` : kind === 'egg' ? `+${n} 枚蛋` : `+${n} ◆`;
+  toast(`已给 ${s.name} ${label}`);
+}
+let toastT;
+function toast(msg){
+  const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
+  clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2000);
+}
+window.addEventListener('keydown',e=>{if(e.key==='Escape'&&drawerOpen) closeDrawer();});
+renderList();
+</script>
+</body>
+</html>
