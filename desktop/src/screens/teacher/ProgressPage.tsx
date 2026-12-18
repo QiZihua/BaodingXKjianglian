@@ -329,6 +329,7 @@ export default function ProgressPage({
           inClass={inClass}
           sessionKlass={sessionKlass}
           showDay={false}
+          allInline
         />
         <span className="text-[11px] text-ink-faint">操作题 {opTotal || "—"} 题</span>
         <Badge tone="brand" title="下发题目、学生实际练过都会自动补进已覆盖；口头讲可手动补记">
