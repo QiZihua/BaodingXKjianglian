@@ -21,7 +21,16 @@ import { cn } from "@/lib/cn";
 import { ApiError } from "@/lib/api";
 import { teacherApi } from "@/lib/teacherApi";
 import type { RosterData, RosterOrphan, RosterRow } from "@/lib/apiTeacher";
+import Modal from "@/components/Modal";
 import SeatPanel from "./roster/SeatPanel";
+
+/** 机号排序键：纯数字按大小，没填的排最后。 */
+function seatRank(seat: string): number {
+  const s = String(seat || "").trim();
+  if (!s) return 99999;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 9999;
+}
 
 /** 一行文本 → [班级, 姓名, 机号]。容忍空格 / 逗号 / 顿号 / 制表符混着来。 */
 function splitLine(line: string): string[] {
@@ -133,6 +142,42 @@ export default function RosterPage({
     const reg = shown.filter((r) => r.registered).length;
     return { total, reg, miss: total - reg, orphan: orphans.length };
   }, [shown, orphans]);
+
+  /* ★ 6.2.3：「未登记 N」旁边的「看名单」—— 弹窗列出本班本堂课未登记的学生。
+     点开时先重新拉一次名单（老师上课中常见的动作是：等半分钟再点开看看谁还没来），
+     弹窗里的「刷新」同理；不刷新的话看到的是打开抽屉那一刻的旧数。 */
+  const [missOpen, setMissOpen] = useState(false);
+  const [missBusy, setMissBusy] = useState(false);
+  const refreshMiss = useCallback(async () => {
+    setMissBusy(true);
+    try {
+      await load(effKlass);
+    } finally {
+      setMissBusy(false);
+    }
+  }, [load, effKlass]);
+  const openMiss = async () => {
+    await refreshMiss();
+    setMissOpen(true);
+  };
+  /** 未登记名单：按机号（数字）→ 姓名排；看全部班级时按班分组、班号升序。 */
+  const missGroups = useMemo(() => {
+    const list = shown
+      .filter((r) => !r.registered)
+      .sort((a, b) => seatRank(a.seat) - seatRank(b.seat)
+        || a.student.localeCompare(b.student, "zh")
+        || (a.seq || 0) - (b.seq || 0));
+    if (effKlass) return list.length ? [{ klass: effKlass, rows: list }] : [];
+    const m = new Map<string, RosterRow[]>();
+    for (const r of list) {
+      const k = r.klass || "";
+      if (!m.has(k)) m.set(k, []);
+      m.get(k)!.push(r);
+    }
+    return [...m.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0], "zh", { numeric: true }))
+      .map(([klass, rows]) => ({ klass, rows }));
+  }, [shown, effKlass]);
 
   const klassOptions = useMemo(() => {
     const set = new Set<string>([...Object.keys(counts), ...rows.map((r) => r.klass)]);
@@ -388,7 +433,18 @@ export default function RosterPage({
       <div className="flex flex-wrap items-center gap-4 rounded-[12px] border border-line bg-card px-4 py-2.5 text-[12px] text-ink-sub">
         <span>名单 <b className="tnum text-[15px] text-ink">{stat.total}</b> 人</span>
         <span>已登记 <b className="tnum text-[15px] text-ok">{stat.reg}</b></span>
-        <span>未登记 <b className="tnum text-[15px] text-warn">{stat.miss}</b></span>
+        <span className="inline-flex items-center gap-1.5">
+          未登记 <b className="tnum text-[15px] text-warn">{stat.miss}</b>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={missBusy}
+            onClick={() => void openMiss()}
+            title="看本堂还没登记的学生是谁"
+          >
+            看名单
+          </Button>
+        </span>
         <span className={cn(stat.orphan ? "text-danger" : "")}>
           未在名单 <b className="tnum text-[15px]">{stat.orphan}</b>
         </span>
@@ -767,6 +823,63 @@ export default function RosterPage({
           ) : null}
         </Card>
       </div>
+
+      {/* ---------- 未登记名单（6.2.3）---------- */}
+      {missOpen ? (
+        <Modal
+          size="M"
+          title={effKlass ? `${effKlass} 班 · 本堂未登记名单` : "全部班级 · 本堂未登记名单"}
+          subtitle={
+            stat.miss === 0
+              ? `名单共 ${stat.total} 人，本堂课已全部登记。`
+              : `名单共 ${stat.total} 人，还有 ${stat.miss} 人本堂课没登记（学生端没连上教师机，也没交过卷）。`
+          }
+          onClose={() => setMissOpen(false)}
+          footer={
+            <>
+              <Button size="sm" variant="secondary" loading={missBusy} onClick={() => void refreshMiss()}>
+                刷新
+              </Button>
+              <Button size="sm" variant="primary" className="ml-auto" onClick={() => setMissOpen(false)}>
+                关闭
+              </Button>
+            </>
+          }
+        >
+          {missGroups.length === 0 ? (
+            <div className="py-8 text-center text-[13px] text-ink-faint">
+              {stat.total === 0 ? "还没有名单，先导入名单再对。" : "本堂课名单里的人都已登记。"}
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              {missGroups.map((g) => (
+                <div key={g.klass || "(空)"}>
+                  <div className="mb-1.5 flex items-baseline gap-2 text-[12px]">
+                    <span className="font-semibold text-ink">{g.klass} 班</span>
+                    <span className="text-ink-faint">未登记 {g.rows.length} 人</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {g.rows.map((r) => (
+                      <span
+                        key={r.id}
+                        className="inline-flex items-center gap-1 rounded-full border border-warn/30 bg-warn-soft/40 px-2.5 py-0.5 text-[12px] leading-5"
+                      >
+                        {String(r.seat || "").trim() ? (
+                          <span className="tnum text-ink-faint">{String(r.seat).trim()} 号</span>
+                        ) : null}
+                        <span className="font-medium text-ink">{r.student}</span>
+                        {r.seq > 0 ? (
+                          <span className="text-[11px] text-ink-faint">同名{r.seq + 1}</span>
+                        ) : null}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Modal>
+      ) : null}
     </div>
   );
 }

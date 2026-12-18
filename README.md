@@ -1,4 +1,4 @@
-# 信考讲练 6.2.2（当前版本）
+# 信考讲练 6.2.3（当前版本）
 
 面向中学信息技术**操作题**的练习 + 自动判分 + 课堂讲评软件。
 机房环境：Windows + Microsoft Office 2010（32 位），不用 WPS。
@@ -35,10 +35,10 @@ cd desktop
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
 # 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.2.2" -Python ".\.venv\Scripts\python.exe"
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.2.3" -Python ".\.venv\Scripts\python.exe"
 ```
 
-产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.2.2_x64-setup.exe`。
+产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.2.3_x64-setup.exe`。
 **改过 `core/` 或 `src/` 下任何 .py，打壳之前必须先重打 sidecar**，否则装出来是旧内核。
 
 **5.8 沿革**：5.8.0 版本基线（产物见 `发布/5.8.0/`）；5.8.1 碎片商店改为
@@ -99,6 +99,14 @@ P1 把 `StudentMain.tsx` 从 2,452 行拆到 1,177 行：仪式层（彩蛋+本�
 排名页重做成排行榜：科目榜（正确率加权、弱科在前）、题目榜（正确率升序、
 可切用时长）、记录榜（每题满分记录里用时最短），三张榜与一组总览数字由内核新接口
 `GET /api/teacher/board` 一次算全。
+
+**6.2.3 学生名单「未登记」看名单（本班本堂课未登记学生）**：
+学生名单抽屉的统计条「未登记 N」旁边加「看名单」按钮，点开先重新取一次名单，弹窗列出本班
+本堂课还没登记的学生（按机号 → 姓名排；同名标「同名 2」）；没锁定班级（看「全部班级」）时
+按班分组列出。弹窗里带「刷新」，学生陆续登记后可原地重看。数据侧修一处口径：
+`GET /api/teacher/roster` 不传班级时以前把「全部班级」一律当没人登记（未登记数 = 名单总人数），
+现在按 (班级, 姓名) 逐班判定，两个视图口径一致（同名不同班互不串）。新增回归
+`tools/test_623_roster_miss.py`。
 
 **6.2.2 混班练习 + 五页统一成 5.9.0 进度页那套班级切换 + 未上课禁止下发**：
 ① 上课弹窗先选授课模式——单班授课（锁一个班）/ 混班练习（不锁班级，全机房任何班都能登记，

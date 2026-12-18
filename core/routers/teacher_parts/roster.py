@@ -42,16 +42,24 @@ def roster_list(klass: str = "") -> dict:
     d = db()
     k = (klass or "").strip()
     rows = d.roster_rows(k or None)
-    # 已登记的人（本堂课活动表口径；下课归档后仍可从 lesson_reports 找）
+    # 已登记的人（本堂课活动表口径：seen 签到/轮询 + reports 交卷；下课归档清表 → 归零）
+    # ★ 6.2.3：「全部班级」视图（k 为空）以前直接当"没人登记"，未登记数 = 名单总人数。
+    #   现在按 (班级, 姓名) 逐班判定，两个视图口径一致。
     try:
-        reg = {r[0] for r in d.q.execute(
-            "SELECT DISTINCT student FROM seen WHERE COALESCE(klass,'')=? "
-            "UNION SELECT DISTINCT student FROM reports WHERE COALESCE(klass,'')=?",
-            (k, k)).fetchall()} if k else set()
+        if k:
+            reg = {r[0] for r in d.q.execute(
+                "SELECT DISTINCT student FROM seen WHERE COALESCE(klass,'')=? "
+                "UNION SELECT DISTINCT student FROM reports WHERE COALESCE(klass,'')=?",
+                (k, k)).fetchall()}
+        else:
+            reg = {(str(r[0] or ""), r[1]) for r in d.q.execute(
+                "SELECT DISTINCT COALESCE(klass,''), student FROM seen "
+                "UNION SELECT DISTINCT COALESCE(klass,''), student FROM reports"
+            ).fetchall()}
     except Exception:
         reg = set()
     for r in rows:
-        r["registered"] = r["student"] in reg
+        r["registered"] = (r["student"] in reg) if k else ((r["klass"], r["student"]) in reg)
     return {"ok": True, "data": {"klass": k, "rows": rows,
                                   "strict": d.roster_strict(),
                                   "ver": d.roster_ver(),
