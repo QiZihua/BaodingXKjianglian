@@ -1336,6 +1336,7 @@ export default function TeacherMain() {
               klass={sessionKlass || klass}
               filter={filter}
               inClass={inClass}
+              classes={klassOptions}
             />
           ) : null}
 

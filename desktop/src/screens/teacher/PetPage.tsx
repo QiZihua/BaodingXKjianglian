@@ -4,8 +4,9 @@
  * 服务端 pet_op 也认同一开关（绕过 UI 也拦得住）。
  *
  * 断线不清空：15 秒一轮聚合请求，OFFLINE 静默保留上次数据，页头标"数据截止"。 */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, Switch, TextInput } from "@/components/ui/kit";
+import ScopeBar from "@/components/ScopeBar";
 import { rarityMeta } from "@/lib/petRare";
 import PetRulesDrawer from "@/components/teacher/pet/PetRulesDrawer";
 import PetCatalogDrawer from "@/components/teacher/pet/PetCatalogDrawer";
@@ -74,9 +75,14 @@ const SORTS = [
 ] as const;
 type SortKey = typeof SORTS[number]["key"];
 
-export default function PetPage({ klass, filter, inClass }: {
-  klass: string; filter: TeacherFilter; inClass: boolean;
+export default function PetPage({ klass, filter, inClass, classes = [] }: {
+  klass: string; filter: TeacherFilter; inClass: boolean; classes?: string[];
 }) {
+  /* 宠物页自己选班：默认跟授课班，老师可在顶部换班，不影响其它页 */
+  const [pickKlass, setPickKlass] = useState(klass);
+  useEffect(() => {
+    if (inClass) setPickKlass(klass);
+  }, [inClass, klass]);
   const [scope, setScope] = useState<Scope>(inClass ? "session" : "all");
   const [dash, setDash] = useState<PetDashboard | null>(null);
   const [config, setConfig] = useState<Config>({});
@@ -99,8 +105,8 @@ export default function PetPage({ klass, filter, inClass }: {
 
   const load = useCallback(async () => {
     const [d, c, stu] = await Promise.allSettled([
-      petApi.dashboard(klass, scope), petApi.config(),
-      import("@/lib/teacherApi").then((m) => m.teacherApi.students(filter)),
+      petApi.dashboard(pickKlass, scope), petApi.config(),
+      import("@/lib/teacherApi").then((m) => m.teacherApi.students({ ...filter, klass: pickKlass })),
     ]);
     const errs: string[] = [];
     const keep = (r: PromiseSettledResult<unknown>, apply: (v: any) => void) => {
@@ -115,9 +121,19 @@ export default function PetPage({ klass, filter, inClass }: {
     keep(stu, (v) => setStudents(v.items || []));
     if (errs.length) setMsg(`部分数据暂不可用：${errs[0]}`);
     else setMsg("");
-  }, [klass, scope, filter]);
+  }, [pickKlass, scope, filter]);
 
   usePolling(load, POLL.page);
+
+  /* 换班 / 换作用域立刻重取，不等下一轮 15 秒（首轮由 usePolling 的挂载调用负责） */
+  const firstLoad = useRef(true);
+  useEffect(() => {
+    if (firstLoad.current) {
+      firstLoad.current = false;
+      return;
+    }
+    void load();
+  }, [load]);
 
   /* 目录静置：只在首次进页拉一次，不进 15 秒轮询（方案 P1 要求） */
   useEffect(() => {
@@ -238,7 +254,17 @@ export default function PetPage({ klass, filter, inClass }: {
       {/* ① 状态条 */}
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="text-[15px] font-semibold tracking-tight">宠物养成</h2>
-        <Badge>{klass ? `${klass} 班` : "全部班级"}</Badge>
+        <ScopeBar
+          klass={pickKlass}
+          day=""
+          classes={classes}
+          days={[]}
+          onKlass={setPickKlass}
+          onDay={() => undefined}
+          inClass={inClass}
+          sessionKlass={klass}
+          showDay={false}
+        />
         <div className="flex items-center gap-0.5 rounded-[9px] bg-card-alt p-0.5">
           {(["session", "all"] as const).map((s) => (
             <button key={s} type="button" onClick={() => setScope(s)}

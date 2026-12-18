@@ -10,7 +10,7 @@
  * 前端只做筛选与呈现，不自己算错误率、不自己判断达标。
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Select, TextInput } from "@/components/ui/kit";
 import ScopeBar from "@/components/ScopeBar";
 import Empty from "@/components/ui/Empty";
@@ -127,6 +127,16 @@ export default function WrongPage({
   /* 内核每 5 秒也在刷主界面；错题页自己拉一次，避免讲评时数据停在上节课。 */
   usePolling(() => refresh(true), POLL.session, { onMount: () => refresh() });
 
+  /* 换班/换日期立刻重取，不等下一轮 5 秒（首轮由上面的 onMount 负责） */
+  const firstLoad = useRef(true);
+  useEffect(() => {
+    if (firstLoad.current) {
+      firstLoad.current = false;
+      return;
+    }
+    void refresh();
+  }, [refresh]);
+
   const subjects = useMemo(() => {
     const s = new Set<string>();
     for (const it of items) if (it.subject) s.add(it.subject);
@@ -185,7 +195,24 @@ export default function WrongPage({
   };
 
   if (loading) {
-    return <div className="py-16 text-center text-[13px] text-ink-faint">正在读取…</div>;
+    /* 读取中也保留范围条：换完班要能立刻再换回去 */
+    return (
+      <>
+        <div className="mb-2">
+          <ScopeBar
+            klass={klass}
+            day={day}
+            classes={classes}
+            days={days}
+            onKlass={setKlass}
+            onDay={setDay}
+            inClass={inClass}
+            sessionKlass={sessionKlass}
+          />
+        </div>
+        <div className="py-16 text-center text-[13px] text-ink-faint">正在读取…</div>
+      </>
+    );
   }
 
   return (

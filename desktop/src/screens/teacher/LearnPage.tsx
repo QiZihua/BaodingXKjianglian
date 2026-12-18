@@ -292,9 +292,10 @@ export default function LearnPage({
     selectedInit.current = false;
     setQuery("");
     /* 切班瞬间先把 loading 拉起来：否则 overview 已清空、loading 还是 false，
-       会闪一下「读不到学情数据」再变骨架屏。 */
+       会闪一下「读不到学情数据」再变骨架屏。随后立刻取数，不等下一次轮询。 */
     setLoading(!!klass);
-  }, [klass]);
+    if (klass) void loadAll();
+  }, [klass, loadAll]);
 
   usePolling(() => loadAll(true), POLL.page, { onMount: () => loadAll() });
 
@@ -558,7 +559,25 @@ export default function LearnPage({
   }
 
   if (loading && !overview) {
-    return <LearnSkeleton />;
+    /* 骨架屏也保留范围条：不然点完班看到一片白，换班按钮也没了，像点坏了 */
+    return (
+      <div className="flex h-full flex-col">
+        <div className="mb-3">
+          <ScopeBar
+            klass={klass}
+            day=""
+            classes={classes}
+            days={days}
+            onKlass={setKlass}
+            onDay={() => undefined}
+            inClass={inClass}
+            sessionKlass={sessionKlass}
+            showDay={false}
+          />
+        </div>
+        <LearnSkeleton />
+      </div>
+    );
   }
 
   if (!overview) {
@@ -579,6 +598,17 @@ export default function LearnPage({
   return (
     <>
       <div className="mb-3 flex flex-col gap-2">
+        <ScopeBar
+          klass={klass}
+          day=""
+          classes={classes}
+          days={days}
+          onKlass={setKlass}
+          onDay={() => undefined}
+          inClass={inClass}
+          sessionKlass={sessionKlass}
+          showDay={false}
+        />
         <div className="flex flex-wrap items-center justify-end gap-2">
           {/* 页面名在顶栏已显示；这里只放工具与状态 */}
           <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -608,17 +638,6 @@ export default function LearnPage({
           )}
         </div>
         </div>
-        <ScopeBar
-          klass={klass}
-          day=""
-          classes={classes}
-          days={days}
-          onKlass={setKlass}
-          onDay={() => undefined}
-          inClass={inClass}
-          sessionKlass={sessionKlass}
-          showDay={false}
-        />
       </div>
 
       {err ? (
