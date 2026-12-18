@@ -1,4 +1,4 @@
-# 信考讲练 6.2.0（当前版本）
+# 信考讲练 6.2.1（当前版本）
 
 面向中学信息技术**操作题**的练习 + 自动判分 + 课堂讲评软件。
 机房环境：Windows + Microsoft Office 2010（32 位），不用 WPS。
@@ -35,10 +35,10 @@ cd desktop
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
 # 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.2.0" -Python ".\.venv\Scripts\python.exe"
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.2.1" -Python ".\.venv\Scripts\python.exe"
 ```
 
-产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.2.0_x64-setup.exe`。
+产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.2.1_x64-setup.exe`。
 **改过 `core/` 或 `src/` 下任何 .py，打壳之前必须先重打 sidecar**，否则装出来是旧内核。
 
 **5.8 沿革**：5.8.0 版本基线（产物见 `发布/5.8.0/`）；5.8.1 碎片商店改为
@@ -99,6 +99,18 @@ P1 把 `StudentMain.tsx` 从 2,452 行拆到 1,177 行：仪式层（彩蛋+本�
 排名页重做成排行榜：科目榜（正确率加权、弱科在前）、题目榜（正确率升序、
 可切用时长）、记录榜（每题满分记录里用时最短），三张榜与一组总览数字由内核新接口
 `GET /api/teacher/board` 一次算全。
+
+**6.2.1 数据页统一换班控件 + 三处数据口径修正**：
+所有需要挑班看的页面（进度 / 学情 / 排名 / 错题 / 宠物）统一用 5.9.0 进度页那套
+「全部班级 | 本班」两段按钮，点开弹出班级卡片面板、点卡片进班；上课时整段只读并标注
+「本堂只显示 X 班」。宠物页此前只能看授课班、不能切，本轮补齐；学情 / 错题 / 宠物切班
+立即取数，不再等下一轮 5–15 秒轮询，骨架屏与「正在读取」态也保留范围条（不会切完一片白）。
+数据侧修三处：① 全班讲义清单滤掉「全班都已改对」的题（`students == 0`），屏幕上有开关挡着、
+导出这一路没有，一份 24 题的清单曾混进 14 道无人错的题，全班都改对时不再生成只有抬头的空清单；
+② 下课归档的 `seen` 按本堂班级封存与清空，别班机位不再把「签到人次」顶高；
+③ 归档 JSON 一直贴不出文件——`db.py` 拆成 `db_parts` 后写文件处还写着 `from . import paths`，
+每次 `ImportError` 被 `except: pass` 吞掉，库里只有 `archives` 记录、`%LOCALAPPDATA%\XKTeacher\归档`
+里空白，本版改为 `from .. import paths` 并给落盘失败补日志。新增回归 `tools/test_620_handout_seen.py`。
 
 ## 新设备开发环境（2026-11-11 补齐）
 
