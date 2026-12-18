@@ -60,6 +60,8 @@ SUITES = [
     ("6.2.2 混班与下发门禁", "tools/test_622_mixed_class.py"),
     # 6.2.3：名单「未登记」逐班判定（全部班级不串同名）+ 未登记名单口径
     ("6.2.3 名单未登记名单", "tools/test_623_roster_miss.py"),
+    # 6.2.5：课中学生页卡片（只签到没交卷也要出卡；切班看历史/按日期口径不串）
+    ("6.2.5 学生页课中卡片", "tools/test_625_students_session.py"),
 ]
 UI_SUITES = [
     ("上课弹窗 UI", "tmp-ui/test_forms.py"),

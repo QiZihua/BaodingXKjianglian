@@ -37,21 +37,37 @@ def students(_db, within=None, include_demo=False, klass=None, day=None):
       现在用窗口函数在库里一次算完（``ROW_NUMBER`` 取每人最近一条），
       60 人的查询从 18ms 降到 1~2ms，且**不随人数线性增长**。
     """
-    if day:
+    # ★ 6.2.5 修复（学生页课中一张卡都没有）：6.2.2 起课中 ``_filter`` 默认给
+    #   ``day="session"``，这里原来只要 day 非空就走 ``_students_of_day`` ——
+    #   那条路的名单来自 reports（"那天谁交过卷"），于是只登录签到、还没交卷的
+    #   学生整班消失（能收下发、学生页却没卡）。"session" 不是日历日期，应该
+    #   走下面 seen 名单的常规路：act 自带「本班 + 上课之后还在活动」筛选，
+    #   聚合仍按 _cond(day="session") 只看本堂成绩。
+    if day and str(day).strip() != "session":
         return _db._students_of_day(day, include_demo, klass)
     w, wargs = _db._cond(include_demo, klass, day)
     # 名单来自 seen：课中同样只认「本班 + 上课之后还在活动的人」，
     # 否则上节课坐过这台机器的学生会变成一张张灰色空卡。
+    # 课中传了 klass（老师切到别的班看历史，day 不是 session）时按那个班
+    # 看全量 seen，不能再套上课班的 since，否则别班历史一个学生都出不来。
     sk, since = _db.classroom_scope()
-    if since and sk:
-        sw = " WHERE klass=? AND last_seen>=?"
-        sargs = [sk, since]
-    elif since:
-        sw = " WHERE last_seen>=?"
-        sargs = [since]
+    day_s = str(day or "").strip()
+    klass_s = str(klass or "").strip()
+    session_scope = (day_s == "session") or (not day_s and not klass_s and bool(since))
+    kk = klass_s or (sk if session_scope else "") or None
+    if session_scope and since:
+        if kk:
+            sw = " WHERE klass=? AND last_seen>=?"
+            sargs = [kk, since]
+        else:
+            sw = " WHERE last_seen>=?"
+            sargs = [since]
+    elif kk:
+        sw = " WHERE klass=?"
+        sargs = [kk]
     else:
-        sw = " WHERE klass=?" if klass else ""
-        sargs = [klass] if klass else []
+        sw = ""
+        sargs = []
     sql = _db._STU_SQL.format(
         # 名单来自 seen（不限日期时"谁在线"就是 seen 的事）
         act=("SELECT COALESCE(klass,'') AS nk, COALESCE(student,'') AS ns,"
