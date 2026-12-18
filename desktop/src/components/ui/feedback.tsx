@@ -532,6 +532,7 @@ export function Drawer({
   onClose,
   title,
   subtitle,
+  leading,
   children,
   footer,
   width = 560,
@@ -539,8 +540,11 @@ export function Drawer({
 }: {
   open: boolean;
   onClose: () => void;
-  title: string;
+  /** 6.2.7：允许 ReactNode（宠物页详情标题带「未参与 / N 只」徽标） */
+  title: ReactNode;
   subtitle?: string;
+  /** 6.2.7：标题左侧的引导块（宠物页座号方块） */
+  leading?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   width?: number;
@@ -573,6 +577,7 @@ export function Drawer({
         style={{ width: `min(100vw, ${width}px)` }}
       >
         <div className="flex shrink-0 items-start gap-3 border-b border-line px-4 py-3">
+          {leading ? <div className="shrink-0">{leading}</div> : null}
           <div className="min-w-0">
             <div className="text-[13px] font-semibold">{title}</div>
             {subtitle ? (
