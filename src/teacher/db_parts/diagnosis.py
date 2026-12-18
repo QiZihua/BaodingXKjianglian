@@ -14,7 +14,8 @@ from pathlib import Path
 from .base import CALL_KEEP, INDEXES, SCHEMA, UNSORTED_SUB, _DAY, _day_range
 
 
-__all__ = ("wrong_items", "last_attempt", "wrong_students", "student_weak", "questions", "weak_ops", "student_detail")
+__all__ = ("wrong_items", "last_attempt", "wrong_students", "student_weak", "questions",
+           "weak_ops", "student_detail", "board")
 
 
 def wrong_items(_db, include_demo=False, klass=None, day=None,
@@ -206,6 +207,93 @@ def questions(_db, include_demo=False, klass=None, day=None):
         out.append((qid, subj, title, n, rate, full, avg))
     out.sort(key=lambda r: (str(r[1]), r[0] or 0))
     return out
+
+
+def board(_db, include_demo=False, klass=None, day=None):
+    """教师端「排行榜」三块数据：总览 / 科目榜 / 题目榜 / 记录榜。
+
+    口径（**必须与 questions、ranking 同一套**，否则老师会发现两页数字对不上）：
+
+    - 正确率 = ``SUM(score) / SUM(total)``，按人次加权。不是"把每人的
+      百分比再平均" —— 那样 1 人做 10 题和 1 人做 1 题权重一样，会偏。
+    - 平均用时 = ``SUM(seconds) / COUNT(*)``，只统计 ``total>0`` 的记录。
+    - 满分 = ``score >= total - 0.0001``（浮点误差，与 questions 一致）。
+    - 记录榜 = 该题**满分记录里用时最短**的那条；同秒取 ``ts`` 更早的
+      （先做到的人保持记录），再同则按 id 兜底，保证刷新不跳人。
+
+    记录榜跟随筛选：选"全部班级"= 全校记录；选了班 = 那个班的记录。
+    两边同时给没有意义（全部班级时"班记录"该列哪个班？），所以只给一份，
+    前端按当前范围改标题。
+    """
+    parts, args = _db._parts(include_demo, klass, day)
+    parts.append("total>0")
+    where = " WHERE " + " AND ".join(parts)
+
+    row = _db.q.execute(
+        "SELECT COUNT(*), COUNT(DISTINCT COALESCE(klass,'')||'/'||COALESCE(student,'')),"
+        " SUM(score), SUM(total), SUM(COALESCE(seconds,0)),"
+        " SUM(CASE WHEN score>=total-0.0001 THEN 1 ELSE 0 END)"
+        " FROM reports" + where, args).fetchone()
+    n, people, s, t, sec, full = [x or 0 for x in row]
+    summary = {
+        "calls": n, "people": people,
+        "rate": (s / t) if t else 0.0,
+        "avgSeconds": int(sec / n) if n else 0,
+        "full": full,
+        "fullRate": (full / n) if n else 0.0,
+    }
+
+    subjects = []
+    for sj, cn, ss, st, cs, cf in _db.q.execute(
+            "SELECT COALESCE(subject,''), COUNT(*), SUM(score), SUM(total),"
+            " SUM(COALESCE(seconds,0)),"
+            " SUM(CASE WHEN score>=total-0.0001 THEN 1 ELSE 0 END)"
+            " FROM reports" + where + " GROUP BY COALESCE(subject,'')", args).fetchall():
+        cn = cn or 0
+        subjects.append({
+            "subject": sj, "n": cn,
+            "rate": (ss / st) if st else 0.0,
+            "avgSeconds": int((cs or 0) / cn) if cn else 0,
+            "full": cf or 0,
+            "fullRate": ((cf or 0) / cn) if cn else 0.0,
+        })
+    # 弱科在前：正确率升序，同率按人次多的在前（样本大的更可信）
+    subjects.sort(key=lambda x: (x["rate"], -x["n"], x["subject"]))
+
+    questions = []
+    for qid, sj, title, cn, ss, st, cs, cf in _db.q.execute(
+            "SELECT qid, COALESCE(subject,''), MAX(COALESCE(qtitle,'')), COUNT(*),"
+            " SUM(score), SUM(total), SUM(COALESCE(seconds,0)),"
+            " SUM(CASE WHEN score>=total-0.0001 THEN 1 ELSE 0 END)"
+            " FROM reports" + where + " GROUP BY qid, COALESCE(subject,'')",
+            args).fetchall():
+        cn = cn or 0
+        questions.append({
+            "qid": qid, "subject": sj, "qtitle": title, "n": cn,
+            "rate": (ss / st) if st else 0.0,
+            "avgSeconds": int((cs or 0) / cn) if cn else 0,
+            "full": cf or 0,
+        })
+    # 最难的在前：正确率升序，同率按人次多的在前
+    questions.sort(key=lambda x: (x["rate"], -x["n"], x["qid"] or 0))
+
+    recs = []
+    # ★ 满分过滤必须写在子查询里：写在外层会让"每题第一次提交"先被挑出来、
+    #   再因不满分被丢掉 —— 记录榜会整片空掉。
+    where_full = where + " AND score>=total-0.0001"
+    for qid, sj, ti, kl, stu, se, tot, ts in _db.q.execute(
+            "SELECT qid, COALESCE(subject,''), COALESCE(qtitle,''),"
+            " COALESCE(klass,''), COALESCE(student,''), COALESCE(seconds,0),"
+            " total, COALESCE(ts,0) FROM ("
+            "  SELECT *, ROW_NUMBER() OVER (PARTITION BY qid ORDER BY"
+            "    COALESCE(seconds,0) ASC, COALESCE(ts,0) ASC, id ASC) AS rn"
+            "  FROM reports" + where_full + ") WHERE rn=1", args).fetchall():
+        recs.append({"qid": qid, "subject": sj, "qtitle": ti, "klass": kl,
+                     "student": stu, "seconds": se, "total": tot, "ts": ts})
+    recs.sort(key=lambda x: x["seconds"])
+
+    return {"summary": summary, "subjects": subjects,
+            "questions": questions, "records": recs}
 
 
 def weak_ops(_db, limit=15, include_demo=False):

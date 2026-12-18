@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLiveEvents } from "@/lib/live";
 import { POLL, usePolling } from "@/lib/poll";
-import { Badge, Button, Select, TextInput } from "@/components/ui/kit";
+import { Badge, Button, TextInput } from "@/components/ui/kit";
 import Modal from "@/components/Modal";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import ErrorBoundary from "@/components/ErrorBoundary";
@@ -44,45 +44,54 @@ import WrongPage from "@/screens/teacher/WrongPage";
 import SettingsPage from "@/screens/teacher/SettingsPage";
 import RewardDrawer from "@/components/teacher/RewardDrawer";
 import { NavIcon, SidebarToggleIcon, type NavIconName } from "@/components/icons";
-import LearnShell from "@/screens/teacher/LearnShell";
+import LearnPage from "@/screens/teacher/LearnPage";
+import ProgressPage from "@/screens/teacher/ProgressPage";
+import PetPage from "@/screens/teacher/PetPage";
+import RankPage from "@/screens/teacher/RankPage";
 import StudentMain from "@/screens/StudentMain";
 import StudentDrawer from "@/components/StudentDrawer";
 import { appLabel } from "@/lib/version";
 
-/* ★ 5.5.0 侧边栏收敛：12 项 → 6 项。
+/* ★ 6.2 导航重排：从「上课 / 分析」改成「授课 / 数据」，并把合并页拆开。
  *
- * 分组 / 奖励并进「学生」（分组是学生页的第二个视图，发礼包在学生抽屉里）；
- * 名单并进「学生」（工具条的名单按钮 → 抽屉）；
- * 排名 / 学情 / 进度 / 宠物并进「学情」（同一页四个标签）。
- * 每个功能都还在，只是换了个门。 */
-export type PageKey = "overview" | "students" | "teach" | "wrong" | "learn" | "settings";
+ *   授课（课堂进行时一直在点）：学生 · 讲题 · 错题 · 宠物
+ *   数据（课前课后看结果）：进度 · 学情 · 排名
+ *
+ * 为什么把 5.5.0 合起来的「学情」四标签又拆开：合并的本意是少占侧栏位置，
+ * 但四件事的动线完全不同 —— 进度是课前查覆盖率，学情是课后看掌握，
+ * 排名是横向比。挤在一页里，老师每次都要先点一次标签才看到想看的东西。
+ * 宠物则相反：它是上课时给学生发/看的东西，本该在授课组，
+ * 5.5.0 因为"只读总览"把它降成标签，实际用起来反而更远。
+ */
+export type PageKey =
+  | "overview" | "students" | "teach" | "wrong" | "pets"
+  | "progress" | "learn" | "rank" | "settings";
 
 /** 旧版直达链接（?page=group 等）落到新位置，避免老师收藏的地址变成空白页 */
 const LEGACY_PAGE: Record<string, PageKey> = {
   group: "students",
   roster: "students",
   reward: "students",
-  pets: "learn",
-  rank: "learn",
-  progress: "learn",
+  pet: "pets",
 };
 
-/* 导航分组（5.2.1 · 前端改造）：
-   概览置顶 → 「上课」组（课堂进行时的高频操作：看学生 / 分组 / 讲题下发 / 错题讲评）
-   → 「数据」组（课前课后查看：名单 / 排名 / 学情 / 进度）→ 设置置底。
-   原来的 10 项扁平列表在这里拆成两级，组内顺序按实际动线排。 */
+/* 导航分组：概览置顶 → 「授课」组（课堂上真要动手的四项）→ 「数据」组
+   （课后横向看的三个视角）→ 设置置底。 */
 const NAV_ITEMS: { key: PageKey; label: string }[] = [
   { key: "overview", label: "概览" },
   { key: "students", label: "学生" },
   { key: "teach", label: "讲题" },
   { key: "wrong", label: "错题" },
+  { key: "pets", label: "宠物" },
+  { key: "progress", label: "进度" },
   { key: "learn", label: "学情" },
+  { key: "rank", label: "排名" },
   { key: "settings", label: "设置" },
 ];
 const NAV_TOP: PageKey[] = ["overview"];
 const NAV_GROUPS: { title: string; keys: PageKey[] }[] = [
-  { title: "上课", keys: ["students", "teach", "wrong"] },
-  { title: "分析", keys: ["learn"] },
+  { title: "授课", keys: ["students", "teach", "wrong", "pets"] },
+  { title: "数据", keys: ["progress", "learn", "rank"] },
 ];
 const NAV_BOTTOM: PageKey[] = ["settings"];
 const navLabel = (k: PageKey) => NAV_ITEMS.find((n) => n.key === k)?.label ?? k;
@@ -341,9 +350,11 @@ export default function TeacherMain() {
     }
   }, []);
 
-  /* ---------------- 顶栏筛选 ---------------- */
+  /* ---------------- 授课班与页内范围 ----------------
+   * 6.2：顶栏的两个全局筛选撤了，`klass` 只剩一个含义 —— **当前授课班**
+   * （上课时定为所开班级，下课时清空）。数据页各自的查看范围放在页内，
+   * 不再共用一个全局状态。`days` 仍在这里统一取，供各页范围条用。 */
   const [klass, setKlass] = useState("");
-  const [day, setDay] = useState("");
   const [demo, setDemo] = useState(false);
   const [classes, setClasses] = useState<string[]>([]);
   const [days, setDays] = useState<string[]>([]);
@@ -391,12 +402,13 @@ export default function TeacherMain() {
   const [drawerTab, setDrawerTab] = useState<"档案" | "学情">("档案");
 
   const filter: TeacherFilter = useMemo(
-    () => ({ klass: klass || undefined, day: day || undefined, demo }),
-    [klass, day, demo],
+    () => ({ klass: klass || undefined, demo }),
+    [klass, demo],
   );
+  /* 错题页只从这里拿「热点筛选」和演示开关；班级 / 时间由页内范围条自己管 */
   const wrongFilter: TeacherFilter = useMemo(
-    () => ({ ...filter, hotspot: wrongHotspot || undefined }),
-    [filter, wrongHotspot],
+    () => ({ demo, hotspot: wrongHotspot || undefined }),
+    [demo, wrongHotspot],
   );
 
   /* 课堂状态：上课中才有扣分记录（下课即导出并清空）。
@@ -647,7 +659,6 @@ export default function TeacherMain() {
       setInClass(false);
       setSessionKlass("");
       setKlass("");
-      setDay("");
       setIssued(false);
       toastApi.push({ message: r.message || "本堂课已归档并结束", tone: "ok" });
       void load();
@@ -1012,13 +1023,10 @@ export default function TeacherMain() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-card px-4">
           <div className="min-w-0">
-            <div className="truncate text-[15px] font-semibold">
-              {klassLabel(klass)}
-              {day ? ` · ${day}` : ""}
-            </div>
-            <div className="text-[12px] text-ink-faint">
+            <div className="truncate text-[15px] font-semibold">{navLabel(page)}</div>
+            <div className="truncate text-[12px] text-ink-faint">
               {net?.running
-                ? `${net.port} 端口已监听`
+                ? `${net.port} 端口已监听 · ${inClass ? `本堂 · ${klassLabel(sessionKlass || klass)}` : "未开始上课"}`
                 : "教师端服务未启动，收不到学生端上报"}
             </div>
           </div>
@@ -1040,40 +1048,10 @@ export default function TeacherMain() {
             </span>
           ) : null}
 
-          {/* ★ 4.3.1 治本：课中范围由「上课时选的班级 + 上课之后的时间」
-              在内核里定死，顶栏两个历史筛选直接收起 —— 留着只会让人以
-              为换一下就能翻到别的班 / 上节课。下课归档后自动恢复。 */}
-          {inClass ? (
-            <span
-              title="上课后教师端只处理本班、只看本堂课上报的成绩；下课归档后恢复班级与日期筛选"
-              className="ml-4 flex shrink-0 items-center gap-1.5 rounded-full border border-brand/25 bg-brand-soft px-2.5 py-1 text-[12px] font-medium text-brand-dark"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-brand" />
-              {/* ★ 5.1.1：班级名左边已经显示了，这里再说一遍等于让老师读两次 */}
-              本堂锁定
-            </span>
-          ) : (
-            <div className="ml-4 flex items-center gap-2">
-              <Select
-                value={klass}
-                onChange={setKlass}
-                placeholder="全部班级"
-                options={classes.map((c) => ({ value: c, label: c }))}
-                className="w-[120px]"
-                ariaLabel="按班级筛选"
-                title="按班级筛选"
-              />
-              <Select
-                value={day}
-                onChange={setDay}
-                placeholder="全部日期"
-                options={days.map((d) => ({ value: d, label: d }))}
-                className="w-[136px]"
-                ariaLabel="按日期筛选"
-                title="按日期筛选"
-              />
-            </div>
-          )}
+          {/* ★ 6.2：顶栏的「全部班级 / 全部日期」两个下拉撤了。
+              理由见 ScopeBar.tsx 顶部注释：上课时本来就收起、跟进度页两套逻辑、
+              全局状态还会串页。现在每个数据页在页头自己带一条范围条，
+              默认"全部"，互不影响；课堂范围仍由内核定死（本班 + 本堂之后）。 */}
 
           <div className="ml-auto flex items-center gap-2">
             {/* ★ 5.2.0 / 8.1：题库内容就绪状态（自动构建可视化） */}
@@ -1314,24 +1292,53 @@ export default function TeacherMain() {
             <WrongPage
               filter={wrongFilter}
               onClearFocus={() => setWrongHotspot("")}
+              classes={klassOptions}
+              days={days}
+              inClass={inClass}
+              sessionKlass={sessionKlass}
             />
           ) : null}
-          {/* 学情（5.5.0 合并页）：排名 / 学情 / 进度 / 宠物 四个标签 */}
+          {/* 6.2：原「学情」合并页拆回四个一级入口 —— 授课组带宠物，
+              数据组带进度 / 学情 / 排名。每页自己带范围条，互不影响。 */}
+          {page === "progress" ? (
+            <ProgressPage
+              onGoTeach={() => goProgressTeach(sessionKlass || klass)}
+              inClass={inClass}
+              sessionKlass={sessionKlass}
+            />
+          ) : null}
+
           {page === "learn" ? (
-            <LearnShell
-              filter={filter}
-              klass={klass}
+            <LearnPage
               onOpenStudent={openLearnStudent}
               onOpenWrong={(label) => {
                 setWrongHotspot(label);
                 setPage("wrong");
               }}
-              onGoTeach={goProgressTeach}
               inClass={inClass}
               sessionKlass={sessionKlass}
-              onPickKlass={setKlass}
+              classes={klassOptions}
+              days={days}
             />
           ) : null}
+
+          {page === "rank" ? (
+            <RankPage
+              classes={klassOptions}
+              days={days}
+              inClass={inClass}
+              sessionKlass={sessionKlass}
+            />
+          ) : null}
+
+          {page === "pets" ? (
+            <PetPage
+              klass={sessionKlass || klass}
+              filter={filter}
+              inClass={inClass}
+            />
+          ) : null}
+
           {page === "settings" ? <SettingsPage net={net} onGoPage={setPage} /> : null}
 
           {/* 讲题页：复用学生端整套练习界面（mode="teach" 关掉学生专属的东西，

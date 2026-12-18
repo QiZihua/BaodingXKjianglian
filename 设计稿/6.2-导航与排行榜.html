@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>教师端导航重构与排行榜 · 设计稿</title>
+<style>
+  :root{
+    --bg:#f4f6fb; --card:#fff; --card-alt:#f7f9fd;
+    --line:#e6eaf2; --line-strong:#d5dbe8;
+    --ink:#1b2233; --ink-sub:#5b6474; --ink-faint:#8a93a5;
+    --brand:#3b82f6; --brand-dark:#2563eb; --brand-soft:#e8f0fe;
+    --ok:#0f8f6b; --ok-soft:#e6f7f1;
+    --warn:#d97706; --warn-soft:#fef4e3;
+    --danger:#dc2626; --danger-soft:#fdecec;
+    --side:#161c2b; --side-ink:#c3cad9;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--ink);
+    font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  body{padding:26px 0 50px}
+  .tnum{font-variant-numeric:tabular-nums}
+  .note{width:1180px;margin:0 auto 14px;font-size:12px;color:var(--ink-faint);line-height:1.7}
+  .note b{color:var(--warn)}
+
+  /* ---------- 应用外壳 ---------- */
+  .app{width:1180px;margin:0 auto;display:flex;background:var(--card);
+    border:1px solid var(--line);border-radius:14px;overflow:hidden;
+    box-shadow:0 1px 3px rgba(20,30,60,.06)}
+
+  /* ---------- 侧栏 ---------- */
+  .side{width:186px;flex-shrink:0;background:var(--side);padding:14px 10px;
+    display:flex;flex-direction:column;gap:2px}
+  .logo{color:#fff;font-size:14px;font-weight:600;padding:6px 8px 14px;letter-spacing:.3px}
+  .logo span{display:block;font-size:10px;color:#7c8798;font-weight:400;margin-top:2px}
+  .item{display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;
+    border-radius:8px;font-size:13px;color:var(--side-ink);position:relative}
+  .item.on{background:rgba(59,130,246,.16);color:#fff;font-weight:600}
+  .item.on::before{content:"";position:absolute;left:-10px;top:8px;bottom:8px;
+    width:3px;border-radius:0 3px 3px 0;background:var(--brand)}
+  .item .ic{width:15px;height:15px;opacity:.75;flex-shrink:0}
+  .grp{font-size:10px;color:#66707f;letter-spacing:1.4px;padding:14px 10px 5px}
+
+  /* ---------- 主区 ---------- */
+  .main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .top{height:52px;display:flex;align-items:center;gap:10px;
+    padding:0 18px;border-bottom:1px solid var(--line)}
+  .top .ttl{font-size:14px;font-weight:600}
+  .top .sub{font-size:11px;color:var(--ink-faint);margin-top:1px}
+  .pill{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;
+    border-radius:999px;font-size:12px;border:1px solid var(--line);
+    background:var(--card);color:var(--ink-sub);white-space:nowrap}
+  .pill.ok{border-color:#bfe6d6;background:var(--ok-soft);color:var(--ok)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;height:30px;
+    padding:0 12px;border-radius:8px;font-size:12.5px;font-weight:500;
+    border:1px solid var(--line);background:var(--card);color:var(--ink);white-space:nowrap}
+  .btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+  .btn.sm{height:26px;padding:0 9px;font-size:12px}
+  .btn.ghost{background:transparent;border-color:transparent;color:var(--brand-dark)}
+
+  .body{padding:16px 18px 22px}
+
+  /* ---------- 页头 + 范围条 ---------- */
+  .head{display:flex;align-items:flex-start;gap:12px;margin-bottom:12px}
+  .head h2{font-size:16px;font-weight:600;letter-spacing:-.2px}
+  .head p{font-size:12px;color:var(--ink-faint);margin-top:3px;line-height:1.6}
+  .scope{margin-left:auto;display:flex;align-items:center;gap:8px;flex-shrink:0}
+  .sel{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;
+    border:1px solid var(--line);border-radius:8px;background:var(--card);
+    font-size:12.5px;color:var(--ink);min-width:104px;justify-content:space-between}
+  .sel .ar{color:var(--ink-faint);font-size:9px}
+  .sel .lb{color:var(--ink-faint);font-size:11px}
+
+  /* ---------- 指标 ---------- */
+  .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+  .metric{background:var(--card-alt);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+  .metric .k{font-size:11px;color:var(--ink-faint)}
+  .metric .v{font-size:19px;font-weight:600;margin-top:1px;letter-spacing:-.3px}
+  .metric .h{font-size:11px;color:var(--ink-faint);margin-top:1px}
+
+  /* ---------- 标签 ---------- */
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:12px}
+  .tab{padding:7px 12px 8px;font-size:13px;color:var(--ink-sub);
+    border-bottom:2px solid transparent;margin-bottom:-1px}
+  .tab.on{color:var(--brand-dark);border-bottom-color:var(--brand);font-weight:600}
+  .tab .n{font-size:11px;color:var(--ink-faint);margin-left:4px}
+
+  /* ---------- 表格 ---------- */
+  .grid{display:grid;grid-template-columns:1fr;gap:12px}
+  .grid.two{grid-template-columns:1fr 1fr}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .card .ch{display:flex;align-items:center;gap:8px;padding:9px 12px;
+    border-bottom:1px solid var(--line);background:var(--card-alt)}
+  .card .ch b{font-size:12.5px;font-weight:600}
+  .card .ch .hint{font-size:11px;color:var(--ink-faint);margin-left:auto}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th{text-align:left;font-size:11px;font-weight:500;color:var(--ink-sub);
+    background:var(--card-alt);padding:7px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+  td{padding:7px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+  tr:last-child td{border-bottom:0}
+  .r{text-align:right}
+  .muted{color:var(--ink-faint)}
+  .bad{color:var(--danger);font-weight:600}
+  .good{color:var(--ok);font-weight:600}
+  .warn{color:var(--warn);font-weight:600}
+  .q{max-width:290px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+  .tag{display:inline-block;padding:1px 6px;border-radius:5px;font-size:10.5px;
+    background:var(--card-alt);color:var(--ink-sub);border:1px solid var(--line)}
+  .tag.hot{background:var(--danger-soft);color:var(--danger);border-color:#f6cfcf}
+  .tag.mid{background:var(--warn-soft);color:var(--warn);border-color:#f2d9ae}
+  .tag.ok{background:var(--ok-soft);color:var(--ok);border-color:#bfe6d6}
+  .rk{font-weight:600;color:var(--ink-sub)}
+  .rk.top1{color:#c2410c}
+  .rk.top2{color:#7c6f5c}
+  .rk.top3{color:#a16207}
+
+  /* 正确率条 */
+  .bar{position:relative;height:5px;border-radius:3px;background:#eceff5;width:78px;display:inline-block;vertical-align:middle}
+  .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+  .bar i.g{background:var(--ok)} .bar i.w{background:var(--warn)} .bar i.d{background:var(--danger)}
+
+  /* 记录条 */
+  .rec{display:flex;align-items:center;gap:9px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:12.5px}
+  .rec:last-child{border-bottom:0}
+  .rec .medal{width:38px;height:19px;border-radius:5px;display:flex;align-items:center;
+    justify-content:center;font-size:10px;font-weight:600;flex-shrink:0;letter-spacing:-.2px;
+    background:var(--brand-soft);color:var(--brand-dark)}
+  .rec .who{font-weight:600}
+  .rec .meta{font-size:11px;color:var(--ink-faint)}
+  .rec .t{margin-left:auto;font-weight:600;color:var(--brand-dark)}
+  .rec .d{font-size:11px;color:var(--ink-faint);width:66px;text-align:right}
+
+  /* 旧顶栏对照 */
+  .cmp{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+  .cmp .box{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--card)}
+  .cmp .box.old{background:#fbfbfd}
+  .cmp h4{font-size:12px;color:var(--ink-sub);margin-bottom:8px;font-weight:600}
+  .mocktop{height:38px;display:flex;align-items:center;gap:8px;background:var(--card-alt);
+    border:1px dashed var(--line-strong);border-radius:8px;padding:0 10px}
+  .mock{height:26px;border:1px solid var(--line);border-radius:7px;background:#fff;
+    display:flex;align-items:center;padding:0 8px;font-size:11px;color:var(--ink-faint)}
+  .cross{color:var(--danger);font-weight:700}
+</style>
+</head>
+<body>
+
+<div class="note">
+  <b>示例数据，仅看结构与口径</b>　本机成绩库当前没有课堂成绩（老师机是开发测试机，没真上过课），
+  下面所有数字是按真实字段口径构造的样例，不是你的历史数据。
+</div>
+
+<div class="app">
+  <!-- ================= 侧栏 ================= -->
+  <aside class="side">
+    <div class="logo">信考讲练<span>教师端 6.2</span></div>
+
+    <div class="item"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>概览</div>
+
+    <div class="grp">授课</div>
+    <div class="item"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="5.5" r="2.4"/><path d="M1.8 13.5c0-2.3 1.9-3.9 4.2-3.9s4.2 1.6 4.2 3.9"/><path d="M11 4.2a2.2 2.2 0 010 4.2M12.6 13.5c0-1.6-.6-2.8-1.7-3.4"/></svg>学生</div>
+    <div class="item"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="8" rx="1.2"/><path d="M6 14h4M8 11v3"/></svg>讲题</div>
+    <div class="item"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 2.5h10v11l-5-3-5 3z"/><path d="M6 6h4"/></svg>错题</div>
+    <div class="item"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.6"/><circle cx="6.2" cy="7" r=".9" fill="currentColor" stroke="none"/><circle cx="9.8" cy="7" r=".9" fill="currentColor" stroke="none"/><path d="M6 10c.6.7 1.3 1 2 1s1.4-.3 2-1"/></svg>宠物</div>
+
+    <div class="grp">数据</div>
+    <div class="item"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 13.5h11"/><path d="M4.5 11V7M8 11V4M11.5 11V8.5"/></svg>进度</div>
+    <div class="item"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 12l3.5-6 3 3.5L12 3"/><path d="M11 3h3v3"/></svg>学情</div>
+    <div class="item on"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 3h7v10H5z"/><path d="M3 5v8h7"/><path d="M7.2 6.2h2.6M7.2 9h2.6"/></svg>排名</div>
+
+    <div style="flex:1"></div>
+    <div class="item"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="2.4"/><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7L3.6 3.6"/></svg>设置</div>
+  </aside>
+
+  <!-- ================= 主区 ================= -->
+  <div class="main">
+    <!-- 顶栏：两个筛选已撤，只剩状态与上课动作 -->
+    <div class="top">
+      <div>
+        <div class="ttl">排行榜</div>
+        <div class="sub">成绩来自学生每次交卷上报，跨课堂累计</div>
+      </div>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:8px">
+        <span class="pill ok">题库已就绪 · 355 题</span>
+        <span class="pill">刷新</span>
+        <span class="btn pri">上课</span>
+        <span class="pill">禁止请教</span>
+      </div>
+    </div>
+
+    <div class="body">
+      <!-- 页头 + 范围条（每个数据页统一这一条） -->
+      <div class="head">
+        <div>
+          <h2>排行榜</h2>
+          <p>按最新成绩算：科目看整体强弱，题目看哪里最难，记录看最快的满分是谁。</p>
+        </div>
+        <div class="scope">
+          <span class="sel"><span><span class="lb">班级 </span>全部班级</span><span class="ar">▼</span></span>
+          <span class="sel"><span><span class="lb">时间 </span>全部时间</span><span class="ar">▼</span></span>
+        </div>
+      </div>
+
+      <div class="metrics">
+        <div class="metric"><div class="k">交卷人次</div><div class="v tnum">128</div><div class="h">34 人 · 5 个班</div></div>
+        <div class="metric"><div class="k">整体正确率</div><div class="v tnum">76.4<span style="font-size:13px">%</span></div><div class="h">按人次加权</div></div>
+        <div class="metric"><div class="k">平均用时</div><div class="v tnum">3:12</div><div class="h">满分题平均 2:41</div></div>
+        <div class="metric"><div class="k">满分人次</div><div class="v tnum">41</div><div class="h">占 32%</div></div>
+      </div>
+
+      <div class="tabs">
+        <div class="tab on">科目榜<span class="n">5</span></div>
+        <div class="tab">题目榜<span class="n">23</span></div>
+        <div class="tab">记录榜</div>
+      </div>
+
+      <!-- 科目榜 -->
+      <div class="grid">
+        <div class="card">
+          <div class="ch"><b>科目榜</b><span class="hint">按整体正确率从低到高 · 弱科排在前面</span></div>
+          <table>
+            <thead><tr>
+              <th style="width:38px">#</th><th>科目</th><th class="r">交卷人次</th>
+              <th class="r">正确率</th><th style="width:110px">分布</th>
+              <th class="r">平均用时</th><th class="r">满分率</th><th class="r">最难题</th>
+            </tr></thead>
+            <tbody>
+              <tr><td class="rk top1">1</td><td><b>网络</b></td><td class="r tnum">18</td>
+                <td class="r bad tnum">52.8%</td>
+                <td><span class="bar"><i class="d" style="width:52.8%"></i></span></td>
+                <td class="r tnum">5:04</td><td class="r tnum">11%</td><td class="r tnum muted">3 题</td></tr>
+              <tr><td class="rk top2">2</td><td><b>Excel</b></td><td class="r tnum">31</td>
+                <td class="r warn tnum">68.1%</td>
+                <td><span class="bar"><i class="w" style="width:68.1%"></i></span></td>
+                <td class="r tnum">3:47</td><td class="r tnum">22%</td><td class="r tnum muted">6 题</td></tr>
+              <tr><td class="rk top3">3</td><td><b>PPT</b></td><td class="r tnum">24</td>
+                <td class="r warn tnum">74.2%</td>
+                <td><span class="bar"><i class="w" style="width:74.2%"></i></span></td>
+                <td class="r tnum">2:52</td><td class="r tnum">29%</td><td class="r tnum muted">4 题</td></tr>
+              <tr><td class="rk">4</td><td><b>Word</b></td><td class="r tnum">42</td>
+                <td class="r good tnum">82.1%</td>
+                <td><span class="bar"><i class="g" style="width:82.1%"></i></span></td>
+                <td class="r tnum">2:33</td><td class="r tnum">54%</td><td class="r tnum muted">8 题</td></tr>
+              <tr><td class="rk">5</td><td><b>Windows</b></td><td class="r tnum">13</td>
+                <td class="r good tnum">88.6%</td>
+                <td><span class="bar"><i class="g" style="width:88.6%"></i></span></td>
+                <td class="r tnum">1:58</td><td class="r tnum">61%</td><td class="r tnum muted">2 题</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- 题目榜 -->
+        <div class="card">
+          <div class="ch"><b>题目榜</b><span class="hint">正确率最低的题排在最前 · 点一行看这道题的全班名次</span>
+            <span class="btn sm" style="margin-left:8px">只看错得多的</span></div>
+          <table>
+            <thead><tr>
+              <th style="width:34px">#</th><th style="width:64px">题号</th><th>题目</th>
+              <th style="width:70px">科目</th><th class="r">人次</th><th class="r">正确率</th>
+              <th class="r">平均用时</th><th class="r">满分</th>
+            </tr></thead>
+            <tbody>
+              <tr><td class="rk">1</td><td class="tnum">10382</td>
+                <td class="q">在浏览器中设置代理服务器并验证连接</td><td><span class="tag">网络</span></td>
+                <td class="r tnum">9</td><td class="r bad tnum">22.2%</td><td class="r tnum">7:11</td><td class="r tnum">1</td></tr>
+              <tr><td class="rk">2</td><td class="tnum">10175</td>
+                <td class="q">用 SUMIF 统计各科总分并生成图表</td><td><span class="tag">Excel</span></td>
+                <td class="r tnum">14</td><td class="r bad tnum">35.7%</td><td class="r tnum">6:38</td><td class="r tnum">3</td></tr>
+              <tr><td class="rk">3</td><td class="tnum">10340</td>
+                <td class="q">设置幻灯片母版并统一各级标题字体</td><td><span class="tag">PPT</span></td>
+                <td class="r tnum">11</td><td class="r warn tnum">45.5%</td><td class="r tnum">4:02</td><td class="r tnum">4</td></tr>
+              <tr><td class="rk">4</td><td class="tnum">10218</td>
+                <td class="q">为文档插入分节符并设置不同的页眉</td><td><span class="tag">Word</span></td>
+                <td class="r tnum">18</td><td class="r warn tnum">55.6%</td><td class="r tnum">3:24</td><td class="r tnum">7</td></tr>
+              <tr><td class="rk">5</td><td class="tnum">10103</td>
+                <td class="q">在资源管理器中按类型分组并显示文件扩展名</td><td><span class="tag">Windows</span></td>
+                <td class="r tnum">6</td><td class="r warn tnum">66.7%</td><td class="r tnum">1:47</td><td class="r tnum">4</td></tr>
+              <tr><td class="rk">6</td><td class="tnum">10447</td>
+                <td class="q">设置表格单元格底纹与边框线型</td><td><span class="tag">Word</span></td>
+                <td class="r tnum">21</td><td class="r warn tnum">71.4%</td><td class="r tnum">2:15</td><td class="r tnum">12</td></tr>
+              <tr><td class="rk">7</td><td class="tnum">10512</td>
+                <td class="q">用相对引用填充公式并核对结果</td><td><span class="tag">Excel</span></td>
+                <td class="r tnum">17</td><td class="r good tnum">82.4%</td><td class="r tnum">1:58</td><td class="r tnum">12</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- 记录榜 -->
+        <div class="grid two">
+          <div class="card">
+            <div class="ch"><b>校记录</b><span class="hint">全校每题最快满分</span></div>
+            <div class="rec"><span class="medal">1038</span>
+              <div><div class="who">王梓涵</div><div class="meta">3 班 · 网络 · 设置代理并验证</div></div>
+              <span class="t tnum">1:24</span><span class="d">12-16</span></div>
+            <div class="rec"><span class="medal">1017</span>
+              <div><div class="who">李明轩</div><div class="meta">5 班 · Excel · SUMIF 统计</div></div>
+              <span class="t tnum">2:06</span><span class="d">12-15</span></div>
+            <div class="rec"><span class="medal">1021</span>
+              <div><div class="who">张一诺</div><div class="meta">3 班 · Word · 分节符与页眉</div></div>
+              <span class="t tnum">2:11</span><span class="d">12-16</span></div>
+            <div class="rec"><span class="medal">1044</span>
+              <div><div class="who">刘思远</div><div class="meta">5 班 · Word · 底纹与边框</div></div>
+              <span class="t tnum">1:52</span><span class="d">12-12</span></div>
+            <div class="rec"><span class="medal">1051</span>
+              <div><div class="who">陈嘉怡</div><div class="meta">3 班 · Excel · 相对引用填充</div></div>
+              <span class="t tnum">1:38</span><span class="d">12-16</span></div>
+          </div>
+
+          <div class="card">
+            <div class="ch"><b>班记录</b><span class="hint">3 班每题最快满分</span></div>
+            <div class="rec"><span class="medal">1038</span>
+              <div><div class="who">王梓涵</div><div class="meta">网络 · 设置代理并验证</div></div>
+              <span class="t tnum">1:24</span><span class="d">12-16</span></div>
+            <div class="rec"><span class="medal">1021</span>
+              <div><div class="who">张一诺</div><div class="meta">Word · 分节符与页眉</div></div>
+              <span class="t tnum">2:11</span><span class="d">12-16</span></div>
+            <div class="rec"><span class="medal">1051</span>
+              <div><div class="who">陈嘉怡</div><div class="meta">Excel · 相对引用填充</div></div>
+              <span class="t tnum">1:38</span><span class="d">12-16</span></div>
+            <div class="rec"><span class="medal">1017</span>
+              <div><div class="who">赵子轩</div><div class="meta">Excel · SUMIF 统计</div></div>
+              <span class="t tnum">2:44</span><span class="d">12-16</span></div>
+            <div class="rec"><span class="medal">1034</span>
+              <div><div class="who">孙婉清</div><div class="meta">PPT · 幻灯片母版</div></div>
+              <span class="t tnum">3:09</span><span class="d">12-16</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 顶栏对照 -->
+      <div class="cmp">
+        <div class="box old">
+          <h4><span class="cross">✕</span> 现在的顶栏：两个全局筛选</h4>
+          <div class="mocktop">
+            <span class="pill">全部班级 ▼</span>
+            <span class="pill">全部日期 ▼</span>
+            <span style="margin-left:auto" class="mock">题库 355 题</span>
+            <span class="mock">上课</span>
+          </div>
+          <p style="font-size:11.5px;color:var(--ink-faint);line-height:1.75;margin-top:9px">
+            切一次，所有页面一起变；转去别的页常常忘了它还挂着某个班。<br>
+            上课时会自动收起 —— 最高频的时候反而不用它。
+          </p>
+        </div>
+        <div class="box">
+          <h4><span class="good">✓</span> 改后：范围条进页面，只影响本页</h4>
+          <div class="mocktop">
+            <span style="font-size:11.5px;color:var(--ink-sub)">排行榜</span>
+            <span style="margin-left:auto" class="mock">班级 全部 ▼</span>
+            <span class="mock">时间 全部 ▼</span>
+          </div>
+          <p style="font-size:11.5px;color:var(--ink-faint);line-height:1.75;margin-top:9px">
+            四个数据页用同一条范围条、同一个位置、同一套选项。<br>
+            默认全部，看完就回全部，不影响别的页。
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

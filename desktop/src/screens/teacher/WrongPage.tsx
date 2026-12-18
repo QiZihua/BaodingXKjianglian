@@ -10,8 +10,9 @@
  * 前端只做筛选与呈现，不自己算错误率、不自己判断达标。
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, Button, Select, TextInput } from "@/components/ui/kit";
+import ScopeBar from "@/components/ScopeBar";
 import Empty from "@/components/ui/Empty";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
@@ -59,10 +60,29 @@ function shortTitle(title: string, n = 4): string {
 export default function WrongPage({
   filter,
   onClearFocus,
+  classes = [],
+  days = [],
+  inClass = false,
+  sessionKlass = "",
 }: {
   filter: TeacherFilter;
   onClearFocus?: () => void;
+  classes?: string[];
+  days?: string[];
+  inClass?: boolean;
+  sessionKlass?: string;
 }) {
+  /* ★ 6.2：班级 / 时间从顶栏搬到页内（`filter` 只保留热点与演示开关）。
+     上课时自动锁本堂班，下课恢复"全部"。 */
+  const [klass, setKlass] = useState(inClass ? sessionKlass : "");
+  const [day, setDay] = useState("");
+  useEffect(() => {
+    if (inClass && sessionKlass) setKlass(sessionKlass);
+  }, [inClass, sessionKlass]);
+  const f: TeacherFilter = useMemo(
+    () => ({ ...filter, klass: klass || undefined, day: day || undefined }),
+    [filter, klass, day],
+  );
   const [items, setItems] = useState<TeacherWrongItem[]>([]);
   const [people, setPeople] = useState<TeacherWrongPerson[]>([]);
   const [scope, setScope] = useState<TeacherWrongScope>(EMPTY_SCOPE);
@@ -92,7 +112,7 @@ export default function WrongPage({
 
   const refresh = useCallback(async (silent = false) => {
     try {
-      const r = await teacherApi.wrongByStudent(filter);
+      const r = await teacherApi.wrongByStudent(f);
       setItems(Array.isArray(r.items) ? r.items : []);
       setPeople(Array.isArray(r.people) ? r.people : []);
       setScope(r.scope || EMPTY_SCOPE);
@@ -102,7 +122,7 @@ export default function WrongPage({
     } finally {
       setLoading(false);
     }
-  }, [filter]);
+  }, [f]);
 
   /* 内核每 5 秒也在刷主界面；错题页自己拉一次，避免讲评时数据停在上节课。 */
   usePolling(() => refresh(true), POLL.session, { onMount: () => refresh() });
@@ -154,7 +174,7 @@ export default function WrongPage({
     setExportOpen(false);
     setBusy(true);
     try {
-      const r = await teacherApi.exportWrong(mode, filter);
+      const r = await teacherApi.exportWrong(mode, f);
       // 导出是可逆操作：给成功 Toast + 产物位置，不弹结果 Modal、不需要二次确认
       flash(r.message || "已导出错题清单", "ok", r.folder);
     } catch (e) {
@@ -188,7 +208,19 @@ export default function WrongPage({
         </div>
       ) : null}
 
-      {/* ------------------------------ 顶栏 ------------------------------ */}
+      {/* ------------------------------ 页头 ------------------------------ */}
+      <div className="mb-2">
+        <ScopeBar
+          klass={klass}
+          day={day}
+          classes={classes}
+          days={days}
+          onKlass={setKlass}
+          onDay={setDay}
+          inClass={inClass}
+          sessionKlass={sessionKlass}
+        />
+      </div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="flex overflow-hidden rounded-[8px] border border-line bg-card-alt p-0.5">
           <button

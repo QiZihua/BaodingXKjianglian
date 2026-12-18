@@ -88,6 +88,57 @@ export type TeacherRankItem = {
   ts: number;
 };
 
+/** 排行榜（6.2）：三张榜共用一套口径，由内核一次算好 */
+export type BoardSummary = {
+  /** 交卷人次 */
+  calls: number;
+  /** 去重后的人数 */
+  people: number;
+  /** 正确率 = sum(score)/sum(total)，按人次加权 */
+  rate: number;
+  avgSeconds: number;
+  full: number;
+  fullRate: number;
+};
+
+export type BoardSubject = {
+  subject: string;
+  n: number;
+  rate: number;
+  avgSeconds: number;
+  full: number;
+  fullRate: number;
+};
+
+export type BoardQuestion = {
+  qid: number;
+  subject: string;
+  qtitle: string;
+  n: number;
+  rate: number;
+  avgSeconds: number;
+  full: number;
+};
+
+/** 记录榜一条：某题满分记录里用时最短的那个人 */
+export type BoardRecord = {
+  qid: number;
+  subject: string;
+  qtitle: string;
+  klass: string;
+  student: string;
+  seconds: number;
+  total: number;
+  ts: number;
+};
+
+export type BoardData = {
+  summary: BoardSummary;
+  subjects: BoardSubject[];
+  questions: BoardQuestion[];
+  records: BoardRecord[];
+};
+
 /** 错题页（按题目聚合） */
 export type TeacherWrongItem = {
   qid: number;

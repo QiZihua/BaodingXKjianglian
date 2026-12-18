@@ -238,7 +238,7 @@ export default function PetPage({ klass, filter, inClass }: {
       {/* ① 状态条 */}
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="text-[15px] font-semibold tracking-tight">宠物养成</h2>
-        <Badge>{klass || "全部"} 班</Badge>
+        <Badge>{klass ? `${klass} 班` : "全部班级"}</Badge>
         <div className="flex items-center gap-0.5 rounded-[9px] bg-card-alt p-0.5">
           {(["session", "all"] as const).map((s) => (
             <button key={s} type="button" onClick={() => setScope(s)}

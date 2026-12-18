@@ -12,6 +12,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Checkbox, TextInput } from "@/components/ui/kit";
+import ScopeBar from "@/components/ScopeBar";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
 import { POLL, usePolling } from "@/lib/poll";
@@ -179,19 +180,27 @@ function domainBadgeClass(domain: string): string {
 }
 
 export default function LearnPage({
-  filter,
   onOpenStudent,
   onOpenWrong,
-  onPickKlass,
+  inClass = false,
+  sessionKlass = "",
+  classes,
+  days,
 }: {
-  filter: TeacherFilter;
   onOpenStudent: (klass: string, student: string) => void;
   /** 热点行「看错题」：打开本班错题页，并带上该热点过滤 */
   onOpenWrong: (label: string) => void;
-  /** ★ 2026-12-11：空态里直接选班（原来只写"请先去顶栏选择"，把操作推给用户） */
-  onPickKlass?: (klass: string) => void;
+  inClass?: boolean;
+  sessionKlass?: string;
+  classes: string[];
+  days: string[];
 }) {
-  const klass = filter.klass || "";
+  /* ★ 6.2：查看范围从顶栏搬到页内。学情只按班级看（诊断接口没有日期维度），
+     所以这里 showDay 关掉，只留班级一排按钮。上课时自动锁到本堂班。 */
+  const [klass, setKlass] = useState(inClass ? sessionKlass : "");
+  useEffect(() => {
+    if (inClass && sessionKlass) setKlass(sessionKlass);
+  }, [inClass, sessionKlass]);
   const toast = useToast();
   const [pickList, setPickList] = useState<string[]>([]);
 
@@ -520,29 +529,28 @@ export default function LearnPage({
 
   if (!klass) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-        <div className="text-[15px] font-medium text-ink">学情追踪诊断</div>
-        <div className="max-w-[420px] text-[13px] leading-relaxed text-ink-sub">
-          学情按班级跨课堂聚合。选一个班级，就能看到能力域、薄弱热点和帮扶名单。
+      <div className="flex h-full flex-col">
+        <div className="mb-3 flex flex-col gap-2">
+          <ScopeBar
+            klass={klass}
+            day=""
+            classes={classes}
+            days={days}
+            onKlass={setKlass}
+            onDay={() => undefined}
+            showDay={false}
+          />
         </div>
-        {pickList.length > 0 ? (
-          <div className="mt-1 flex max-w-[460px] flex-wrap justify-center gap-2">
-            {pickList.map((k) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => onPickKlass?.(k)}
-                className="rounded-[8px] border border-line bg-card px-3 py-1.5 text-[13px] text-ink-sub transition-colors hover:border-brand/50 hover:text-brand-dark"
-              >
-                {klassLabel(k)}
-              </button>
-            ))}
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+          <div className="max-w-[420px] text-[13px] leading-relaxed text-ink-sub">
+            学情按班级跨课堂聚合。上面选一个班级，就能看到能力域、薄弱热点和帮扶名单。
           </div>
-        ) : (
-          <div className="max-w-[420px] text-[12px] leading-relaxed text-ink-faint">
-            还没有班级数据。先让学生机连上来，或到「学生 → 名单」建一个班。
-          </div>
-        )}
+          {pickList.length === 0 ? (
+            <div className="max-w-[420px] text-[12px] leading-relaxed text-ink-faint">
+              还没有班级数据。先让学生机连上来，或到「学生 → 名单」建一个班。
+            </div>
+          ) : null}
+        </div>
       </div>
     );
   }
@@ -568,10 +576,10 @@ export default function LearnPage({
 
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h1 className="text-[15px] font-semibold text-ink">学情</h1>
-        <span className="text-[12px] text-ink-sub">{klassLabel(klass)}</span>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+      <div className="mb-3 flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {/* 页面名在顶栏已显示；这里只放工具与状态 */}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
           <Badge tone="ok">{lessonCount} 堂课 · {totalStudents} 人</Badge>
           <button
             type="button"
@@ -597,6 +605,18 @@ export default function LearnPage({
             <Badge tone="ok">姓名已核验</Badge>
           )}
         </div>
+        </div>
+        <ScopeBar
+          klass={klass}
+          day=""
+          classes={classes}
+          days={days}
+          onKlass={setKlass}
+          onDay={() => undefined}
+          inClass={inClass}
+          sessionKlass={sessionKlass}
+          showDay={false}
+        />
       </div>
 
       {err ? (

@@ -114,6 +114,7 @@ import type {
   TeacherOverview,
   TeacherQuestion,
   TeacherRankItem,
+  BoardData,
   TeacherSettings,
   TeacherStudent,
   TeacherStudentDetail,
@@ -224,6 +225,10 @@ export const teacherApi = {
   /** 库里出现过的题目（排名页 / 讲题下发用） */
   questions: (f: TeacherFilter = {}) =>
     request<{ items: TeacherQuestion[] }>("/api/teacher/questions" + qs(f)),
+
+  /** 排行榜：科目榜 / 题目榜 / 记录榜 + 一组总览数字（6.2 新） */
+  board: (f: TeacherFilter = {}) =>
+    request<BoardData>("/api/teacher/board" + qs(f)),
 
   /** 某题的得分排名 */
   rank: (qid: number, f: TeacherFilter = {}) =>

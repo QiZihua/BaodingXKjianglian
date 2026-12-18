@@ -1,179 +1,135 @@
-/* 排名页（矩阵 C11）。
+/* 排行榜（6.2 重做）
  *
- * 3.x 的 _build_rank：按题看这个班谁分高谁分低，谁最慢。
- * 维度：得分 / 用时；**得分相同比用时，用时也完全相同才并列**。
+ * 旧版是「选一道题 → 看这个班谁分高谁分低」，一次只能看一道题，
+ * 一进页面还得先挑题。老师真正想问的是三件事：
+ *   ① 哪个科目整体最弱       → 科目榜（正确率升序，弱科在前）
+ *   ② 哪几道题最难、最慢      → 题目榜（正确率升序，可切按用时）
+ *   ③ 每题最快做满分的是谁    → 记录榜（满分记录里用时最短）
+ *
+ * 三张榜的口径全部由内核 `board()` 一处算好，前端不自己聚合 ——
+ * 否则「科目正确率」和「题目正确率」迟早各算各的、对不上。
+ *
+ * 范围条是页内的（6.2 起顶栏那两个全局下拉已撤）：默认全部班级，
+ * 只影响本页；上课中换成只读的「本堂 · X 班」。
  */
-
-import { useEffect, useMemo, useState } from "react";
-import { Card, Select } from "@/components/ui/kit";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Card } from "@/components/ui/kit";
 import Empty from "@/components/ui/Empty";
+import ScopeBar from "@/components/ScopeBar";
 import { cn } from "@/lib/cn";
 import { ApiError } from "@/lib/api";
 import { teacherApi, type TeacherFilter } from "@/lib/teacherApi";
-import type { TeacherQuestion, TeacherRankItem } from "@/lib/apiTeacher";
+import type { BoardData } from "@/lib/apiTeacher";
+
+type Tab = "subject" | "question" | "record";
+
+const TABS: { key: Tab; label: string }[] = [
+  { key: "subject", label: "科目榜" },
+  { key: "question", label: "题目榜" },
+  { key: "record", label: "记录榜" },
+];
+
+function pct(v: number): string {
+  return `${(Number(v || 0) * 100).toFixed(1)}%`;
+}
+
+function dur(sec: number): string {
+  const v = Math.max(0, Math.round(Number(sec || 0)));
+  if (!v) return "—";
+  const m = Math.floor(v / 60);
+  const s = v % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function dayLabel(ts: number): string {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** 正确率配色：<50 红、<80 橙、其余绿 */
+function rateTone(rate: number): string {
+  if (rate < 0.5) return "text-danger";
+  if (rate < 0.8) return "text-warn";
+  return "text-ok";
+}
+
+function barTone(rate: number): string {
+  if (rate < 0.5) return "bg-danger";
+  if (rate < 0.8) return "bg-warn";
+  return "bg-ok";
+}
 
 export default function RankPage({
-  filter,
-  klass = "",
+  classes,
+  days,
+  inClass = false,
+  sessionKlass = "",
 }: {
-  filter: TeacherFilter;
-  /** 下发到哪个班；空 = 全部班（3.x 的 assign_set 里 klass 为空即全体） */
-  klass?: string;
+  classes: string[];
+  days: string[];
+  inClass?: boolean;
+  sessionKlass?: string;
 }) {
-  const [questions, setQuestions] = useState<TeacherQuestion[]>([]);
-  const [qid, setQid] = useState<number | null>(null);
-  const [items, setItems] = useState<TeacherRankItem[]>([]);
-  const [by, setBy] = useState<"score" | "seconds">("score");
+  const [klass, setKlass] = useState("");
+  const [day, setDay] = useState("");
+  const [tab, setTab] = useState<Tab>("subject");
+  /** 题目榜的第二种排法：默认按正确率（最难先），可切按用时（最慢先） */
+  const [qBy, setQBy] = useState<"rate" | "seconds">("rate");
+  const [data, setData] = useState<BoardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
-  /* ★ 4.2.1：「结束下发」不再放这里 —— 它挪到了教师端顶栏（全局可见）。
-     原因：这里只在**进入页面时**读一次下发状态，老师从讲题窗口下发后
-     回到本页（页面没卸载）就看不到按钮，反过来结束之后按钮又不会消失。
-     顶栏那处跟着 5 秒轮询刷新，位置固定、任何时候都能按。 */
+  const filter: TeacherFilter = useMemo(
+    () => ({ klass: klass || undefined, day: day || undefined }),
+    [klass, day],
+  );
 
-  /* 题目清单 */
-  useEffect(() => {
-    (async () => {
-      try {
-        const r = await teacherApi.questions(filter);
-        const items = r.items ?? [];
-        setQuestions(items);
-        setErr(null);
-        /* ★ 自动选中**提交最多**的那道题（矩阵 C11）。
-           老师点进排名页就是想看"哪道题最糟" —— 让他先自己挑一道题
-           才能看到内容，等于多一道没必要的门槛。
-           选提交最多的那道：它正是最值得讲的那道。 */
-        setQid((cur) => {
-          if (cur !== null && items.some((q) => q.qid === cur)) return cur;
-          if (!items.length) return null;
-          const top = items.reduce((a, b) => ((b.n ?? 0) > (a.n ?? 0) ? b : a));
-          return top.qid;
-        });
-      } catch (e) {
-        setErr(e instanceof ApiError ? e.message : "读不到题目清单");
-      } finally {
-        setLoading(false);
-      }
-    })();
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await teacherApi.board(filter);
+      setData(r);
+      setErr(null);
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "读不到排行榜数据");
+    } finally {
+      setLoading(false);
+    }
   }, [filter]);
 
-  /* 选了题就拉排名 */
   useEffect(() => {
-    if (qid === null) {
-      setItems([]);
-      return;
+    void load();
+  }, [load]);
+
+  const questions = useMemo(() => {
+    const arr = (data?.questions ?? []).slice();
+    if (qBy === "seconds") {
+      arr.sort((a, b) => b.avgSeconds - a.avgSeconds || a.rate - b.rate);
     }
-    (async () => {
-      try {
-        const r = await teacherApi.rank(qid, filter);
-        setItems(r.items ?? []);
-        setErr(null);
-      } catch (e) {
-        setErr(e instanceof ApiError ? e.message : "读不到排名");
-      }
-    })();
-  }, [qid, filter]);
+    return arr;
+  }, [data, qBy]);
 
-  /* 名次：得分降序；**同分时用时短的靠前**（只有分数与用时都相同才并列） */
-  const ranked = useMemo(() => {
-    const arr = items.slice();
-    arr.sort((a, b) =>
-      by === "score"
-        ? // 同分 → 比用时；分与时都相同 → 按姓名兜底，保证刷新时行序不跳
-          b.score - a.score ||
-          a.seconds - b.seconds ||
-          a.student.localeCompare(b.student, "zh")
-        : a.seconds - b.seconds ||
-          b.score - a.score ||
-          a.student.localeCompare(b.student, "zh"),
-    );
-    // ★ 名次规则（2026-11 机房二次反馈）：
-    //   ① 得分高者靠前；得分相同则用时短者靠前 —— 所以"全对 5 秒"必然是第 1，
-    //      "全对 6 秒"是第 2，不能都算第 1；
-    //   ② **只有"得分 + 用时"都完全一致才算真并列**（同名次，下一名跳号）。
-    //   之前名次算对了，但渲染时仍用"分数相同"来加"并列"两字，
-    //   于是 10/10 的一整列全显示成"并列 2 / 并列 3…" —— 名次号看着像并列。
-    //   现在把"是否真并列"算进数据里（tied），渲染只看这个标记。
-    const rows: (TeacherRankItem & { rank: number; tied: boolean; key: string })[] = [];
-    let lastKey = "";
-    let lastRank = 0;
-    arr.forEach((it, i) => {
-      const key = `${it.score}|${it.seconds}`; // 同分且同用时 = 同一个名次
-      if (i > 0 && key === lastKey) {
-        lastRank = rows[i - 1].rank; // 与上一行完全一致 → 同名次
-      } else {
-        lastRank = i + 1; // 名次按"位次"给：1,2,3…；并列后跳号（1,2,2,4）
-        lastKey = key;
-      }
-      rows.push({ ...it, rank: lastRank, tied: false, key });
-    });
-    // 真并列 = 与**前一行或后一行**完全同分同用时（两人并列时两行都要标）
-    return rows.map((it, i) => ({
-      ...it,
-      tied: (i > 0 && rows[i - 1].key === it.key) ||
-            (i + 1 < rows.length && rows[i + 1].key === it.key),
-    }));
-  }, [items, by]);
-
-  if (loading) {
-    return (
-      <div className="py-16 text-center text-[13px] text-ink-faint">正在读取…</div>
-    );
-  }
-
-  if (questions.length === 0) {
-    return (
-      <Empty
-        title="还没有学生交卷，暂时没有可排名的题"
-        hint="学生在题库里做完题点「评分上报」后，这里会出现题目清单"
-      />
-    );
-  }
+  const scopeName = klass ? `${klass} 班` : "全校";
 
   return (
     <>
-      <div className="mb-3 flex items-center gap-2">
-        <span className="text-[13px] text-ink-sub">按题排名</span>
-        <Select
-          value={qid === null ? "" : String(qid)}
-          onChange={(v) => setQid(v ? Number(v) : null)}
-          placeholder="选择题目"
-          ariaLabel="选择要排名的题目"
-          options={questions.map((q) => ({
-            value: String(q.qid),
-            // ★ 题面文字**不显示**（用户要求：选题控件里只要 ID）。
-            label: String(q.qid),
-          }))}
-          className="w-[320px]"
-        />
-        <div className="flex overflow-hidden rounded-[8px] border border-line">
-          <button
-            type="button"
-            aria-pressed={by === "score"}
-            onClick={() => setBy("score")}
-            className={cn(
-              "px-2.5 py-1.5 text-[12px] font-medium",
-              by === "score" ? "bg-brand-soft text-brand-dark" : "bg-card text-ink-sub",
-            )}
-          >
-            按得分
-          </button>
-          <button
-            type="button"
-            aria-pressed={by === "seconds"}
-            onClick={() => setBy("seconds")}
-            className={cn(
-              "px-2.5 py-1.5 text-[12px] font-medium",
-              by === "seconds" ? "bg-brand-soft text-brand-dark" : "bg-card text-ink-sub",
-            )}
-          >
-            按用时
-          </button>
+      <div className="mb-3 flex flex-col gap-2">
+        {/* 页面名在顶栏已经显示，这里只留一句"这页怎么读"，不再重复标题 */}
+        <div className="text-[12px] text-ink-faint">
+          按最新成绩算：科目看整体强弱，题目看哪里最难，记录看最快做满分的是谁。
         </div>
-        <span className="ml-auto text-[13px] font-medium text-ink-sub">
-          {qid === null ? "先选一道题" : `${ranked.length} 人参与`}
-        </span>
+        <ScopeBar
+          klass={klass}
+          day={day}
+          classes={classes}
+          days={days}
+          onKlass={setKlass}
+          onDay={setDay}
+          inClass={inClass}
+          sessionKlass={sessionKlass}
+        />
       </div>
 
       {err ? (
@@ -182,82 +138,213 @@ export default function RankPage({
         </div>
       ) : null}
 
-      {qid !== null && ranked.length === 0 ? (
-        <Empty compact title="这道题还没有人交卷" />
-      ) : null}
-
-      {ranked.length > 0 ? (
-        <Card className="overflow-hidden">
-          {/* ★ 5.8.3 审查修复：6 列表格加横向滚动兜底，窄窗口不再挤压换行 */}
-          <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-[13px]">
-            <thead>
-              <tr className="border-b border-line bg-card-alt text-left text-[12px] text-ink-sub">
-                <th className="w-[64px] px-3 py-2 font-medium">名次</th>
-                <th className="w-[88px] px-3 py-2 font-medium">班级</th>
-                <th className="px-3 py-2 font-medium">姓名</th>
-                <th className="px-3 py-2 text-right font-medium">得分</th>
-                <th className="px-3 py-2 text-right font-medium">用时</th>
-                <th className="px-3 py-2 text-right font-medium">交卷时间</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ranked.map((r, i) => {
-                const full = r.total > 0 && r.score >= r.total;
-                return (
-                  <tr
-                    key={`${r.klass}-${r.student}-${i}`}
-                    className={cn(
-                      "border-b border-line last:border-b-0",
-                      i % 2 === 1 ? "bg-card-alt" : "",
-                    )}
-                  >
-                    <td className="tnum px-3 py-1.5">
-                      {r.tied ? (
-                        <span className="text-ink-faint">并列 {r.rank}</span>
-                      ) : (
-                        r.rank
-                      )}
-                    </td>
-                    <td className="tnum px-3 py-1.5 text-ink-sub">{r.klass}</td>
-                    <td className="px-3 py-1.5">{r.student}</td>
-                    <td
-                      className={cn(
-                        "tnum px-3 py-1.5 text-right font-medium",
-                        full ? "text-ok" : "",
-                      )}
-                    >
-                      {r.score}
-                      <span className="text-[11px] font-normal text-ink-faint">/{r.total}</span>
-                    </td>
-                    <td className="tnum px-3 py-1.5 text-right text-ink-sub">
-                      {fmtDur(r.seconds)}
-                    </td>
-                    <td className="tnum px-3 py-1.5 text-right text-ink-faint">
-                      {fmtTime(r.ts)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      {loading && !data ? (
+        <div className="py-16 text-center text-[13px] text-ink-faint">正在读取…</div>
+      ) : (data?.summary.calls ?? 0) === 0 ? (
+        <Empty
+          title="还没有成绩"
+          hint="学生在题库里做完题、点「评分上报」后，这里会自动出现科目、题目和记录"
+        />
+      ) : (
+        <>
+          <div className="mb-3 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+            {metric("交卷人次", String(data?.summary.calls ?? 0),
+              `${data?.summary.people ?? 0} 人`)}
+            {metric("整体正确率", pct(data?.summary.rate ?? 0), "按人次加权")}
+            {metric("平均用时", dur(data?.summary.avgSeconds ?? 0), "全部记录")}
+            {metric("满分人次", String(data?.summary.full ?? 0),
+              `占 ${pct(data?.summary.fullRate ?? 0)}`)}
           </div>
-        </Card>
-      ) : null}
+
+          <div className="mb-3 flex items-center gap-1 border-b border-line">
+            {TABS.map((t) => {
+              const n = t.key === "subject" ? data?.subjects.length
+                : t.key === "question" ? data?.questions.length
+                : data?.records.length;
+              return (
+                <button
+                  type="button"
+                  key={t.key}
+                  onClick={() => setTab(t.key)}
+                  className={cn(
+                    "rounded-t-[8px] px-3 py-1.5 text-[13px] transition-colors",
+                    tab === t.key
+                      ? "border-b-2 border-brand font-medium text-brand-dark"
+                      : "text-ink-sub hover:bg-card-alt",
+                  )}
+                >
+                  {t.label}
+                  {n ? <span className="ml-1 text-[11px] text-ink-faint">{n}</span> : null}
+                </button>
+              );
+            })}
+            {tab === "question" ? (
+              <div className="ml-auto mb-1 flex items-center gap-1.5 text-[12px]">
+                <span className="text-ink-faint">排法</span>
+                <div className="flex overflow-hidden rounded-[8px] border border-line">
+                  <button
+                    type="button"
+                    onClick={() => setQBy("rate")}
+                    className={cn("px-2.5 py-1 text-[12px]",
+                      qBy === "rate" ? "bg-brand-soft font-medium text-brand-dark" : "bg-card text-ink-sub")}
+                  >
+                    正确率低
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQBy("seconds")}
+                    className={cn("px-2.5 py-1 text-[12px]",
+                      qBy === "seconds" ? "bg-brand-soft font-medium text-brand-dark" : "bg-card text-ink-sub")}
+                  >
+                    用时长
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          {tab === "subject" ? (
+            <Card className="overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px] text-[13px]">
+                  <thead>
+                    <tr className="border-b border-line bg-card-alt text-left text-[12px] text-ink-sub">
+                      <th className="w-[52px] px-3 py-2 font-medium">#</th>
+                      <th className="px-3 py-2 font-medium">科目</th>
+                      <th className="px-3 py-2 text-right font-medium">交卷人次</th>
+                      <th className="w-[86px] px-3 py-2 text-right font-medium">正确率</th>
+                      <th className="w-[96px] px-3 py-2 font-medium">分布</th>
+                      <th className="px-3 py-2 text-right font-medium">平均用时</th>
+                      <th className="px-3 py-2 text-right font-medium">满分率</th>
+                      <th className="px-3 py-2 text-right font-medium">题目数</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(data?.subjects ?? []).map((s, i) => (
+                      <tr key={s.subject || i}
+                        className={cn("border-b border-line last:border-b-0",
+                          i % 2 === 1 ? "bg-card-alt" : "")}>
+                        <td className="tnum px-3 py-2 text-ink-sub">{i + 1}</td>
+                        <td className="px-3 py-2 font-medium">{s.subject || "未标注"}</td>
+                        <td className="tnum px-3 py-2 text-right text-ink-sub">{s.n}</td>
+                        <td className={cn("tnum px-3 py-2 text-right font-semibold", rateTone(s.rate))}>
+                          {pct(s.rate)}
+                        </td>
+                        <td className="px-3 py-2">
+                          <span className="relative inline-block h-[5px] w-[76px] overflow-hidden rounded-[3px] bg-line">
+                            <i className={cn("absolute inset-y-0 left-0 rounded-[3px]", barTone(s.rate))}
+                              style={{ width: `${Math.max(2, Math.round(s.rate * 100))}%` }} />
+                          </span>
+                        </td>
+                        <td className="tnum px-3 py-2 text-right text-ink-sub">{dur(s.avgSeconds)}</td>
+                        <td className="tnum px-3 py-2 text-right text-ink-sub">{pct(s.fullRate)}</td>
+                        <td className="tnum px-3 py-2 text-right text-ink-faint">
+                          {(data?.questions ?? []).filter((q) => q.subject === s.subject).length}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          ) : null}
+
+          {tab === "question" ? (
+            <Card className="overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[780px] text-[13px]">
+                  <thead>
+                    <tr className="border-b border-line bg-card-alt text-left text-[12px] text-ink-sub">
+                      <th className="w-[52px] px-3 py-2 font-medium">#</th>
+                      <th className="w-[74px] px-3 py-2 font-medium">题号</th>
+                      <th className="px-3 py-2 font-medium">题目</th>
+                      <th className="w-[112px] px-3 py-2 font-medium">科目</th>
+                      <th className="px-3 py-2 text-right font-medium">人次</th>
+                      <th className="w-[86px] px-3 py-2 text-right font-medium">正确率</th>
+                      <th className="px-3 py-2 text-right font-medium">平均用时</th>
+                      <th className="px-3 py-2 text-right font-medium">满分</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {questions.map((q, i) => (
+                      <tr key={`${q.qid}-${i}`}
+                        className={cn("border-b border-line last:border-b-0",
+                          i % 2 === 1 ? "bg-card-alt" : "")}>
+                        <td className="tnum px-3 py-2 text-ink-sub">{i + 1}</td>
+                        <td className="tnum px-3 py-2 text-ink-sub">{q.qid}</td>
+                        <td className="max-w-[360px] truncate px-3 py-2" title={q.qtitle}>
+                          {q.qtitle || "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2">
+                          <span className="rounded-[5px] border border-line bg-card-alt px-1.5 py-0.5 text-[11px] text-ink-sub">
+                            {q.subject || "—"}
+                          </span>
+                        </td>
+                        <td className="tnum px-3 py-2 text-right text-ink-sub">{q.n}</td>
+                        <td className={cn("tnum px-3 py-2 text-right font-semibold", rateTone(q.rate))}>
+                          {pct(q.rate)}
+                        </td>
+                        <td className="tnum px-3 py-2 text-right text-ink-sub">{dur(q.avgSeconds)}</td>
+                        <td className="tnum px-3 py-2 text-right text-ink-faint">{q.full}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          ) : null}
+
+          {tab === "record" ? (
+            <Card className="overflow-hidden">
+              <div className="flex items-center gap-2 border-b border-line bg-card-alt px-3 py-2">
+                <span className="text-[12.5px] font-medium">最快满分 · {scopeName}</span>
+                <span className="text-[11.5px] text-ink-faint">
+                  每题取用时最短的满分记录；同秒保留先做到的人
+                </span>
+              </div>
+              {(data?.records ?? []).length === 0 ? (
+                <div className="px-3 py-8 text-center text-[12.5px] text-ink-faint">
+                  这个范围里还没有满分记录
+                </div>
+              ) : (
+                <div className="max-h-[440px] overflow-y-auto">
+                  {(data?.records ?? []).map((r) => (
+                    <div key={r.qid}
+                      className="flex items-center gap-3 border-b border-line px-3 py-2 text-[13px] last:border-b-0">
+                      <span className="w-[52px] shrink-0 rounded-[5px] bg-brand-soft px-1.5 py-0.5 text-center text-[11px] font-medium text-brand-dark tnum">
+                        {r.qid}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium" title={r.qtitle}>
+                          {r.student || "—"}
+                          <span className="ml-1.5 text-[11.5px] font-normal text-ink-faint">
+                            {r.klass ? `${r.klass} 班` : ""} · {r.subject || "—"}
+                          </span>
+                        </div>
+                        <div className="truncate text-[11.5px] text-ink-faint">{r.qtitle || "—"}</div>
+                      </div>
+                      <span className="tnum shrink-0 font-semibold text-brand-dark">{dur(r.seconds)}</span>
+                      <span className="w-[56px] shrink-0 text-right text-[11.5px] text-ink-faint tnum">
+                        {dayLabel(r.ts)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          ) : null}
+        </>
+      )}
     </>
   );
 }
 
-function fmtDur(sec: number): string {
-  if (!sec) return "—";
-  const m = Math.floor(sec / 60);
-  const s = Math.round(sec % 60);
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
-
-function fmtTime(ts: number): string {
-  if (!ts) return "—";
-  const d = new Date(ts * 1000);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+function metric(label: string, value: string, hint: string) {
+  return (
+    <div className="rounded-[10px] border border-line bg-card-alt px-3 py-2">
+      <div className="text-[11px] text-ink-faint">{label}</div>
+      <div className="mt-0.5 text-[19px] font-semibold tracking-tight tnum">{value}</div>
+      <div className="text-[11px] text-ink-faint">{hint}</div>
+    </div>
+  );
 }

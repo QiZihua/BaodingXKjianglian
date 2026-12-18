@@ -31,6 +31,18 @@ def rank(qid: int, klass: str | None = None, day: str | None = None,
     return {"ok": True, "data": {"qid": int(qid), "items": items}}
 
 
+@router.get("/board", response_model=None)
+def board(klass: str | None = None, day: str | None = None,
+          demo: bool = False) -> dict:
+    """排行榜：科目榜 / 题目榜 / 记录榜 + 一组总览数字，一次取全。
+
+    三张榜共用同一套口径（见 db_parts/diagnosis.py 的 board 注释），
+    前端不再自己聚合 —— 否则"科目正确率"和"题目正确率"会各算各的。
+    """
+    f = _filter(klass, day, demo)
+    return {"ok": True, "data": db().board(f["demo"], f["klass"], f["day"])}
+
+
 @router.get("/questions", response_model=None)
 def questions(klass: str | None = None, day: str | None = None,
               demo: bool = False) -> dict:
