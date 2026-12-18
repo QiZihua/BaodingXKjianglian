@@ -16,7 +16,7 @@ import { Alert } from "@/components/ui/feedback";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { cn } from "@/lib/cn";
 import { POLL, usePolling } from "@/lib/poll";
-import { ApiError } from "@/lib/api";
+import { ApiError, post } from "@/lib/api";
 import { teacherApi } from "@/lib/teacherApi";
 import { invoke, isShell } from "@/lib/tauri";
 import type { DiagInfo, TeacherNet, TeacherSettings } from "@/lib/apiTeacher";
@@ -603,6 +603,118 @@ function DataPanel({ info }: { info: TeacherSettings }) {
   );
 }
 
+/* ---------------------------------------------------------------- 导出运行日志
+ *
+ * 老师遇到问题时，最麻烦的一步是「日志在哪」。旧版这里只写一行
+ * `%TEMP%\xk-shell.log`，让对方自己去翻临时目录 —— 实际没人翻得动。
+ * 现在一键打包：环境 + 状态 + 两份日志 → zip → 定位到文件。
+ * 包里不含名单、成绩与作答文件；但日志里可能出现个别学生姓名（排查必需）。
+ */
+const fmtKb = (n?: number) => {
+  const v = Number(n || 0);
+  if (v < 1024) return `${v} B`;
+  if (v < 1048576) return `${(v / 1024).toFixed(0)} KB`;
+  return `${(v / 1048576).toFixed(1)} MB`;
+};
+
+function DiagExportCard({ contact }: { contact: string }) {
+  const [busy, setBusy] = useState(false);
+  const [out, setOut] = useState<{ path: string; name: string; size: number } | null>(null);
+  const [err, setErr] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  const run = async () => {
+    if (busy) return;
+    setErr("");
+    let dir = "";
+    if (isShell()) {
+      try {
+        dir = (await invoke<string | null>("pick_folder", {
+          title: "选择日志存放位置",
+        })) || "";
+      } catch {
+        dir = "";
+      }
+    }
+    if (!dir) return;
+    setBusy(true);
+    try {
+      const r = await post<{ path: string; name: string; size: number }>(
+        "/api/diag/export", { dir });
+      setOut(r);
+    } catch (e) {
+      setErr((e as Error).message || "导出失败，换个位置再试");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reveal = async () => {
+    if (!out) return;
+    try {
+      await invoke("reveal_path", { path: out.path });
+    } catch {
+      /* 打不开就靠路径本身 */
+    }
+  };
+
+  const copyMail = async () => {
+    try {
+      await navigator.clipboard.writeText(contact);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* 复制失败不影响看 */
+    }
+  };
+
+  return (
+    <Card className="border-dashed px-4 py-3">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] font-semibold">导出运行日志</div>
+          <div className="mt-1 text-[12px] leading-relaxed text-ink-sub">
+            把这台机器的运行环境、当前状态和日志打成一个压缩包。
+            换个学校、换台机器出问题时，导出来发给我，比描述半天快。
+          </div>
+          <div className="mt-1 text-[12px] text-ink-faint">
+            不含名单、成绩与学生作答文件；日志里可能出现个别学生姓名。
+          </div>
+        </div>
+        <Button size="sm" variant="primary" disabled={busy} onClick={() => void run()}>
+          {busy ? "正在打包…" : "导出"}
+        </Button>
+      </div>
+
+      {err ? (
+        <div className="mt-2 rounded-[8px] bg-danger-soft px-3 py-2 text-[12px] text-danger">
+          {err}
+        </div>
+      ) : null}
+
+      {out ? (
+        <div className="mt-3 rounded-[8px] border border-ok/30 bg-ok-soft px-3 py-2.5">
+          <div className="text-[12px] font-medium text-ok">
+            已导出 · {out.name} · {fmtKb(out.size)}
+          </div>
+          <div className="mt-1 break-all text-[12px] text-ink-sub">{out.path}</div>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <Button size="sm" variant="secondary" onClick={() => void reveal()}>
+              打开所在文件夹
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => void copyMail()}>
+              {copied ? "已复制" : "复制邮箱地址"}
+            </Button>
+          </div>
+          <div className="mt-2 text-[12px] text-ink-sub">
+            把这个 zip 发给我：<span className="font-medium text-ink">{contact}</span>
+          </div>
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
 /* ------------------------------------------------------------------ 帮助与诊断 */
 function HelpPanel({
   info,
@@ -622,9 +734,9 @@ function HelpPanel({
         </div>
         <div className="space-y-1.5">
           <KV k="运行日志">
-            <code className="break-all text-[12px]">%TEMP%\xk-shell.log</code>
-            <span className="ml-2 text-[12px] text-ink-faint">
-              壳与内核的启动/报错都写在这里
+            <span className="text-[12px] text-ink-sub">
+              壳与内核的启动、报错都记在临时目录的 xk-shell.log 里。
+              不用自己去翻 —— 用下面的「导出运行日志」一键打包。
             </span>
           </KV>
           <KV k="判分异常">
@@ -643,6 +755,8 @@ function HelpPanel({
           </KV>
         </div>
       </Card>
+
+      <DiagExportCard contact={info.contact} />
 
       <UsagePanel text={info.usage} onGoPage={onGoPage} onGoNet={onGoNet} />
     </div>

@@ -508,3 +508,54 @@ def about() -> dict:
         bank_total=kstate.STATE.bank_total,
         content_label=_content_label(),
     ).model_dump()}
+
+
+# ---------------------------------------------------------------- 运行诊断包
+def _role() -> str:
+    """这个内核是哪一端。教师端 / 学生端 / 离线版。"""
+    if str(getattr(kstate.STATE, "mode", "")) == "teacher":
+        return "teacher"
+    if bool(getattr(kstate.STATE, "offline", False)):
+        return "offline"
+    return "student"
+
+
+@router.get("/diag/guard")
+def diag_guard() -> dict:
+    """学生端导出日志的门禁状态（进弹窗时先问一次，好显示还剩几次）。"""
+    from src import support
+    return {"ok": True, "data": support.status()}
+
+
+@router.post("/diag/export")
+def diag_export(body: dict) -> dict:
+    """把运行环境、状态与两份日志打成一个 zip（6.1）。
+
+    ★ 学生端要过邮箱门禁；教师端与离线版不过 ——
+      课堂学生端是「乱点」的发生地，而离线版是个人在家用，
+      要求邮箱等于把唯一能求助的出口也堵上了。
+    """
+    from src import diagbundle, support
+
+    d = body or {}
+    target = str(d.get("dir") or "").strip()
+    if not target:
+        return _fail("NO_DIR", "先选一个保存位置")
+
+    role = _role()
+    if role == "student":
+        g = support.verify(str(d.get("email") or ""))
+        if not g.get("ok"):
+            if g.get("error") == "LOCKED":
+                return _fail("LOCKED", "输错次数太多，请 %d 秒后再试"
+                             % int(g.get("remain") or 0))
+            return _fail("BAD_EMAIL", "邮箱不对，还可以再试 %d 次"
+                         % int(g.get("left") or 0))
+
+    try:
+        out = diagbundle.export(role, target)
+    except ValueError as e:
+        return _fail("BAD_DIR", str(e))
+    except Exception as e:  # noqa: BLE001
+        return _fail("EXPORT_FAILED", "%s: %s" % (type(e).__name__, e))
+    return {"ok": True, "data": out}

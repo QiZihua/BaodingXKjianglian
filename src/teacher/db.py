@@ -850,6 +850,8 @@ _WRITE_FALLBACK = frozenset({
     "mark_assign_done", "attempt_new", "attempt_done", "attempt_failed",
     "report_detail_save", "archive_all", "import_records", "data_purge",
     "data_quarantine", "data_restore", "roster_add", "roster_update",
+    # ★ 6.1：清理四类对象 + 裁备份，都是真删，冻结版必须显式登记
+    "data_clean", "data_backup_prune",
     "roster_delete", "roster_undo", "klass_book", "seat_set", "seat_clear",
     "seat_clear_all", "add_call", "close_help", "set_call_state", "take_calls",
     "rename_student", "pet_award_points", "pet_draw", "pet_draw_free", "pet_equip",

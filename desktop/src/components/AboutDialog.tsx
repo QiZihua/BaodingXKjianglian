@@ -1,8 +1,9 @@
 import { useState } from "react";
 import Modal from "@/components/Modal";
-import { Button } from "@/components/ui/kit";
+import { Button, TextInput } from "@/components/ui/kit";
 import { cn } from "@/lib/cn";
-import type { AboutInfo } from "@/lib/api";
+import { post, type AboutInfo } from "@/lib/api";
+import { invoke, isShell } from "@/lib/tauri";
 import { APP_VERSION } from "@/lib/version";
 
 /* 「关于」窗口。
@@ -10,13 +11,25 @@ import { APP_VERSION } from "@/lib/version";
    ★ 用户拍板：4.0 里**去掉「使用方法」一页**（操作步骤在界面里一步步有提示，
      另立一册反而过时），只留 功能 / 致谢 / 免责声明 三页。
    正文由内核 /api/about 下发（内容真源是 3.x 的 src/version.py，两端共用），
-   前端不复制一份文案，避免两边说法不一致。 */
+   前端不复制一份文案，避免两边说法不一致。
+
+   ★ 6.1：这一页多了一个「导出运行日志」，并且**界面不再显示开发者邮箱**。
+     原来 footer 直接印着 address，旁边还有「复制联系方式」——
+     学生导出日志的门禁要求填写这个地址，印在这里等于把答案给了出来，
+     门禁就白做了。现在改为：填对邮箱 → 才能导出 → 导出成功后才显示地址。 */
 
 const TABS = [
   { key: "features", label: "功能" },
   { key: "thanks", label: "致谢" },
   { key: "disclaimer", label: "免责声明" },
 ] as const;
+
+const fmtKb = (n?: number) => {
+  const v = Number(n || 0);
+  if (v < 1024) return `${v} B`;
+  if (v < 1048576) return `${(v / 1024).toFixed(0)} KB`;
+  return `${(v / 1048576).toFixed(1)} MB`;
+};
 
 export default function AboutDialog({
   info,
@@ -26,17 +39,53 @@ export default function AboutDialog({
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("features");
-  const [copied, setCopied] = useState(false);
 
-  const copyContact = async () => {
-    if (!info) return;
-    try {
-      await navigator.clipboard.writeText(info.contact);
-    } catch {
-      /* 剪贴板不可用（权限/非安全上下文）：下面的提示里仍然有邮箱 */
+  // 导出运行日志（6.1）
+  const [expOpen, setExpOpen] = useState(false);
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [hint, setHint] = useState("");
+  const [done, setDone] = useState<{ path: string; name: string; size: number } | null>(null);
+
+  const runExport = async () => {
+    if (busy) return;
+    const mail = email.trim();
+    if (!mail) {
+      setHint("请填写开发者邮箱");
+      return;
     }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2500);
+    setHint("");
+    let dir = "";
+    if (isShell()) {
+      try {
+        dir = (await invoke<string | null>("pick_folder", {
+          title: "选择日志存放位置",
+        })) || "";
+      } catch {
+        dir = "";
+      }
+    }
+    if (!dir) return;
+    setBusy(true);
+    try {
+      const r = await post<{ path: string; name: string; size: number }>(
+        "/api/diag/export", { dir, email: mail });
+      setDone(r);
+      setExpOpen(false);
+    } catch (e) {
+      setHint((e as Error).message || "导出失败，换个位置再试");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reveal = async () => {
+    if (!done) return;
+    try {
+      await invoke("reveal_path", { path: done.path });
+    } catch {
+      /* 打不开就靠路径本身 */
+    }
   };
 
   const body = (): string => {
@@ -48,7 +97,7 @@ export default function AboutDialog({
         : info.features;
     }
     if (tab === "thanks") return info.thanks;
-    return info.disclaimer + "\n\n开发者联系方式\n邮箱：" + info.contact;
+    return info.disclaimer;
   };
 
   return (
@@ -58,11 +107,8 @@ export default function AboutDialog({
       onClose={onClose}
       footer={
         <>
-          <Button variant="ghost" onClick={copyContact} title={info?.contact}>
-            {copied ? "已复制联系方式" : "复制联系方式"}
-          </Button>
           <span className="text-[12px] text-ink-faint">
-            {copied ? `邮箱：${info?.contact ?? ""}` : info?.contact ?? ""}
+            遇到问题请找任课老师，用上面的「导出运行日志」一起排查
           </span>
           <Button variant="primary" className="ml-auto" onClick={onClose}>
             关闭
@@ -83,6 +129,73 @@ export default function AboutDialog({
           </div>
         </div>
 
+        {/* ------------------------------------------------ 导出运行日志（6.1） */}
+        <div className="rounded-[8px] border border-dashed border-line-strong px-3 py-2.5">
+          {done ? (
+            <div className="rounded-[8px] bg-ok-soft px-3 py-2">
+              <div className="text-[12px] font-medium text-ok">
+                已导出 · {done.name} · {fmtKb(done.size)}
+              </div>
+              <div className="mt-1 break-all text-[12px] text-ink-sub">{done.path}</div>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <Button size="sm" variant="secondary" onClick={() => void reveal()}>
+                  打开所在文件夹
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setDone(null)}>
+                  再导一份
+                </Button>
+              </div>
+              <div className="mt-2 text-[12px] text-ink-sub">
+                把这个 zip 交给老师，或发到：<span className="font-medium text-ink">{info?.contact}</span>
+              </div>
+            </div>
+          ) : !expOpen ? (
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-medium">导出运行日志</div>
+                <div className="mt-0.5 text-[12px] text-ink-faint">
+                  把这台电脑的运行状态和日志打包，交给老师排查问题
+                </div>
+              </div>
+              <Button size="sm" variant="secondary" onClick={() => setExpOpen(true)}>
+                导出
+              </Button>
+            </div>
+          ) : (
+            <div>
+              <div className="text-[13px] font-medium">导出运行日志</div>
+              <div className="mt-1 text-[12px] leading-relaxed text-ink-sub">
+                这个功能需要老师在场。请填写开发者邮箱后再导出 ——
+                连续填错 3 次会被暂停 1 分钟。
+              </div>
+              <div className="mt-2 flex items-center gap-2">
+                <TextInput
+                  value={email}
+                  onChange={(v) => setEmail(v)}
+                  placeholder="开发者邮箱"
+                  className="flex-1"
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void runExport();
+                  }}
+                />
+                <Button size="sm" variant="primary" disabled={busy} onClick={() => void runExport()}>
+                  {busy ? "正在打包…" : "导出"}
+                </Button>
+                <Button size="sm" variant="ghost" disabled={busy}
+                  onClick={() => { setExpOpen(false); setHint(""); }}>
+                  取消
+                </Button>
+              </div>
+              {hint ? (
+                <div className="mt-1.5 rounded-[8px] bg-danger-soft px-2.5 py-1.5 text-[12px] text-danger">
+                  {hint}
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
+
         <div className="flex items-center gap-1 border-b border-line">
           {TABS.map((t) => (
             <button type="button"
@@ -100,7 +213,7 @@ export default function AboutDialog({
           ))}
         </div>
 
-        <div className="max-h-[46vh] overflow-y-auto whitespace-pre-wrap text-[12px] leading-6 text-ink">
+        <div className="max-h-[40vh] overflow-y-auto whitespace-pre-wrap text-[12px] leading-6 text-ink">
           {body()}
         </div>
       </div>

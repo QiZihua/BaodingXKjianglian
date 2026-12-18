@@ -1,181 +1,157 @@
-/* 教师端 · 数据源维护（5.5.0 重写：体检 / 预览 / 备份 / 回收站 / 审计）
+/* 教师端 · 数据源维护（6.1 整页重做）
  *
- * ★ 这次重写解决了两个具体抱怨：
+ * 改版理由：旧版是一张「风险清单」——33 张表的行数、6 条永远全中的规则、
+ * 50 行硬上限，老师看得到问题却动不了手。实测用户的库：备份目录 134 个文件
+ * 43.4 MB（库本身只有 408 KB），界面上完全看不见也删不掉；16 条课堂全是
+ * 0 秒；还有一批名单里已经不存在的人留着 70 颗星。
  *
- *   ①「删除了条目 依然存在」—— 真相不是删除没生效，是**后端拒绝了**。
- *      `_protect()` 有保护规则（近 7 天作答、进行中的课堂、含记录的归档、
- *      系统设置…），旧前端完全不知道哪些行受保护：勾上点清理 → 后端
- *      `moved=0, refused=[{reason:"近 7 天数据不可删除"}]` → 列表没变，
- *      而拒绝原因只在页面底部一行小字里。老师看到的就是"我删了它还在"。
- *      现在 `data_rows` 把每行的 `_protected` 原因一起返回：
- *      受保护行勾选框禁用、行淡出、右侧标「受保护」并悬停说明原因；
- *      全选只选可删的；清理后结果走 toast，明确区分"已移入"和"被拒绝"。
- *
- *   ②「界面太简陋」—— 旧版四处是裸 `<Card>` 直接塞文字、表格无内边距、
- *      分段控件是手搓的圆角按钮。这版统一到软件其它页面的语言：
- *      muted 指标卡、Tabs 组件、带 hover 与斑马纹的表格、Empty 空态。
+ * 新版按「老师真正想清什么」分成三个入口：
+ *   ① 按课堂清理 —— 归档快照与课堂记录，空的排前面，可全选
+ *   ② 名单外的人 —— 名单里已经没有、但宠物/作答还留着的人，以及空班级
+ *   ③ 清理旧备份 —— 只留最近 N 份
+ * 三者走同一条链：先备份 → 每行进隔离区（整行存档）→ 删除，可原样恢复。
+ * 强保护只剩「正在进行的课堂」一条 —— 其余靠选中 + 二次确认 + 备份兜底。
  */
 
-import { useCallback, useEffect, useState } from "react";
-import { Badge, Button, Card, Tabs, TextInput } from "@/components/ui/kit";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Badge, Button, Card } from "@/components/ui/kit";
 import Empty from "@/components/ui/Empty";
-import { useToast } from "@/components/ui/feedback";
+import { Drawer, Popconfirm, useToast } from "@/components/ui/feedback";
 import {
-  dataMaintenanceApi, type Finding, type Inventory, type LogItem,
-  type QuarantineItem, type RowItem,
+  dataMaintenanceApi, type BackupsData, type ClassroomData, type CleanItem,
+  type OrphansData, type Overview, type QuarantineItem,
 } from "@/lib/dataMaintenanceApi";
 import { cn } from "@/lib/cn";
 
-const COL_LABELS: Record<string, string> = {
-  id: "ID", klass: "班级", student: "姓名", student_raw: "原始姓名",
-  label: "节次", ts: "时间", started_at: "开始", ended_at: "结束",
-  created_at: "录入时间", reports: "作答数", seen: "在座数", calls: "呼叫数",
-  demo: "演示", qid: "题号", subject: "科目", score: "得分", total: "满分",
-  source: "来源", batch: "批次", updated_at: "更新时间", seat: "机位",
-};
-/** 右对齐的数值列（表格里数字左对齐最难扫） */
-const NUM_COLS = new Set(["id", "reports", "seen", "calls", "qid", "score", "total", "demo", "seat"]);
-
-const colLabel = (c: string) => COL_LABELS[c] || c;
-const fmt = (ts?: number) => (ts ? new Date(ts * 1000).toLocaleString("zh-CN") : "—");
-const cell = (v: unknown) => {
-  if (v === null || v === undefined || v === "") return "—";
-  const s = typeof v === "object" ? JSON.stringify(v) : String(v);
-  return s.length > 42 ? s.slice(0, 42) + "…" : s;
-};
 const fmtSize = (n?: number) => {
   const v = Number(n || 0);
   if (v < 1024) return `${v} B`;
   if (v < 1048576) return `${(v / 1024).toFixed(0)} KB`;
   return `${(v / 1048576).toFixed(1)} MB`;
 };
-
-const SUBS = [
-  { key: "scan", label: "风险清单" },
-  { key: "trash", label: "回收站" },
-  { key: "log", label: "审计日志" },
-];
+const fmtDay = (ts?: number) => {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000);
+  const p = (x: number) => String(x).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const fmtDur = (s?: number) => {
+  const v = Math.max(0, Number(s || 0));
+  if (!v) return "0 秒";
+  if (v < 60) return `${v} 秒`;
+  const m = Math.floor(v / 60);
+  return `${m} 分 ${v % 60} 秒`;
+};
+const key = (k: string, s: string) => `${k}\u0001${s}`;
 
 export default function DataMaintenancePanel() {
   const toast = useToast();
-  const [inv, setInv] = useState<Inventory | null>(null);
-  const [findings, setFindings] = useState<Finding[]>([]);
-  const [kind, setKind] = useState("");
-  const [rows, setRows] = useState<RowItem[]>([]);
-  const [columns, setColumns] = useState<string[]>([]);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [reason, setReason] = useState("");
-  const [sub, setSub] = useState<string>("scan");
-  const [trash, setTrash] = useState<QuarantineItem[]>([]);
-  const [logs, setLogs] = useState<LogItem[]>([]);
-  const [purgeId, setPurgeId] = useState<number | null>(null);
-  const [confirm, setConfirm] = useState("");
+  const [ov, setOv] = useState<Overview | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const loadRows = useCallback(async (k: string, preserve = false) => {
-    if (!k) {
-      setRows([]);
-      setColumns([]);
-      return;
-    }
+  const [drawer, setDrawer] = useState<"" | "classroom" | "orphans" | "trash" | "log">("");
+  const [cls, setCls] = useState<ClassroomData | null>(null);
+  const [orp, setOrp] = useState<OrphansData | null>(null);
+  const [trash, setTrash] = useState<QuarantineItem[]>([]);
+  const [logs, setLogs] = useState<{ id: number; action: string; detail: unknown; createdAt: number }[]>([]);
+
+  const [pArch, setPArch] = useState<Set<number>>(new Set());
+  const [pLes, setPLes] = useState<Set<number>>(new Set());
+  const [pPerson, setPPerson] = useState<Set<string>>(new Set());
+  const [pClass, setPClass] = useState<Set<string>>(new Set());
+
+  const [bkOpen, setBkOpen] = useState(false);
+  const [bk, setBk] = useState<BackupsData | null>(null);
+  const [keep, setKeep] = useState(10);
+
+  const load = useCallback(async () => {
     try {
-      const r = await dataMaintenanceApi.rows(k);
-      const items = r.items || [];
-      setRows(items);
-      setColumns(r.columns || []);
-      if (!preserve) {
-        setSelected(new Set());
-      } else {
-        // 只保留「仍存在且仍可删」的勾选，避免勾着被保护行去点清理
-        setSelected((prev) => new Set(
-          [...prev].filter((id) => items.some((x) => Number(x.id) === id && !x._protected)),
-        ));
-      }
+      setOv(await dataMaintenanceApi.overview());
     } catch (e) {
-      toast.push({ message: (e as Error).message || "读取记录失败", tone: "danger" });
+      toast.push({ message: (e as Error).message || "读取失败", tone: "danger" });
     }
   }, [toast]);
 
-  const load = useCallback(async (opts?: { silent?: boolean; preserve?: boolean }) => {
-    const silent = !!opts?.silent;
-    const preserve = !!opts?.preserve;
-    if (!silent) setBusy(true);
-    try {
-      const [i, s, q, l] = await Promise.all([
-        dataMaintenanceApi.inventory(), dataMaintenanceApi.scan(),
-        dataMaintenanceApi.quarantineList(), dataMaintenanceApi.log(),
-      ]);
-      setInv(i);
-      setFindings(s.findings || []);
-      setTrash(q.items || []);
-      setLogs(l.items || []);
-      if (preserve) {
-        await loadRows(kind, true);
-      } else {
-        const first = (s.findings || []).find((f) => f.actionable && f.count > 0);
-        const k = first?.type || kind || "";
-        setKind(k);
-        await loadRows(k);
-      }
-    } catch (e) {
-      if (!silent) toast.push({ message: (e as Error).message || "体检失败", tone: "danger" });
-    } finally {
-      if (!silent) setBusy(false);
-    }
-  }, [kind, loadRows, toast]);
+  useEffect(() => { void load(); }, [load]);
 
-  useEffect(() => { void load(); }, []);
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      if (!busy && document.visibilityState === "visible") {
-        void load({ silent: true, preserve: true });
-      }
-    }, 5000);
-    return () => window.clearInterval(id);
-  }, [busy, load]);
-
-  const backup = async () => {
-    setBusy(true);
+  /* ------------------------------------------------------------- 抽屉数据 */
+  const openClassroom = async () => {
+    setDrawer("classroom");
+    setPArch(new Set()); setPLes(new Set());
+    try { setCls(await dataMaintenanceApi.classroom()); } catch { /* 首屏已兜过 */ }
+  };
+  const openOrphans = async () => {
+    setDrawer("orphans");
+    setPPerson(new Set()); setPClass(new Set());
+    try { setOrp(await dataMaintenanceApi.orphans()); } catch { /* 同上 */ }
+  };
+  const openTrash = async () => {
+    setDrawer("trash");
     try {
-      const r = await dataMaintenanceApi.backup();
-      toast.push({ message: `已备份到 ${r.path}`, detail: fmtSize(r.size), tone: "ok" });
-    } catch (e) {
-      toast.push({ message: (e as Error).message || "备份失败", tone: "danger" });
-    } finally {
-      setBusy(false);
-    }
+      const r = await dataMaintenanceApi.quarantineList("active");
+      setTrash(r.items || []);
+    } catch { /* 同上 */ }
+  };
+  const openLog = async () => {
+    setDrawer("log");
+    try {
+      const r = await dataMaintenanceApi.log();
+      setLogs((r.items || []) as never);
+    } catch { /* 同上 */ }
+  };
+  const openBackups = async () => {
+    setBkOpen(true);
+    try {
+      const r = await dataMaintenanceApi.backups();
+      setBk(r);
+      setKeep(r.keepDefault || 10);
+    } catch { /* 同上 */ }
   };
 
-  const quarantine = async () => {
-    if (!selected.size) return;
-    if (selected.size > 10 && !reason.trim()) {
-      toast.push({ message: "一次清理超过 10 条，请先填写清理原因", tone: "warn" });
-      return;
-    }
+  /* --------------------------------------------------------------- 选择 */
+  const toggleSet = <T,>(set: Set<T>, v: T) => {
+    const n = new Set(set);
+    if (n.has(v)) n.delete(v); else n.add(v);
+    return n;
+  };
+
+  const archEmpty = useMemo(
+    () => (cls?.archives || []).filter((a) => a.empty), [cls]);
+  const archBusy = useMemo(
+    () => (cls?.archives || []).filter((a) => !a.empty), [cls]);
+
+  const items: CleanItem[] = useMemo(() => {
+    const out: CleanItem[] = [];
+    pArch.forEach((id) => out.push({ kind: "archive", id }));
+    pLes.forEach((id) => out.push({ kind: "lesson", id }));
+    pPerson.forEach((k) => {
+      const [klass, student] = k.split("\u0001");
+      out.push({ kind: "orphan_person", klass, student });
+    });
+    pClass.forEach((klass) => out.push({ kind: "orphan_class", klass }));
+    return out;
+  }, [pArch, pLes, pPerson, pClass]);
+
+  const runClean = async (reason: string) => {
+    if (!items.length || busy) return;
     setBusy(true);
     try {
-      const items = Array.from(selected).map((id) => ({ type: kind, refId: id }));
-      const r = await dataMaintenanceApi.quarantine(items, reason);
-      const moved = r.moved?.length ?? 0;
-      const refused = (r.refused as { reason?: string }[]) || [];
-      if (moved > 0) {
+      const r = await dataMaintenanceApi.clean(items, reason);
+      const refused = (r.refused || []).length;
+      toast.push({
+        message: refused
+          ? `清掉 ${r.total} 行，${refused} 项没动（原因见下）`
+          : `已清掉 ${r.total} 行，可随时恢复`,
+        tone: refused ? "warn" : "ok",
+      });
+      if (refused) {
         toast.push({
-          message: `已移入回收站 ${moved} 条`,
-          detail: `备份：${r.backup?.path || "—"}`,
-          tone: "ok",
+          message: (r.refused || []).map((x) => x.reason).join("；"),
+          tone: "warn",
         });
       }
-      if (refused.length) {
-        // ★ 这条以前只写在页面底部小字里 —— 现在必须显式告诉老师为什么没删掉
-        const why = [...new Set(refused.map((x) => String(x.reason || "不允许清理")))];
-        toast.push({
-          message: `${refused.length} 条被拒绝：${why.join("；")}`,
-          tone: moved > 0 ? "warn" : "danger",
-        });
-      }
-      setReason("");
-      setSelected(new Set());
-      await load({ preserve: true });
+      setDrawer("");
+      await load();
     } catch (e) {
       toast.push({ message: (e as Error).message || "清理失败", tone: "danger" });
     } finally {
@@ -183,347 +159,475 @@ export default function DataMaintenancePanel() {
     }
   };
 
-  const restore = async (id: number) => {
-    setBusy(true);
+  const restore = async (ids: number[]) => {
     try {
-      const r = await dataMaintenanceApi.restore([id]);
-      toast.push({ message: `已恢复 ${r.restored.length} 条`, tone: "ok" });
-      await load({ preserve: true });
+      const r = await dataMaintenanceApi.restore(ids);
+      toast.push({ message: `恢复 ${r.restored.length} 条`, tone: "ok" });
+      await openTrash();
+      await load();
     } catch (e) {
       toast.push({ message: (e as Error).message || "恢复失败", tone: "danger" });
-    } finally {
-      setBusy(false);
     }
   };
 
-  const purge = async (id: number) => {
-    if (confirm !== "PURGE") {
-      toast.push({ message: "请输入 PURGE 确认永久删除", tone: "warn" });
-      return;
-    }
-    setBusy(true);
+  const purge = async (ids: number[]) => {
     try {
-      await dataMaintenanceApi.purge([id], "PURGE");
-      setPurgeId(null);
-      setConfirm("");
-      toast.push({ message: "已永久删除，不可恢复", tone: "ok" });
-      await load({ preserve: true });
+      await dataMaintenanceApi.purge(ids, "PURGE");
+      toast.push({ message: "已彻底删除", tone: "ok" });
+      await openTrash();
+      await load();
     } catch (e) {
       toast.push({ message: (e as Error).message || "删除失败", tone: "danger" });
+    }
+  };
+
+  const prune = async () => {
+    if (!bk || busy) return;
+    setBusy(true);
+    try {
+      const r = await dataMaintenanceApi.pruneBackups(keep);
+      toast.push({
+        message: r.deleted
+          ? `删掉 ${r.deleted} 份，腾出 ${fmtSize(r.freed)}`
+          : "没有可删的备份",
+        tone: "ok",
+      });
+      setBkOpen(false);
+      await load();
+    } catch (e) {
+      toast.push({ message: (e as Error).message || "清理失败", tone: "danger" });
     } finally {
       setBusy(false);
     }
   };
 
-  const active = findings.find((f) => f.type === kind) || null;
-  const totalRisk = findings.reduce((n, f) => n + (f.actionable ? f.count : 0), 0);
-  const deletable = rows.filter((r) => !r._protected);
-  const protectedCount = rows.length - deletable.length;
-  const allChosen = deletable.length > 0 && selected.size === deletable.length;
+  const c = ov?.classroom;
+  const o = ov?.orphans;
 
-  const toggle = (id: number) => {
-    const next = new Set(selected);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelected(next);
-  };
+  const metric = (label: string, value: string, hint: string, tone?: "warn" | "danger") => (
+    <Card className="px-4 py-3">
+      <div className="text-[12px] text-ink-faint">{label}</div>
+      <div className={cn("mt-1 text-[20px] font-semibold tabular-nums",
+        tone === "warn" && "text-warn", tone === "danger" && "text-danger")}>{value}</div>
+      <div className="mt-0.5 text-[12px] text-ink-faint">{hint}</div>
+    </Card>
+  );
 
-  const shownCols = columns.slice(0, 6);
+  const entry = (
+    title: string, desc: string, count: string, cta: string,
+    onClick: () => void, tone?: "warn" | "danger",
+  ) => (
+    <Card className="flex flex-col gap-3 px-4 py-4">
+      <div className="text-[13px] font-semibold">{title}</div>
+      <div className="min-h-[36px] text-[12px] leading-relaxed text-ink-sub">{desc}</div>
+      <div className="flex items-center justify-between gap-3">
+        <span className={cn("text-[12px] tabular-nums text-ink-faint",
+          tone === "warn" && "text-warn", tone === "danger" && "text-danger")}>{count}</span>
+        <Button size="sm" variant="secondary" onClick={onClick}>{cta}</Button>
+      </div>
+    </Card>
+  );
 
   return (
-    <div className="flex flex-col gap-4 text-[12px]">
-      {/* ---------------- 顶部：标题 + 操作 ---------------- */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold">数据源维护</h2>
-          <p className="mt-0.5 text-[12px] text-ink-faint">
-            体检只读，清理前自动备份；移入回收站可恢复，永久删除需输入 PURGE
-          </p>
-        </div>
-        <Badge tone="ok" className="ml-1">每 5 秒自动刷新</Badge>
-        <div className="ml-auto flex gap-2">
-          <Button size="sm" disabled={busy} onClick={() => void backup()}>导出备份</Button>
-          <Button size="sm" variant="warn" disabled={busy} onClick={() => void load()}>
-            重新体检
-          </Button>
-        </div>
-      </div>
-
-      {/* ---------------- 指标 ---------------- */}
+    <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Metric label="数据库体积" value={fmtSize(inv?.size)} hint={inv?.path || "—"} small />
-        <Metric label="表 / 总行数" value={`${inv?.tables?.length ?? 0} / ${inv?.totalRows ?? 0}`} hint="本次体检口径" />
-        <Metric label="可清理风险" value={String(totalRisk)} hint="仅统计可操作的类别" tone={totalRisk > 0 ? "warn" : "ok"} />
-        <Metric label="回收站待处理" value={String(trash.length)} hint="可恢复或永久删除" />
+        {metric("成绩库", fmtSize(ov?.db.size),
+          ov ? `${ov.db.tables} 张表 · ${ov.db.rows} 行` : "读取中…")}
+        {metric("课堂与归档", String(c?.archives ?? "—"),
+          c ? `${c.archives} 份归档 · ${c.lessons} 条课堂` : "读取中…")}
+        {metric("备份占用", fmtSize(ov?.backups.size),
+          ov ? `${ov.backups.count} 份` : "读取中…",
+          (ov?.backups.count || 0) > 20 ? "warn" : undefined)}
+        {metric("回收站", String(ov?.trash ?? "—"),
+          "可随时恢复", ov?.trash ? "warn" : undefined)}
       </div>
 
-      <Tabs tabs={SUBS} active={sub} onChange={setSub} />
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+        {entry(
+          "按课堂清理",
+          "删掉用不上的归档快照与课堂记录。删归档会连带删掉对应那节课；删课堂只删这一条记录，不动归档。",
+          c ? `归档 ${c.archives} 份（空 ${c.archivesEmpty}）· 课堂 ${c.lessons} 条（0 秒 ${c.lessonsZero}）` : "读取中…",
+          "打开", () => void openClassroom(),
+          c?.archivesEmpty ? "warn" : undefined,
+        )}
+        {entry(
+          "名单外的人",
+          "名单里已经删掉、但宠物星币或作答还留着的人；以及名单里一个人都没有的空班级。",
+          o ? `${o.people} 人（${o.peopleStars} 星）· 空班级 ${o.emptyClasses} 个` : "读取中…",
+          "打开", () => void openOrphans(),
+          o?.people ? "warn" : undefined,
+        )}
+        {entry(
+          "清理旧备份",
+          "每次清理前都会自动留一份备份。备份只增不减，攒多了会明显占地方。",
+          ov ? `${ov.backups.count} 份 · ${fmtSize(ov.backups.size)}` : "读取中…",
+          "查看", () => void openBackups(),
+          (ov?.backups.count || 0) > 20 ? "warn" : undefined,
+        )}
+      </div>
 
-      {/* ---------------- 风险清单 ---------------- */}
-      {sub === "scan" ? (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap gap-1.5">
-            {findings.map((f) => {
-              const on = kind === f.type;
-              const empty = f.count === 0;
-              return (
-                <button
-                  key={f.type}
-                  type="button"
-                  aria-pressed={on}
-                  disabled={busy}
-                  onClick={() => { setKind(f.type); void loadRows(f.type); }}
-                  className={cn(
-                    "rounded-full border px-2.5 py-1 text-[12px] transition-colors dur-fast",
-                    on
-                      ? "border-brand bg-brand-soft text-brand-dark"
-                      : "border-line text-ink-sub hover:border-brand/40 hover:text-ink",
-                    empty && !on && "opacity-55",
-                  )}
-                  title={f.actionable ? "可清理" : "只提示、不提供清理"}
-                >
-                  {f.label}
-                  <span className="ml-1 tnum opacity-75">{f.count}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {active && !active.actionable ? (
-            <div className="rounded-[8px] border border-line bg-card-alt px-3 py-2 text-[12px] leading-[1.7] text-ink-sub">
-              这一类只做提示、不提供一键清理（避免误删名单）。需要处理时请在「名单」里手工修改。
-            </div>
-          ) : null}
-
-          {protectedCount > 0 ? (
-            <div className="rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[12px] leading-[1.7] text-warn">
-              本页 {protectedCount} 条受保护，<b>不能清理</b>：近 7 天作答、进行中的课堂、
-              含记录的归档、班级簿与系统设置都会保留。受保护行的勾选框已置灰，悬停可看原因。
-            </div>
-          ) : null}
-
-          <div className="overflow-hidden rounded-[12px] border border-line bg-card">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[12px]">
-                <thead className="bg-card-alt text-[11px] text-ink-sub">
-                  <tr>
-                    <th className="w-9 px-3 py-2">
-                      <input
-                        type="checkbox"
-                        aria-label="全选可清理项"
-                        checked={allChosen}
-                        disabled={!deletable.length}
-                        onChange={() => setSelected(
-                          allChosen ? new Set() : new Set(deletable.map((r) => Number(r.id))),
-                        )}
-                      />
-                    </th>
-                    {shownCols.map((c) => (
-                      <th key={c} className={cn("px-3 py-2 font-medium", NUM_COLS.has(c) && "text-right")}>
-                        {colLabel(c)}
-                      </th>
-                    ))}
-                    <th className="px-3 py-2 font-medium">状态</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r, i) => {
-                    const why = String(r._protected || "");
-                    const on = selected.has(Number(r.id));
-                    return (
-                      <tr
-                        key={String(r.id)}
-                        className={cn(
-                          "border-t border-line transition-colors dur-fast",
-                          why ? "bg-card-alt/40 text-ink-faint" : "hover:bg-card-alt",
-                          i % 2 === 1 && !why && "bg-card-alt/30",
-                        )}
-                      >
-                        <td className="px-3 py-2">
-                          <input
-                            type="checkbox"
-                            checked={on}
-                            disabled={!!why || busy}
-                            onChange={() => toggle(Number(r.id))}
-                            aria-label={why ? `受保护：${why}` : "选择此行"}
-                          />
-                        </td>
-                        {shownCols.map((c) => (
-                          <td key={c} className={cn("px-3 py-2", NUM_COLS.has(c) && "text-right tnum")}>
-                            {cell(r[c])}
-                          </td>
-                        ))}
-                        <td className="px-3 py-2">
-                          {why ? (
-                            <span title={why}>
-                              <Badge tone="muted">受保护</Badge>
-                            </span>
-                          ) : (
-                            <Badge tone="warn">可清理</Badge>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {!rows.length ? (
-                    <tr>
-                      <td colSpan={shownCols.length + 2} className="py-10 text-center text-ink-sub">
-                        这一类没有风险记录
-                      </td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* 底部操作条：把「能删几条 / 几条受保护」说清楚 */}
-          <div className="flex flex-wrap items-center gap-2 rounded-[12px] border border-line bg-card px-3 py-2.5">
-            <TextInput
-              value={reason}
-              onChange={setReason}
-              placeholder="清理原因（超过 10 条必填）"
-              className="h-8 w-[220px] text-[12px]"
-              ariaLabel="清理原因"
-            />
-            <Button
-              size="sm"
-              variant="warn"
-              disabled={busy || !selected.size}
-              onClick={() => void quarantine()}
-            >
-              移入回收站 {selected.size ? `(${selected.size})` : ""}
-            </Button>
-            <span className="text-[12px] text-ink-faint">
-              已选 <b className="tnum text-ink-sub">{selected.size}</b> 条
-              {protectedCount > 0 ? ` · 本页 ${protectedCount} 条受保护不可选` : ""}
-              {" · "}清理前自动备份
-            </span>
-          </div>
+      <Card className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-[12px] text-ink-faint">
+        <span className="font-medium text-ink-sub">保护规则</span>
+        <span>正在进行的课堂不会被删</span>
+        <span>·</span>
+        <span>每次清理前自动备份</span>
+        <span>·</span>
+        <span>删掉的内容进回收站，可原样恢复</span>
+        <div className="ml-auto flex gap-1">
+          <Button size="sm" variant="ghost" onClick={() => void openTrash()}>
+            回收站{ov?.trash ? `（${ov.trash}）` : ""}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => void openLog()}>操作记录</Button>
         </div>
-      ) : null}
+      </Card>
 
-      {/* ---------------- 回收站 ---------------- */}
-      {sub === "trash" ? (
-        <div className="flex flex-col gap-2">
-          {trash.map((t) => (
-            <Card key={t.id} className="px-3.5 py-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="muted">{t.table}</Badge>
-                <span className="tnum text-ink-sub">#{t.refId}</span>
-                <span className="text-ink">{t.klass || "—"} · {t.student || "—"}</span>
-                <span className="text-[12px] text-ink-faint">{fmt(t.deletedAt)}</span>
-                {t.reason ? (
-                  <span className="rounded-[8px] bg-card-alt px-1.5 py-0.5 text-[11px] text-ink-sub">
-                    {t.reason}
-                  </span>
-                ) : null}
-                <div className="ml-auto flex gap-2">
-                  <Button size="sm" disabled={busy} onClick={() => void restore(t.id)}>恢复</Button>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    disabled={busy}
-                    onClick={() => { setPurgeId(t.id); setConfirm(""); }}
-                  >
-                    永久删除
-                  </Button>
+      {/* -------------------------------------------------- 抽屉：按课堂清理 */}
+      <Drawer
+        open={drawer === "classroom"}
+        onClose={() => setDrawer("")}
+        title="按课堂清理"
+        subtitle="勾选要删掉的归档与课堂，删掉后可在回收站恢复"
+        width={496}
+        footer={
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[12px] text-ink-faint">
+              已选 {pArch.size + pLes.size} 项
+            </span>
+            <Popconfirm
+              title={`删掉选中的 ${pArch.size + pLes.size} 项？`}
+              description="会先自动备份一份，删掉的内容进回收站。"
+              okText="清理"
+              danger
+              disabled={!pArch.size && !pLes.size}
+              onConfirm={() => void runClean("按课堂清理")}
+            >
+              <Button size="sm" variant="danger"
+                disabled={(!pArch.size && !pLes.size) || busy}>
+                清理选中项
+              </Button>
+            </Popconfirm>
+          </div>
+        }
+      >
+        {!cls ? <Empty title="读取中…" /> : (
+          <div className="flex flex-col gap-4">
+            <section>
+              <div className="mb-2 flex items-center justify-between">
+                <div className="text-[12px] font-medium text-ink-sub">
+                  归档快照 {cls.archives.length} 份
+                  {archEmpty.length ? `（${archEmpty.length} 份是空的）` : ""}
+                </div>
+                <Button size="sm" variant="ghost"
+                  onClick={() => setPArch(
+                    pArch.size === archEmpty.length ? new Set() : new Set(archEmpty.map((a) => a.id)))}>
+                  {pArch.size === archEmpty.length && archEmpty.length ? "取消全选" : "全选空归档"}
+                </Button>
+              </div>
+              <div className="flex flex-col gap-1">
+                {archBusy.length > 0 && (
+                  <div className="text-[12px] text-ink-faint">含记录 {archBusy.length} 份（删掉会一起丢掉那节课的作答）</div>
+                )}
+                {cls.archives.map((a) => (
+                  <label key={a.id}
+                    className={cn("flex cursor-pointer items-center gap-3 rounded-[8px] border border-line px-3 py-2",
+                      pArch.has(a.id) && "border-brand bg-brand-soft/60")}>
+                    <input type="checkbox" className="accent-[var(--color-brand)]"
+                      checked={pArch.has(a.id)}
+                      onChange={() => setPArch(toggleSet(pArch, a.id))} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px]">
+                        {a.label || `归档 #${a.id}`}
+                      </span>
+                      <span className="text-[12px] text-ink-faint">
+                        {fmtDay(a.ts)} · 作答 {a.reports} · 在座 {a.seen} · 呼叫 {a.calls}
+                      </span>
+                    </span>
+                    {a.empty && <Badge tone="ok">空</Badge>}
+                  </label>
+                ))}
+                {!cls.archives.length && <Empty title="没有归档快照" />}
+              </div>
+            </section>
+
+            <section>
+              <div className="mb-2 flex items-center justify-between">
+                <div className="text-[12px] font-medium text-ink-sub">
+                  课堂记录 {cls.lessons.length} 条
+                  {cls.counts.lessonsZero ? `（${cls.counts.lessonsZero} 条 0 秒）` : ""}
+                </div>
+                <Button size="sm" variant="ghost"
+                  onClick={() => {
+                    const zero = cls.lessons.filter((x) => x.endedAt && !x.seconds && !x.running);
+                    setPLes(pLes.size === zero.length ? new Set() : new Set(zero.map((x) => x.id)));
+                  }}>
+                  全选 0 秒记录
+                </Button>
+              </div>
+              <div className="flex flex-col gap-1">
+                {cls.lessons.map((x) => (
+                  <label key={x.id}
+                    className={cn("flex items-center gap-3 rounded-[8px] border border-line px-3 py-2",
+                      x.running ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+                      pLes.has(x.id) && "border-brand bg-brand-soft/60")}>
+                    <input type="checkbox" className="accent-[var(--color-brand)]"
+                      disabled={x.running}
+                      checked={pLes.has(x.id)}
+                      onChange={() => setPLes(toggleSet(pLes, x.id))} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px]">
+                        {x.klass ? `${x.klass} 班` : "未记班级"}
+                        {x.label ? ` · ${x.label}` : ""}
+                      </span>
+                      <span className="text-[12px] text-ink-faint">
+                        {fmtDay(x.startedAt)} · {fmtDur(x.seconds)} · 作答 {x.reports}
+                      </span>
+                    </span>
+                    {x.running && <Badge tone="warn">进行中</Badge>}
+                  </label>
+                ))}
+                {!cls.lessons.length && <Empty title="没有课堂记录" />}
+              </div>
+            </section>
+
+            <div className="rounded-[8px] bg-card-alt px-3 py-2 text-[12px] leading-relaxed text-ink-faint">
+              删归档会连带删掉「这次归档对应的那节课」，两份记录一起进回收站；
+              删课堂只删这一条，不动归档。
+            </div>
+          </div>
+        )}
+      </Drawer>
+
+      {/* -------------------------------------------------- 抽屉：名单外的人 */}
+      <Drawer
+        open={drawer === "orphans"}
+        onClose={() => setDrawer("")}
+        title="名单外的人"
+        subtitle="名单里已经删掉、但数据还留着的人与空班级"
+        width={496}
+        footer={
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[12px] text-ink-faint">
+              已选 {pPerson.size + pClass.size} 项
+            </span>
+            <Popconfirm
+              title={`清掉选中的 ${pPerson.size + pClass.size} 项？`}
+              description="会先自动备份，删掉的内容进回收站。"
+              okText="清理"
+              danger
+              disabled={!pPerson.size && !pClass.size}
+              onConfirm={() => void runClean("名单外清理")}
+            >
+              <Button size="sm" variant="danger"
+                disabled={(!pPerson.size && !pClass.size) || busy}>
+                清理选中项
+              </Button>
+            </Popconfirm>
+          </div>
+        }
+      >
+        {!orp ? <Empty title="读取中…" /> : (
+          <div className="flex flex-col gap-4">
+            <section>
+              <div className="mb-2 flex items-center justify-between">
+                <div className="text-[12px] font-medium text-ink-sub">
+                  名单里找不到的人 {orp.people.length} 个
+                </div>
+                <Button size="sm" variant="ghost"
+                  onClick={() => setPPerson(
+                    pPerson.size === orp.people.length
+                      ? new Set()
+                      : new Set(orp.people.map((p) => key(p.klass, p.student))))}>
+                  {pPerson.size === orp.people.length && orp.people.length ? "取消全选" : "全选"}
+                </Button>
+              </div>
+              <div className="flex flex-col gap-1">
+                {orp.people.map((p) => {
+                  const k = key(p.klass, p.student);
+                  return (
+                    <label key={k}
+                      className={cn("flex cursor-pointer items-center gap-3 rounded-[8px] border border-line px-3 py-2",
+                        pPerson.has(k) && "border-brand bg-brand-soft/60")}>
+                      <input type="checkbox" className="accent-[var(--color-brand)]"
+                        checked={pPerson.has(k)}
+                        onChange={() => setPPerson(toggleSet(pPerson, k))} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px]">{p.klass} 班 · {p.student}</span>
+                        <span className="text-[12px] text-ink-faint">
+                          {p.stars} 星 · 账本 {p.ledger} 条 · 作答 {p.attempts + p.reports} 条
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+                {!orp.people.length && <Empty title="没有名单外的人" />}
+              </div>
+            </section>
+
+            <section>
+              <div className="mb-2 flex items-center justify-between">
+                <div className="text-[12px] font-medium text-ink-sub">
+                  名单里一个人都没有的班 {orp.counts.emptyClasses} 个
                 </div>
               </div>
-              {purgeId === t.id ? (
-                <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
-                  <span className="text-[12px] text-danger">永久删除不可恢复，输入 PURGE 确认：</span>
-                  <TextInput
-                    value={confirm}
-                    onChange={setConfirm}
-                    placeholder="PURGE"
-                    className="h-8 w-[140px] text-[12px]"
-                    ariaLabel="输入 PURGE 确认"
-                  />
-                  <Button size="sm" variant="danger" disabled={busy} onClick={() => void purge(t.id)}>
-                    确认删除
-                  </Button>
-                  <Button size="sm" disabled={busy} onClick={() => setPurgeId(null)}>取消</Button>
-                </div>
-              ) : null}
-            </Card>
-          ))}
-          {!trash.length ? (
-            <Empty title="回收站是空的" hint="在「风险清单」里移入的记录会出现在这里，可随时恢复" />
-          ) : null}
-        </div>
-      ) : null}
-
-      {/* ---------------- 审计日志 ---------------- */}
-      {sub === "log" ? (
-        <div className="overflow-hidden rounded-[12px] border border-line bg-card">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-[12px]">
-              <thead className="bg-card-alt text-[11px] text-ink-sub">
-                <tr>
-                  <th className="px-3 py-2 font-medium">时间</th>
-                  <th className="px-3 py-2 font-medium">操作</th>
-                  <th className="px-3 py-2 font-medium">详情</th>
-                  <th className="px-3 py-2 font-medium">操作人</th>
-                </tr>
-              </thead>
-              <tbody>
-                {logs.map((l, i) => (
-                  <tr
-                    key={l.id}
-                    className={cn("border-t border-line", i % 2 === 1 && "bg-card-alt/30")}
-                  >
-                    <td className="whitespace-nowrap px-3 py-2 tnum text-ink-sub">{fmt(l.createdAt)}</td>
-                    <td className="px-3 py-2">{l.action}</td>
-                    <td className="px-3 py-2 text-ink-sub" title={String(l.detail || "")}>
-                      {cell(l.detail)}
-                    </td>
-                    <td className="px-3 py-2 text-ink-sub">{l.operator || "—"}</td>
-                  </tr>
+              <div className="flex flex-col gap-1">
+                {orp.classes.filter((x) => x.orphan).map((x) => (
+                  <label key={x.klass}
+                    className={cn("flex cursor-pointer items-center gap-3 rounded-[8px] border border-line px-3 py-2",
+                      pClass.has(x.klass) && "border-brand bg-brand-soft/60")}>
+                    <input type="checkbox" className="accent-[var(--color-brand)]"
+                      checked={pClass.has(x.klass)}
+                      onChange={() => setPClass(toggleSet(pClass, x.klass))} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px]">{x.klass} 班</span>
+                      <span className="text-[12px] text-ink-faint">
+                        任务 {x.tasks} · 课堂 {x.lessons} · 进度 {x.progress}
+                      </span>
+                    </span>
+                  </label>
                 ))}
-                {!logs.length ? (
-                  <tr>
-                    <td colSpan={4} className="py-10 text-center text-ink-sub">还没有操作记录</td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
+                {!orp.counts.emptyClasses && <Empty title="没有空班级" />}
+              </div>
+            </section>
+
+            <div className="rounded-[8px] bg-card-alt px-3 py-2 text-[12px] leading-relaxed text-ink-faint">
+              清空班级会把它的课堂任务、讲课进度和这个班里的人一起带走 ——
+              班都不存在了，这些数据再留着也没人认领。班名册里也会一并摘掉。
+            </div>
           </div>
-        </div>
-      ) : null}
-
-      <p className="text-[11px] leading-[1.7] text-ink-faint">
-        保护规则：进行中的课堂、近 7 天作答、含记录的归档、班级簿与系统设置不可删除。
-        清理一律先做在线备份（SQLite backup API，不锁读写）。
-      </p>
-    </div>
-  );
-}
-
-function Metric({
-  label, value, hint, small, tone,
-}: {
-  label: string;
-  value: string;
-  hint: string;
-  small?: boolean;
-  tone?: "ok" | "warn";
-}) {
-  return (
-    <div className="rounded-[12px] bg-muted px-3.5 py-2.5">
-      <div className="text-[11px] text-ink-faint">{label}</div>
-      <div
-        className={cn(
-          "mt-0.5 font-semibold tnum",
-          small ? "text-[13px]" : "text-[20px]",
-          tone === "warn" && "text-warn",
-          tone === "ok" && "text-ok",
         )}
-        title={value}
+      </Drawer>
+
+      {/* ------------------------------------------------------ 抽屉：回收站 */}
+      <Drawer
+        open={drawer === "trash"}
+        onClose={() => setDrawer("")}
+        title="回收站"
+        subtitle="删掉的内容都在这里，可以原样恢复"
+        width={560}
       >
-        <span className="block truncate">{value}</span>
-      </div>
-      <div className="mt-0.5 truncate text-[11px] text-ink-faint" title={hint}>{hint}</div>
+        <div className="flex flex-col gap-1">
+          {trash.map((t) => (
+            <div key={t.id}
+              className="flex items-center gap-3 rounded-[8px] border border-line px-3 py-2">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px]">
+                  {t.table}{t.klass ? ` · ${t.klass}` : ""}{t.student ? ` · ${t.student}` : ""}
+                </span>
+                <span className="text-[12px] text-ink-faint">
+                  {fmtDay(t.deletedAt)} · {t.reason || "手动清理"}
+                </span>
+              </span>
+              <Button size="sm" variant="ghost" onClick={() => void restore([t.id])}>恢复</Button>
+              <Popconfirm title="彻底删除这条？" description="彻底删除后无法恢复。"
+                okText="彻底删除" danger onConfirm={() => void purge([t.id])}>
+                <Button size="sm" variant="ghost">删除</Button>
+              </Popconfirm>
+            </div>
+          ))}
+          {!trash.length && <Empty title="回收站是空的" />}
+        </div>
+      </Drawer>
+
+      {/* ------------------------------------------------------ 抽屉：操作记录 */}
+      <Drawer
+        open={drawer === "log"}
+        onClose={() => setDrawer("")}
+        title="操作记录"
+        subtitle="最近 100 条数据维护动作"
+        width={560}
+      >
+        <div className="flex flex-col gap-1">
+          {logs.map((l) => (
+            <div key={l.id} className="rounded-[8px] border border-line px-3 py-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px]">{l.action}</span>
+                <span className="text-[12px] text-ink-faint">{fmtDay(l.createdAt)}</span>
+              </div>
+              <div className="mt-0.5 break-all text-[12px] text-ink-faint">
+                {typeof l.detail === "object" ? JSON.stringify(l.detail) : String(l.detail)}
+              </div>
+            </div>
+          ))}
+          {!logs.length && <Empty title="还没有操作记录" />}
+        </div>
+      </Drawer>
+
+      {/* -------------------------------------------------- 弹窗：清理旧备份 */}
+      {bkOpen && (
+        <>
+          <div className="fixed inset-0 z-[var(--z-drawer-mask)] scrim-base"
+            onClick={() => !busy && setBkOpen(false)} />
+          <div className="fixed left-1/2 top-1/2 z-[var(--z-drawer)] w-[min(100vw-32px,600px)] -translate-x-1/2 -translate-y-1/2">
+            <Card className="px-5 py-4">
+              <div className="text-[14px] font-semibold">清理旧备份</div>
+              <div className="mt-1 text-[12px] text-ink-faint">
+                保留最近几份，更早的删掉。只删备份，不碰成绩库。
+              </div>
+
+              <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-[8px] bg-card-alt py-2">
+                  <div className="text-[12px] text-ink-faint">现有</div>
+                  <div className="mt-0.5 text-[15px] font-semibold tabular-nums">
+                    {bk?.count ?? "—"} 份
+                  </div>
+                  <div className="text-[12px] text-ink-faint">{fmtSize(bk?.size)}</div>
+                </div>
+                <div className="rounded-[8px] bg-ok-soft py-2">
+                  <div className="text-[12px] text-ink-faint">保留</div>
+                  <div className="mt-0.5 text-[15px] font-semibold tabular-nums">
+                    {Math.min(keep, bk?.count ?? 0)} 份
+                  </div>
+                  <div className="text-[12px] text-ink-faint">
+                    {fmtSize((bk?.items || []).slice(0, keep).reduce((s, x) => s + x.size, 0))}
+                  </div>
+                </div>
+                <div className="rounded-[8px] bg-danger-soft py-2">
+                  <div className="text-[12px] text-ink-faint">删除</div>
+                  <div className="mt-0.5 text-[15px] font-semibold tabular-nums">
+                    {Math.max(0, (bk?.count ?? 0) - keep)} 份
+                  </div>
+                  <div className="text-[12px] text-ink-faint">
+                    {fmtSize((bk?.items || []).slice(keep).reduce((s, x) => s + x.size, 0))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <div className="mb-2 text-[12px] text-ink-sub">保留数量</div>
+                <div className="flex gap-2">
+                  {[10, 20, 50].map((n) => (
+                    <Button key={n} size="sm"
+                      variant={keep === n ? "primary" : "secondary"}
+                      onClick={() => setKeep(n)}>{n}</Button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-4 rounded-[8px] bg-warn-soft px-3 py-2 text-[12px] leading-relaxed text-ink-sub">
+                删掉的备份不能恢复。如果最近还要拿旧备份找回数据，先别清。
+              </div>
+
+              <div className="mt-4 flex items-center justify-end gap-2">
+                <Button size="sm" variant="ghost" disabled={busy}
+                  onClick={() => setBkOpen(false)}>取消</Button>
+                <Popconfirm
+                  title={`删掉 ${Math.max(0, (bk?.count ?? 0) - keep)} 份旧备份？`}
+                  description="只保留最近的那几份，更早的直接删除。"
+                  okText="删除旧备份"
+                  danger
+                  disabled={busy || (bk?.count ?? 0) <= keep}
+                  onConfirm={() => void prune()}
+                >
+                  <Button size="sm" variant="danger"
+                    disabled={busy || (bk?.count ?? 0) <= keep}>
+                    删除旧备份
+                  </Button>
+                </Popconfirm>
+              </div>
+            </Card>
+          </div>
+        </>
+      )}
     </div>
   );
 }

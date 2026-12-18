@@ -27,6 +27,70 @@ export type LogItem = {
   operator: string; createdAt: number;
 };
 
+/* ---------------------------------------------- 6.1：能动手清的四类对象 */
+export type Overview = {
+  db: { path: string; size: number; tables: number; rows: number };
+  classroom: {
+    archives: number; archivesEmpty: number;
+    lessons: number; lessonsZero: number; lessonsRunning: number;
+  };
+  orphans: {
+    people: number; peopleStars: number; peopleRows: number;
+    classes: number; emptyClasses: number;
+  };
+  backups: { count: number; size: number; dir: string };
+  trash: number;
+};
+export type ArchiveItem = {
+  id: number; ts: number; label: string;
+  reports: number; seen: number; calls: number; size: number; empty: boolean;
+};
+export type LessonItem = {
+  id: number; klass: string; label: string;
+  startedAt: number; endedAt: number; seconds: number;
+  reports: number; sourceArchiveId: number; running: boolean;
+};
+export type ClassroomData = {
+  archives: ArchiveItem[]; lessons: LessonItem[];
+  counts: {
+    archives: number; archivesEmpty: number;
+    lessons: number; lessonsZero: number; lessonsRunning: number;
+  };
+};
+export type OrphanPerson = {
+  klass: string; student: string; ledger: number; wallet: number;
+  stars: number; attempts: number; reports: number;
+};
+export type OrphanClass = {
+  klass: string; roster: number; lessons: number;
+  tasks: number; progress: number; orphan: boolean;
+};
+export type OrphansData = {
+  people: OrphanPerson[]; classes: OrphanClass[];
+  counts: {
+    people: number; peopleStars: number; peopleRows: number;
+    classes: number; emptyClasses: number;
+  };
+};
+export type BackupItem = { name: string; size: number; ts: number };
+export type BackupsData = {
+  dir: string; count: number; size: number;
+  items: BackupItem[]; keepDefault: number;
+};
+
+/** 四类清理对象。kind 必须与后端 CLEAN_KINDS 一致。 */
+export type CleanItem =
+  | { kind: "archive"; id: number }
+  | { kind: "lesson"; id: number }
+  | { kind: "orphan_person"; klass: string; student: string }
+  | { kind: "orphan_class"; klass: string };
+export type CleanResult = {
+  ok: boolean; batch: string;
+  moved: Record<string, number>; total: number;
+  refused: { kind: string; id?: number; klass?: string; student?: string; reason: string }[];
+  backup: { path: string; size: number };
+};
+
 export const dataMaintenanceApi = {
   inventory: () => request<Inventory>("/api/teacher/data/inventory"),
   scan: () => post<ScanResult>("/api/teacher/data/scan", {}),
@@ -47,4 +111,15 @@ export const dataMaintenanceApi = {
   purge: (ids: number[], confirm: string) =>
     post<{ ok: boolean; purged: number[] }>("/api/teacher/data/purge", { ids, confirm }),
   log: () => request<{ items: LogItem[] }>("/api/teacher/data/log?limit=100"),
+
+  // ------------------------------------------------------------ 6.1 新增
+  overview: () => request<Overview>("/api/teacher/data/overview"),
+  classroom: () => request<ClassroomData>("/api/teacher/data/classroom"),
+  orphans: () => request<OrphansData>("/api/teacher/data/orphans"),
+  backups: () => request<BackupsData>("/api/teacher/data/backups"),
+  pruneBackups: (keep: number) =>
+    post<{ ok: boolean; deleted: number; freed: number; kept: number; keep: number }>(
+      "/api/teacher/data/backups/prune", { keep }),
+  clean: (items: CleanItem[], reason: string) =>
+    post<CleanResult>("/api/teacher/data/clean", { items, reason }),
 };

@@ -52,6 +52,8 @@ SUITES = [
     ("5.11 内容包导入", "tools/test_511_bank_import.py"),
     # 6.0：内容版本的人读名字（时间命名 / 稳定性 / 同分钟不撞，24 项）
     ("6.0 版本时间名", "tools/test_600_label.py"),
+    # 6.1：日志导出（门禁/打包/编码）与数据清理（四类对象/恢复/裁备份，62 项）
+    ("6.1 日志导出与数据清理", "tools/test_610_diag_clean.py"),
 ]
 UI_SUITES = [
     ("上课弹窗 UI", "tmp-ui/test_forms.py"),

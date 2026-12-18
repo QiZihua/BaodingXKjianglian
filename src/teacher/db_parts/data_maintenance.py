@@ -5,6 +5,12 @@
   · 体检只读；删除先备份、再进隔离区，可恢复。
   · 只允许白名单表与白名单风险规则，前端不能传任意 SQL。
   · 服务端强制保护：进行中的课堂 / 近 7 天作答 / 有内容的归档 / 系统设置不可删。
+
+★ 6.1（2026-12-18）整域升级：从「只列风险」变成「能动手清」。
+  新增四类可清理对象 —— 归档快照 / 课堂记录 / 名单外的人 / 空班级，
+  以及备份目录的盘查与裁剪。仍走同一条链：
+      备份 → 每行写一条 data_quarantine（payload 存整行）→ 删除。
+  恢复靠 data_restore 的 INSERT OR REPLACE，所以只要目标表有主键就一定能回来。
 """
 import json
 import sqlite3
@@ -18,6 +24,9 @@ __all__ = (
     "data_inventory", "data_scan", "data_rows", "data_backup",
     "data_quarantine", "data_quarantine_list", "data_restore",
     "data_purge", "data_log",
+    # 6.1 新增
+    "data_overview", "data_classroom", "data_orphans",
+    "data_backups", "data_backup_prune", "data_clean",
 )
 
 # 风险规则：where 必须是常量，不接受前端传入
@@ -72,6 +81,14 @@ def _changed(_db, action: str, **detail) -> None:
 
 def _cols(_db, table):
     return [r[1] for r in _db.q.execute('PRAGMA table_info("%s")' % table).fetchall()]
+
+
+def _real_tables(_db) -> set:
+    try:
+        return {r[0] for r in _db.q.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+    except Exception:
+        return set()
 
 
 def _as_dicts(cur):
@@ -267,8 +284,12 @@ def data_restore(_db, ids, operator="teacher") -> dict:
             if not row:
                 continue
             table = str(row[0])
-            if table in PROTECTED_TABLES:
-                failed.append({"id": qid, "reason": "系统表不可恢复"})
+            # ★ 6.1：这里原来看 PROTECTED_TABLES，结果空班清理会连带删掉
+            #   class_task / teach_progress，而它们恰在保护表里 —— 删得掉、
+            #   恢复不了。隔离区里躺着的行一定是本系统自己删的，只要表还在
+            #   就该能回来。保护表的护栏留在「删除」这一侧（_protect）。
+            if table not in _real_tables(_db):
+                failed.append({"id": qid, "reason": "目标表不存在"})
                 continue
             try:
                 data = json.loads(row[1])
@@ -326,3 +347,446 @@ def data_log(_db, limit=100) -> dict:
             pass
         items.append(item)
     return {"items": items}
+
+
+# ================================================================ 6.1 整域升级
+# 从「只能看的风险清单」升级为「能动手清」。四类对象：
+#   archive        归档快照（连带 source_archive_id 指向它的课堂）
+#   lesson         课堂记录（连带它的 lesson_reports）
+#   orphan_person  名单外的人（宠物账本/钱包、作答、课堂作答全带走）
+#   orphan_class   空班级（名单 0 人，但别处还留着它的任务、进度、课堂）
+# 一律：备份 → 每行一条隔离记录 → 删除。恢复仍走 data_restore。
+
+CLEAN_KINDS = ("archive", "lesson", "orphan_person", "orphan_class")
+BACKUP_KEEP_DEFAULT = 10
+
+
+def _backup_dir() -> Path:
+    return tpaths.user_dir() / "data_maintenance" / "backups"
+
+
+def _backup_list() -> list:
+    folder = _backup_dir()
+    items = []
+    if not folder.is_dir():
+        return items
+    for p in folder.glob("teacher-backup-*.db"):
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        try:
+            ts = int(p.stem.rsplit("-", 1)[-1])
+        except Exception:
+            ts = int(st.st_mtime)
+        items.append({"name": p.name, "size": st.st_size, "ts": ts})
+    items.sort(key=lambda x: (x["ts"], x["name"]), reverse=True)
+    return items
+
+
+def data_backups(_db=None) -> dict:
+    """备份目录盘查。这个目录以前界面上完全看不见 —— 实测能长到库的 100 倍。"""
+    items = _backup_list()
+    return {"dir": str(_backup_dir()), "count": len(items),
+            "size": sum(i["size"] for i in items),
+            "items": items[:200], "keepDefault": BACKUP_KEEP_DEFAULT}
+
+
+def data_backup_prune(_db, keep=10, operator="teacher") -> dict:
+    """只留最近 keep 份备份，其余删掉。返回删了几个、腾出多少。"""
+    keep = max(1, min(500, int(keep or BACKUP_KEEP_DEFAULT)))
+    items = _backup_list()
+    if len(items) <= keep:
+        return {"ok": True, "deleted": 0, "freed": 0,
+                "kept": len(items), "keep": keep}
+    folder = _backup_dir()
+    deleted = freed = 0
+    for it in items[keep:]:
+        try:
+            (folder / it["name"]).unlink()
+            deleted += 1
+            freed += it["size"]
+        except OSError:
+            pass
+    with _db._lock:
+        _log(_db, "backup_prune",
+             {"keep": keep, "deleted": deleted, "freed": freed}, operator)
+        _db.con.commit()
+        _changed(_db, "backup_prune", deleted=deleted, freed=freed)
+    return {"ok": True, "deleted": deleted, "freed": freed,
+            "kept": len(items) - deleted, "keep": keep}
+
+
+def _pick(_db, table, where, params):
+    cols = _cols(_db, table)
+    if not cols:
+        return []
+    try:
+        rows = _db.q.execute('SELECT * FROM "%s" WHERE %s' % (table, where),
+                             list(params)).fetchall()
+    except Exception:
+        return []
+    return [dict(zip(cols, r)) for r in rows]
+
+
+def _roster_pairs(_db) -> set:
+    try:
+        return {(str(a or ""), str(b or ""))
+                for a, b in _db.q.execute("SELECT klass, student FROM roster")}
+    except Exception:
+        return set()
+
+
+def _klass_book(_db) -> list:
+    try:
+        row = _db.q.execute(
+            "SELECT value FROM flags WHERE name='klass_book'").fetchone()
+        arr = json.loads(row[0]) if row and row[0] else []
+    except Exception:
+        arr = []
+    out = []
+    for x in arr:
+        s = str(x or "").strip()
+        if s and s not in out:
+            out.append(s)
+    return out
+
+
+def data_classroom(_db) -> dict:
+    """归档快照与课堂记录的明细（清理页要用）。"""
+    archives = []
+    for r in _db.q.execute(
+            "SELECT id,ts,label,reports,seen,calls,length(coalesce(data,''))"
+            " FROM archives ORDER BY id DESC").fetchall():
+        rid, ts, label, reports, seen, calls, dlen = r
+        reports, seen, calls = int(reports or 0), int(seen or 0), int(calls or 0)
+        archives.append({
+            "id": rid, "ts": int(ts or 0), "label": str(label or ""),
+            "reports": reports, "seen": seen, "calls": calls,
+            "size": int(dlen or 0),
+            "empty": (reports + seen + calls) == 0,
+        })
+
+    try:
+        rc = dict(_db.q.execute(
+            "SELECT lesson_id, COUNT(*) FROM lesson_reports GROUP BY lesson_id"
+        ).fetchall())
+    except Exception:
+        rc = {}
+
+    lessons = []
+    for r in _db.q.execute(
+            "SELECT id,klass,label,started_at,ended_at,source_archive_id"
+            " FROM lessons ORDER BY id DESC").fetchall():
+        lid, klass, label, s, e, src = r
+        s, e = int(s or 0), int(e or 0)
+        lessons.append({
+            "id": lid, "klass": str(klass or "").strip(),
+            "label": str(label or ""), "startedAt": s, "endedAt": e,
+            "seconds": max(0, e - s) if e else 0,
+            "reports": int(rc.get(lid, 0) or 0),
+            "sourceArchiveId": int(src or 0),
+            "running": e == 0,
+        })
+
+    return {
+        "archives": archives, "lessons": lessons,
+        "counts": {
+            "archives": len(archives),
+            "archivesEmpty": sum(1 for a in archives if a["empty"]),
+            "lessons": len(lessons),
+            "lessonsZero": sum(1 for x in lessons if x["endedAt"] and not x["seconds"]),
+            "lessonsRunning": sum(1 for x in lessons if x["running"]),
+        },
+    }
+
+
+def data_orphans(_db) -> dict:
+    """名单里已经没有、但数据还留着的「人」，以及名单 0 人的「班」。"""
+    pairs = _roster_pairs(_db)
+    agg = {}
+    order = []
+
+    def bump(klass, student, field, n=1):
+        k, s = str(klass or "").strip(), str(student or "").strip()
+        if not k or not s:
+            return
+        key = (k, s)
+        if key not in agg:
+            agg[key] = {"klass": k, "student": s, "ledger": 0, "wallet": 0,
+                        "stars": 0, "attempts": 0, "reports": 0}
+            order.append(key)
+        agg[key][field] += n
+
+    try:
+        for k, s, n in _db.q.execute(
+                "SELECT klass,student,COUNT(*) FROM pet_ledger"
+                " GROUP BY klass,student").fetchall():
+            bump(k, s, "ledger", int(n or 0))
+    except Exception:
+        pass
+    try:
+        for k, s, pts in _db.q.execute(
+                "SELECT klass,student,coalesce(points,0) FROM pet_wallet").fetchall():
+            bump(k, s, "wallet", 1)
+            agg[(str(k or "").strip(), str(s or "").strip())]["stars"] += int(pts or 0)
+    except Exception:
+        pass
+    try:
+        for k, s, n in _db.q.execute(
+                "SELECT klass,student,COUNT(*) FROM attempts"
+                " GROUP BY klass,student").fetchall():
+            bump(k, s, "attempts", int(n or 0))
+    except Exception:
+        pass
+    try:
+        for k, s, n in _db.q.execute(
+                "SELECT klass,student,COUNT(*) FROM lesson_reports"
+                " GROUP BY klass,student").fetchall():
+            bump(k, s, "reports", int(n or 0))
+    except Exception:
+        pass
+
+    people = [agg[k] for k in order if k not in pairs]
+
+    # 班：名单里有人的班 + 别处出现过的班 + 班名册里登记过的班
+    roster_cnt = {}
+    try:
+        for k, n in _db.q.execute(
+                "SELECT klass,COUNT(*) FROM roster GROUP BY klass").fetchall():
+            roster_cnt[str(k or "").strip()] = int(n or 0)
+    except Exception:
+        pass
+    seen = set(roster_cnt)
+    for t in ("lessons", "class_task", "teach_progress", "attempts",
+              "pet_ledger", "pet_wallet", "lesson_reports"):
+        try:
+            for (k,) in _db.q.execute('SELECT DISTINCT klass FROM "%s"' % t):
+                k = str(k or "").strip()
+                if k:
+                    seen.add(k)
+        except Exception:
+            pass
+    seen.update(_klass_book(_db))
+
+    classes = []
+    for k in sorted(seen):
+        n = int(roster_cnt.get(k, 0) or 0)
+        try:
+            lessons = _db.q.execute(
+                "SELECT COUNT(*) FROM lessons WHERE klass=?", (k,)).fetchone()[0]
+        except Exception:
+            lessons = 0
+        try:
+            tasks = _db.q.execute(
+                "SELECT COUNT(*) FROM class_task WHERE klass=?", (k,)).fetchone()[0]
+        except Exception:
+            tasks = 0
+        try:
+            prog = _db.q.execute(
+                "SELECT COUNT(*) FROM teach_progress WHERE klass=?", (k,)).fetchone()[0]
+        except Exception:
+            prog = 0
+        classes.append({"klass": k, "roster": n, "lessons": int(lessons or 0),
+                        "tasks": int(tasks or 0), "progress": int(prog or 0),
+                        "orphan": n == 0})
+
+    return {
+        "people": people, "classes": classes,
+        "counts": {
+            "people": len(people),
+            "peopleStars": sum(p["stars"] for p in people),
+            "peopleRows": sum(p["ledger"] + p["wallet"] + p["attempts"] + p["reports"]
+                              for p in people),
+            "classes": len(classes),
+            "emptyClasses": sum(1 for c in classes if c["orphan"]),
+        },
+    }
+
+
+def data_overview(_db) -> dict:
+    """清理页首屏一次性要的全部数字。"""
+    inv = data_inventory(_db)
+    cls = data_classroom(_db)["counts"]
+    orp = data_orphans(_db)["counts"]
+    bk = data_backups()
+    try:
+        trash = int(_db.q.execute(
+            "SELECT COUNT(*) FROM data_quarantine"
+            " WHERE restored_at=0 AND purged_at=0").fetchone()[0])
+    except Exception:
+        trash = 0
+    return {
+        "db": {"path": inv["path"], "size": inv["size"],
+               "tables": len(inv["tables"]), "rows": inv["totalRows"]},
+        "classroom": cls, "orphans": orp,
+        "backups": {"count": bk["count"], "size": bk["size"],
+                    "dir": bk["dir"]},
+        "trash": trash,
+    }
+
+
+def _qput(_db, batch, table, ref_id, row, reason, operator, now):
+    _db.con.execute(
+        "INSERT INTO data_quarantine(batch_id,source_table,ref_id,payload,"
+        "klass,student,reason,operator,deleted_at) VALUES(?,?,?,?,?,?,?,?,?)",
+        (batch, table, str(ref_id),
+         json.dumps(row, ensure_ascii=False, default=str),
+         str(row.get("klass") or ""), str(row.get("student") or ""),
+         str(reason or ""), operator or "teacher", now))
+
+
+def _take_rows(_db, batch, table, rows, keycols, reason, operator, now) -> int:
+    """逐行搬进隔离区再删。keycols 用来定位（普通表 ("id",)，pet_wallet 是复合主键）。"""
+    n = 0
+    for row in rows:
+        key = "|".join(str(row.get(c)) for c in keycols)
+        _qput(_db, batch, table, key, row, reason, operator, now)
+        where = " AND ".join('"%s"=?' % c for c in keycols)
+        _db.con.execute('DELETE FROM "%s" WHERE %s' % (table, where),
+                        [row.get(c) for c in keycols])
+        n += 1
+    return n
+
+
+def _drop_lesson_children(_db, batch, lid, reason, operator, now) -> int:
+    rows = _pick(_db, "lesson_reports", "lesson_id=?", [lid])
+    return _take_rows(_db, batch, "lesson_reports", rows, ("id",),
+                      reason, operator, now)
+
+
+def _clean_archive(_db, batch, rid, reason, operator, now):
+    rows = _pick(_db, "archives", "id=?", [rid])
+    if not rows:
+        return 0, "归档不存在"
+    linked = _pick(_db, "lessons", "source_archive_id=?", [rid])
+    for L in linked:
+        if int(L.get("ended_at") or 0) == 0:
+            return 0, "这个归档对应的课堂还在进行，先结束再清"
+    n = 0
+    for L in linked:
+        n += _drop_lesson_children(_db, batch, L.get("id"), reason, operator, now)
+        n += _take_rows(_db, batch, "lessons", [L], ("id",), reason, operator, now)
+    n += _take_rows(_db, batch, "archives", rows, ("id",), reason, operator, now)
+    return n, ""
+
+
+def _clean_lesson(_db, batch, lid, reason, operator, now):
+    rows = _pick(_db, "lessons", "id=?", [lid])
+    if not rows:
+        return 0, "课堂不存在"
+    if int(rows[0].get("ended_at") or 0) == 0:
+        return 0, "正在进行的课堂不可删除"
+    n = _drop_lesson_children(_db, batch, lid, reason, operator, now)
+    n += _take_rows(_db, batch, "lessons", rows, ("id",), reason, operator, now)
+    return n, ""
+
+
+def _clean_person(_db, batch, klass, student, reason, operator, now):
+    klass, student = str(klass or "").strip(), str(student or "").strip()
+    if not klass or not student:
+        return 0, "缺班级或姓名"
+    if (klass, student) in _roster_pairs(_db):
+        return 0, "这个人在名单里，不能按孤儿清理"
+    n = 0
+    for table, keycols in (("pet_ledger", ("id",)),
+                           ("pet_wallet", ("klass", "student")),
+                           ("attempts", ("attempt_id",)),
+                           ("lesson_reports", ("id",))):
+        rows = _pick(_db, table, "klass=? AND student=?", [klass, student])
+        if rows:
+            n += _take_rows(_db, batch, table, rows, keycols,
+                            reason, operator, now)
+    return n, ""
+
+
+def _clean_class(_db, batch, klass, reason, operator, now):
+    klass = str(klass or "").strip()
+    if not klass:
+        return 0, "缺班级名"
+    if int(_db.q.execute("SELECT COUNT(*) FROM roster WHERE klass=?",
+                         (klass,)).fetchone()[0] or 0) > 0:
+        return 0, "这个班名单里还有人，不能按空班清理"
+    n = 0
+    # 班都没了，这个班里的人自然全是孤儿 —— 一并带走，否则老师清完班
+    # 还会在「名单外的人」里看到同一批人，以为没清干净。
+    for table, keycols in (("pet_ledger", ("id",)),
+                           ("pet_wallet", ("klass", "student")),
+                           ("attempts", ("attempt_id",)),
+                           ("lesson_reports", ("id",))):
+        rows = _pick(_db, table, "klass=?", [klass])
+        if rows:
+            n += _take_rows(_db, batch, table, rows, keycols,
+                            reason, operator, now)
+    for table, keycols in (("class_task", ("id",)),
+                           ("teach_progress", ("id",)),
+                           ("lessons", ("id",))):
+        rows = _pick(_db, table, "klass=?", [klass])
+        if table == "lessons":
+            rows = [r for r in rows if int(r.get("ended_at") or 0) != 0]
+            for r in rows:
+                n += _drop_lesson_children(_db, batch, r.get("id"),
+                                           reason, operator, now)
+        if rows:
+            n += _take_rows(_db, batch, table, rows, keycols,
+                            reason, operator, now)
+    if n:
+        # 从班名册里摘掉，否则下次开机它又出现
+        try:
+            row = _db.q.execute(
+                "SELECT value FROM flags WHERE name='klass_book'").fetchone()
+            arr = json.loads(row[0]) if row and row[0] else []
+            arr = [x for x in arr if str(x) != klass]
+            _db.con.execute(
+                "UPDATE flags SET value=? WHERE name='klass_book'",
+                (json.dumps(arr, ensure_ascii=False),))
+        except Exception:
+            pass
+    return n, ""
+
+
+def data_clean(_db, items, reason="", operator="teacher") -> dict:
+    """四类清理的统一入口。先备份，再逐条搬隔离区，最后删。"""
+    items = items if isinstance(items, list) else []
+    if not items:
+        return {"ok": False, "error": "EMPTY"}
+    for it in items:
+        if str((it or {}).get("kind") or "") not in CLEAN_KINDS:
+            return {"ok": False, "error": "BAD_KIND"}
+
+    backup = data_backup(_db)
+    batch = "c%s" % uuid.uuid4().hex
+    now = int(time.time())
+    moved, refused = {}, []
+    with _db._lock:
+        for it in items:
+            kind = str(it.get("kind") or "")
+            try:
+                if kind == "archive":
+                    n, why = _clean_archive(_db, batch, it.get("id"),
+                                            reason, operator, now)
+                elif kind == "lesson":
+                    n, why = _clean_lesson(_db, batch, it.get("id"),
+                                           reason, operator, now)
+                elif kind == "orphan_person":
+                    n, why = _clean_person(_db, batch, it.get("klass"),
+                                           it.get("student"), reason,
+                                           operator, now)
+                else:
+                    n, why = _clean_class(_db, batch, it.get("klass"),
+                                          reason, operator, now)
+            except Exception as e:  # noqa: BLE001
+                n, why = 0, "%s: %s" % (type(e).__name__, e)
+            if why:
+                refused.append({"kind": kind, "id": it.get("id"),
+                                "klass": it.get("klass"),
+                                "student": it.get("student"), "reason": why})
+            if n:
+                moved[kind] = moved.get(kind, 0) + n
+        total = sum(moved.values())
+        _log(_db, "clean", {"batch": batch, "moved": moved, "refused": refused,
+                            "backup": backup["path"], "reason": reason}, operator)
+        _db.con.commit()
+        _changed(_db, "clean", batch=batch, moved=moved, refused=len(refused))
+    return {"ok": True, "batch": batch, "moved": moved, "total": total,
+            "refused": refused, "backup": backup}

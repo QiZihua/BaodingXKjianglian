@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""教师端路由 · 数据源维护（5.3.5）。
+"""教师端路由 · 数据源维护（5.3.5 / 6.1 扩）
 
-只读体检 + 备份 + 隔离区 + 审计；不新增端口，全部走教师端现有 API。
+只读体检 + 备份 + 隔离区 + 审计 + 四类清理；不新增端口，全部走现有 API。
 """
 from ..teacher import router, db as teacher_db
 
@@ -11,6 +11,52 @@ def _fail(code, message):
     from ...schemas import ApiError, ApiFail
     return JSONResponse(status_code=400,
                         content=ApiFail(error=ApiError(code=code, message=message)).model_dump())
+
+
+@router.get("/data/overview")
+def data_overview():
+    """清理页首屏：库、课堂、孤儿、备份、回收站一次给全。"""
+    return {"ok": True, "data": teacher_db().data_overview()}
+
+
+@router.get("/data/classroom")
+def data_classroom():
+    return {"ok": True, "data": teacher_db().data_classroom()}
+
+
+@router.get("/data/orphans")
+def data_orphans():
+    return {"ok": True, "data": teacher_db().data_orphans()}
+
+
+@router.get("/data/backups")
+def data_backups():
+    return {"ok": True, "data": teacher_db().data_backups()}
+
+
+@router.post("/data/backups/prune")
+def data_backup_prune(body: dict):
+    d = body or {}
+    keep = d.get("keep") or 10
+    try:
+        keep = int(keep)
+    except (TypeError, ValueError):
+        return _fail("BAD_KEEP", "保留份数要是数字")
+    return {"ok": True, "data": teacher_db().data_backup_prune(
+        keep, str(d.get("operator") or "teacher"))}
+
+
+@router.post("/data/clean")
+def data_clean(body: dict):
+    d = body or {}
+    result = teacher_db().data_clean(
+        d.get("items") or [], str(d.get("reason") or ""),
+        str(d.get("operator") or "teacher"))
+    if not result.get("ok"):
+        code = str(result.get("error") or "CLEAN_FAILED")
+        msg = "没有选中要清理的记录" if code == "EMPTY" else "不允许的清理类型"
+        return _fail(code, msg)
+    return {"ok": True, "data": result}
 
 
 @router.get("/data/inventory")

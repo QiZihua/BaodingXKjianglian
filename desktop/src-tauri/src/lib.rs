@@ -405,6 +405,28 @@ async fn pick_content_pkg(app: tauri::AppHandle, title: Option<String>) -> Optio
     rx.recv().ok().flatten()
 }
 
+/// 在资源管理器里定位到某个文件（把它选中，而不是只打开文件夹）。
+/// 「导出运行日志」之后要让老师一眼看到那个 zip 在哪，比只打开目录省事。
+#[tauri::command]
+async fn reveal_path(path: String) -> bool {
+    let p = std::path::PathBuf::from(&path);
+    if !p.exists() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        // explorer 的 /select, 后面跟带引号的完整路径；不加引号遇到空格会截断
+        let arg = format!("/select,\"{}\"", p.display());
+        let _ = std::process::Command::new("explorer").arg(arg).spawn();
+        true
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = p;
+        false
+    }
+}
+
 /// 挑一个文件夹 —— 题库也可以直接是解开的文件夹。
 #[tauri::command]
 async fn pick_folder(app: tauri::AppHandle, title: Option<String>) -> Option<String> {
@@ -591,7 +613,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             float_toggle, float_set, float_hide, float_show, float_visible,
             notice_show, notice_hide, open_url,
-            teach_open, pick_file, pick_content_pkg, pick_folder, restart_core
+            teach_open, pick_file, pick_content_pkg, pick_folder, reveal_path, restart_core
         ])
         .setup(move |app| {
             log("[shell] setup 进入（build() 已返回，窗口已创建）");
@@ -1096,7 +1118,13 @@ async fn boot_core(app: tauri::AppHandle) -> String {
     cmd = cmd
         .args(args)
         .env("XK_APP_VERSION", env!("XK_APP_VERSION"))
-        .env("XK_API_VERSION", env!("XK_API_VERSION"));
+        .env("XK_API_VERSION", env!("XK_API_VERSION"))
+        // ★ 2026-12-18：外壳用 from_utf8_lossy 读内核 stderr，而 Windows 上
+        //   Python 默认按系统代码页（936）输出，中文全变成 U+FFFD 落进
+        //   xk-shell.log —— 别的老师导出日志时看到的报错就是「内核쳣」。
+        //   让内核自己用 UTF-8 说话，两边的编码就对齐了。
+        .env("PYTHONUTF8", "1")
+        .env("PYTHONIOENCODING", "utf-8");
     let (mut rx, child) = match cmd.spawn() {
         Ok(v) => v,
         Err(e) => {

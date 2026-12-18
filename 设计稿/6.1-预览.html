@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>6.1 设计稿</title>
+<style>
+  :root{
+    --bg:#f4f6fb; --card:#ffffff; --card-alt:#f7f9fd;
+    --line:#e6eaf2; --line-strong:#d5dbe8;
+    --ink:#1b2233; --ink-sub:#5b6474; --ink-faint:#8a93a5;
+    --brand:#3b82f6; --brand-dark:#2563eb; --brand-soft:#e8f0fe;
+    --ok:#0f8f6b; --ok-soft:#e6f7f1;
+    --warn:#d97706; --warn-soft:#fef4e3;
+    --danger:#dc2626; --danger-soft:#fdecec;
+    --star:#db2777; --star-soft:#fdf2f8; --star-line:#fbcfe8;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{background:var(--bg); color:var(--ink);
+    font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;}
+  body{padding:30px 0 60px;}
+  .wrap{width:1180px; margin:0 auto;}
+  .tnum{font-variant-numeric:tabular-nums;}
+
+  /* ---------- 设置页 tab 栏 ---------- */
+  .tabs{display:flex; gap:2px; border-bottom:1px solid var(--line); margin-bottom:16px;}
+  .tab{padding:8px 12px 9px; font-size:13px; color:var(--ink-sub);
+    border-bottom:2px solid transparent; margin-bottom:-1px;}
+  .tab.on{color:var(--brand-dark); border-bottom-color:var(--brand); font-weight:600;}
+
+  /* ---------- 头部 ---------- */
+  .head{display:flex; align-items:flex-start; gap:8px; margin-bottom:14px;}
+  .head h2{font-size:15px; font-weight:600;}
+  .head p{font-size:12px; color:var(--ink-faint); margin-top:3px; line-height:1.6;}
+  .head .acts{margin-left:auto; display:flex; gap:8px; flex-shrink:0;}
+
+  /* ---------- 按钮 ---------- */
+  .btn{display:inline-flex; align-items:center; justify-content:center; gap:6px;
+    height:32px; padding:0 12px; border-radius:8px; font-size:13px; font-weight:500;
+    border:1px solid var(--line); background:var(--card); color:var(--ink); white-space:nowrap;}
+  .btn.sm{height:28px; padding:0 10px; font-size:12px;}
+  .btn.pri{background:var(--brand); border-color:var(--brand); color:#fff;}
+  .btn.warn{background:var(--card); border-color:#f0d3a8; color:var(--warn);}
+  .btn.ghost{background:transparent; border-color:transparent; color:var(--brand-dark);}
+  .btn.danger{background:var(--danger); border-color:var(--danger); color:#fff;}
+  .btn[disabled]{opacity:.45;}
+
+  /* ---------- 指标 ---------- */
+  .metrics{display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:14px;}
+  .metric{background:#eef1f7; border-radius:12px; padding:10px 14px;}
+  .metric .k{font-size:11px; color:var(--ink-faint);}
+  .metric .v{font-size:20px; font-weight:600; margin-top:2px; letter-spacing:-.2px;}
+  .metric .h{font-size:11px; color:var(--ink-faint); margin-top:2px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .metric.hot{background:var(--warn-soft);}
+  .metric.hot .v{color:var(--warn);}
+  .metric.hot .k,.metric.hot .h{color:#b4740f;}
+
+  /* ---------- 三张入口卡 ---------- */
+  .cards{display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:14px;}
+  .ecard{background:var(--card); border:1px solid var(--line); border-radius:12px;
+    padding:16px; display:flex; flex-direction:column;}
+  .ecard.hot{border-color:#f0d3a8; box-shadow:0 0 0 3px #fff8ec inset;}
+  .ecard .hd{display:flex; align-items:center; gap:7px; margin-bottom:12px;}
+  .ecard .no{width:19px; height:19px; border-radius:6px; background:var(--brand-soft);
+    color:var(--brand-dark); font-size:11px; font-weight:700;
+    display:flex; align-items:center; justify-content:center; flex-shrink:0;}
+  .ecard.hot .no{background:var(--warn-soft); color:var(--warn);}
+  .ecard .tt{font-size:13px; font-weight:600;}
+  .ecard .big{display:flex; align-items:baseline; gap:6px;}
+  .ecard .big b{font-size:28px; font-weight:600; letter-spacing:-.5px; line-height:1.1;}
+  .ecard.hot .big b{color:var(--warn);}
+  .ecard .big span{font-size:12px; color:var(--ink-sub);}
+  .ecard .desc{font-size:12px; color:var(--ink-faint); line-height:1.65; margin-top:7px;
+    flex:1;}
+  .ecard .desc em{font-style:normal; color:var(--ink-sub);}
+  .ecard .go{margin-top:12px;}
+
+  /* ---------- 底栏 ---------- */
+  .foot{display:flex; align-items:center; gap:14px; padding:10px 14px;
+    background:var(--card); border:1px solid var(--line); border-radius:12px;
+    font-size:12px; color:var(--ink-sub);}
+  .foot .sep{color:var(--line-strong);}
+  .foot .more{margin-left:auto; color:var(--brand-dark); font-size:12px;}
+
+  /* ---------- 通用 ---------- */
+  .badge{display:inline-flex; align-items:center; height:19px; padding:0 6px;
+    border-radius:6px; font-size:11px; font-weight:500;}
+  .badge.ok{background:var(--ok-soft); color:var(--ok);}
+  .badge.warn{background:var(--warn-soft); color:var(--warn);}
+  .badge.muted{background:#eef1f6; color:var(--ink-sub);}
+  .badge.star{background:var(--star-soft); color:var(--star); border:1px solid var(--star-line);}
+
+  /* ---------- 抽屉场景 ---------- */
+  .stage{width:1180px; margin:0 auto; position:relative; height:760px; overflow:hidden;
+    background:var(--bg);}
+  .stage .pageop{opacity:.42; filter:saturate(.7);}
+  .scrim{position:absolute; inset:0; background:rgba(27,34,51,.16);}
+  .drawer{position:absolute; top:0; right:0; bottom:0; width:496px; background:#ffffff;
+    box-shadow:-18px 0 40px rgba(27,34,51,.14); display:flex; flex-direction:column;}
+  .dw-hd{padding:16px 18px 13px; border-bottom:1px solid var(--line);}
+  .dw-hd .row{display:flex; align-items:center;}
+  .dw-hd h3{font-size:14px; font-weight:600;}
+  .dw-hd .x{margin-left:auto; color:var(--ink-faint); font-size:16px; line-height:1;}
+  .dw-hd p{font-size:12px; color:var(--ink-faint); line-height:1.65; margin-top:6px;}
+  .dw-bd{flex:1; overflow:hidden; padding:12px 18px;}
+  .dw-ft{border-top:1px solid var(--line); padding:12px 18px; background:var(--card-alt);}
+
+  .grp{display:flex; align-items:center; gap:8px; margin:12px 0 7px;}
+  .grp .t{font-size:12px; font-weight:600;}
+  .grp .n{font-size:11px; color:var(--ink-faint);}
+  .grp .all{margin-left:auto; font-size:11px; color:var(--brand-dark);}
+
+  .rowitem{display:flex; align-items:center; gap:9px; padding:7px 9px;
+    border:1px solid var(--line); border-radius:8px; margin-bottom:5px; background:var(--card);}
+  .rowitem.sel{background:var(--brand-soft); border-color:#bcd4fb;}
+  .cb{width:14px; height:14px; border:1.5px solid var(--line-strong); border-radius:4px;
+    flex-shrink:0; background:#fff; position:relative;}
+  .cb.on{background:var(--brand); border-color:var(--brand);}
+  .cb.on::after{content:""; position:absolute; left:4px; top:1px; width:4px; height:8px;
+    border:solid #fff; border-width:0 2px 2px 0; transform:rotate(42deg);}
+  .rowitem .tm{font-size:12px; color:var(--ink); width:96px; flex-shrink:0;}
+  .rowitem .kl{font-size:12px; color:var(--ink-sub); width:52px; flex-shrink:0;}
+  .rowitem .mt{font-size:11px; color:var(--ink-faint); margin-left:auto; text-align:right;
+    line-height:1.5;}
+
+  .note{background:var(--card-alt); border:1px solid var(--line); border-radius:8px;
+    padding:8px 10px; font-size:11.5px; color:var(--ink-sub); line-height:1.7; margin-top:10px;}
+  .note.warn{background:var(--warn-soft); border-color:#f5dfbc; color:#a9630a;}
+
+  .sum{display:flex; align-items:center; gap:6px; font-size:12px; color:var(--ink-sub);
+    margin-bottom:10px;}
+  .sum b{color:var(--ink); font-weight:600;}
+  .ft-act{display:flex; gap:8px; justify-content:flex-end;}
+  .ft-act .hint{font-size:11px; color:var(--ink-faint); margin-right:auto; line-height:1.5;}
+
+  /* ---------- 帮助与诊断 ---------- */
+  .panel{background:var(--card); border:1px solid var(--line); border-radius:12px;
+    padding:14px 16px;}
+  .panel .ph{display:flex; align-items:center; gap:8px; margin-bottom:10px;}
+  .panel .ph h3{font-size:13px; font-weight:600;}
+  .panel .ph span{font-size:12px; color:var(--ink-faint);}
+  .kv{display:flex; gap:14px; padding:6px 0;}
+  .kv .k{width:76px; flex-shrink:0; font-size:12px; color:var(--ink-faint); padding-top:6px;}
+  .kv .v{flex:1; font-size:12px; color:var(--ink-sub); line-height:1.7;}
+
+  .drop{border:1px dashed var(--line-strong); border-radius:10px; padding:12px 14px;
+    background:var(--card-alt); display:flex; align-items:center; gap:12px;}
+  .drop .ico{width:34px; height:34px; border-radius:9px; background:var(--brand-soft);
+    color:var(--brand-dark); display:flex; align-items:center; justify-content:center;
+    font-size:16px; flex-shrink:0;}
+  .drop .tx{flex:1;}
+  .drop .tx b{font-size:12.5px; font-weight:600; display:block;}
+  .drop .tx span{font-size:11.5px; color:var(--ink-faint); line-height:1.6;}
+
+  .done{display:flex; gap:10px; padding:11px 12px; border-radius:10px;
+    background:var(--ok-soft); border:1px solid #c7ecdf; margin-top:9px;}
+  .done .ico{width:16px; height:16px; border-radius:50%; background:var(--ok); color:#fff;
+    font-size:10px; display:flex; align-items:center; justify-content:center;
+    flex-shrink:0; margin-top:1px; font-weight:700;}
+  .done .tx{flex:1; min-width:0;}
+  .done .tx .l1{font-size:12px; color:#0b6b51; font-weight:600;}
+  .done .tx .path{font-size:11.5px; color:#0b6b51; word-break:break-all;
+    margin-top:3px; font-family:Consolas,monospace;}
+  .done .tx .mail{font-size:12px; color:#0b6b51; margin-top:7px;}
+  .done .tx .mail b{font-weight:700;}
+  .done .ops{display:flex; gap:6px; margin-top:8px;}
+
+  /* ---------- 学生端关于 ---------- */
+  .modal{width:560px; margin:0 auto; background:var(--card); border-radius:14px;
+    box-shadow:0 20px 60px rgba(27,34,51,.18); overflow:hidden;}
+  .modal .mh{padding:16px 18px 0;}
+  .modal .mh h3{font-size:14px; font-weight:600;}
+  .modal .mtabs{display:flex; gap:2px; border-bottom:1px solid var(--line);
+    padding:12px 18px 0;}
+  .modal .mbody{padding:14px 18px; min-height:190px;}
+  .modal .mrow{display:flex; gap:12px; padding:6px 0; font-size:12.5px;}
+  .modal .mrow .k{width:70px; color:var(--ink-faint); flex-shrink:0;}
+  .modal .mf{padding:11px 18px; border-top:1px solid var(--line); background:var(--card-alt);
+    display:flex; align-items:center; gap:8px;}
+  .modal .mf .r{margin-left:auto; display:flex; gap:8px;}
+
+  .secttl{font-size:11px; letter-spacing:.08em; color:#9aa3b4; text-transform:uppercase;
+    margin:34px 0 10px; font-weight:600;}
+
+  /* ---------- 邮箱门禁 ---------- */
+  .flabel{font-size:12px; color:var(--ink-sub); margin-bottom:6px;}
+  .finput{height:36px; width:100%; border:1px solid var(--line-strong); border-radius:8px;
+    padding:0 11px; font-size:13px; color:var(--ink); background:#fff;
+    font-family:inherit; outline:none;}
+  .finput::placeholder{color:#b3bacb;}
+  .finput.err{border-color:#f0b4b4; background:#fffafa; box-shadow:0 0 0 3px #fdecec;}
+  .fhint{font-size:11.5px; color:var(--ink-faint); margin-top:7px; line-height:1.6;}
+  .ferr{font-size:11.5px; color:var(--danger); margin-top:7px; line-height:1.6;
+    display:flex; align-items:center; gap:5px;}
+  .ferr i{font-style:normal; width:13px; height:13px; border-radius:50%; background:var(--danger);
+    color:#fff; font-size:9px; font-weight:700; display:flex; align-items:center;
+    justify-content:center; flex-shrink:0;}
+</style>
+</head>
+<body>
+
+<!-- ============================ 1. 数据源维护 整页 ============================ -->
+<div id="s1" class="wrap">
+  <div class="tabs">
+    <div class="tab">课堂偏好</div>
+    <div class="tab">题库与判分</div>
+    <div class="tab">网络与连接</div>
+    <div class="tab">数据与归档</div>
+    <div class="tab on">数据源维护</div>
+    <div class="tab">帮助与诊断</div>
+    <div class="tab">关于</div>
+  </div>
+
+  <div class="head">
+    <div>
+      <h2>数据源维护</h2>
+      <p>体检只读；清理前自动备份，移入回收站可恢复，永久删除需二次确认</p>
+    </div>
+    <div class="acts">
+      <button class="btn">导出体检报告</button>
+      <button class="btn warn">重新体检</button>
+    </div>
+  </div>
+
+  <div class="metrics">
+    <div class="metric">
+      <div class="k">成绩库</div>
+      <div class="v tnum">408 KB</div>
+      <div class="h">33 张表 · 600 行</div>
+    </div>
+    <div class="metric">
+      <div class="k">课堂与归档</div>
+      <div class="v tnum">16 节</div>
+      <div class="h">另有 8 份归档快照</div>
+    </div>
+    <div class="metric hot">
+      <div class="k">备份占用</div>
+      <div class="v tnum">43.4 MB</div>
+      <div class="h">134 个文件 · 是成绩库的 106 倍</div>
+    </div>
+    <div class="metric">
+      <div class="k">回收站</div>
+      <div class="v tnum">0</div>
+      <div class="h">可随时恢复</div>
+    </div>
+  </div>
+
+  <div class="cards">
+    <div class="ecard">
+      <div class="hd"><div class="no">1</div><div class="tt">按课堂清理</div></div>
+      <div class="big"><b class="tnum">16</b><span>节课 · 8 份归档快照</span></div>
+      <div class="desc">
+        每次下课都会把当时的<em>作答、在座、呼叫</em>存成一份快照。
+        清掉后只在回收站留 30 天。
+      </div>
+      <div class="go"><button class="btn sm pri">查看课堂与归档</button></div>
+    </div>
+
+    <div class="ecard">
+      <div class="hd"><div class="no">2</div><div class="tt">孤儿记录</div></div>
+      <div class="big"><b class="tnum">12</b><span>条痕迹 · 5 个名单外的人</span></div>
+      <div class="desc">
+        姓名在班级名单里查不到，却在库里留下了记录。
+        名单与记录一致时这里是 0。
+      </div>
+      <div class="go"><button class="btn sm">查看 12 条痕迹</button></div>
+    </div>
+
+    <div class="ecard hot">
+      <div class="hd"><div class="no">3</div><div class="tt">旧备份</div></div>
+      <div class="big"><b class="tnum">43.4 MB</b><span>134 个文件</span></div>
+      <div class="desc">
+        每次清理都会自动备份一份，旧的一直没清理，
+        攒到今天已经是成绩库的 106 倍。
+      </div>
+      <div class="go"><button class="btn sm warn">只留最近 10 个</button></div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span>保护规则：正在上课时不能清理；清理前自动备份整个成绩库</span>
+    <span class="sep">|</span>
+    <span>回收站 <b class="tnum" style="color:#1b2233">0</b> 条</span>
+    <span class="sep">·</span>
+    <span>审计日志 <b class="tnum" style="color:#1b2233">0</b> 条</span>
+    <span class="more">展开明细 ›</span>
+  </div>
+</div>
+
+<!-- ============================ 2. 按课堂清理 抽屉 ============================ -->
+<div id="s2" class="stage" style="margin-top:56px;">
+  <div class="pageop" style="padding:30px 0;">
+    <div class="wrap" style="width:1180px;">
+      <div class="tabs">
+        <div class="tab">课堂偏好</div><div class="tab">题库与判分</div>
+        <div class="tab">网络与连接</div><div class="tab">数据与归档</div>
+        <div class="tab on">数据源维护</div><div class="tab">帮助与诊断</div>
+        <div class="tab">关于</div>
+      </div>
+      <div class="head"><div><h2>数据源维护</h2>
+        <p>体检只读；清理前自动备份，移入回收站可恢复，永久删除需二次确认</p></div></div>
+    </div>
+  </div>
+  <div class="scrim"></div>
+  <div class="drawer">
+    <div class="dw-hd">
+      <div class="row"><h3>按课堂清理</h3><div class="x">✕</div></div>
+      <p>归档快照是一节课的数据副本，课堂记录是这节课本身。两组分开清理，互不影响。</p>
+    </div>
+    <div class="dw-bd">
+      <div class="grp">
+        <span class="t">归档快照</span>
+        <span class="n">8 份 · 6 份是空的</span>
+        <span class="all">全选空的</span>
+      </div>
+      <div class="rowitem sel"><div class="cb on"></div>
+        <div class="tm tnum">12-16 20:42</div><div class="kl">99 班</div>
+        <div class="mt"><span class="badge muted">空</span></div></div>
+      <div class="rowitem sel"><div class="cb on"></div>
+        <div class="tm tnum">12-14 15:20</div><div class="kl">—</div>
+        <div class="mt"><span class="badge muted">空</span></div></div>
+      <div class="rowitem sel"><div class="cb on"></div>
+        <div class="tm tnum">12-13 09:10</div><div class="kl">—</div>
+        <div class="mt"><span class="badge muted">空</span></div></div>
+      <div class="rowitem sel"><div class="cb on"></div>
+        <div class="tm tnum">12-11 08:55</div><div class="kl">—</div>
+        <div class="mt"><span class="badge muted">空</span></div></div>
+      <div class="rowitem sel"><div class="cb on"></div>
+        <div class="tm tnum">12-10 16:30</div><div class="kl">—</div>
+        <div class="mt"><span class="badge muted">空</span></div></div>
+      <div class="rowitem sel"><div class="cb on"></div>
+        <div class="tm tnum">12-09 14:20</div><div class="kl">—</div>
+        <div class="mt"><span class="badge muted">空</span></div></div>
+
+      <div class="grp" style="margin-top:14px;">
+        <span class="t">含记录的归档</span>
+        <span class="n">2 份 · 勾选后一起清</span>
+      </div>
+      <div class="rowitem"><div class="cb"></div>
+        <div class="tm tnum">12-16 20:42</div><div class="kl">99 班</div>
+        <div class="mt">在座 5 · 呼叫 2</div></div>
+      <div class="rowitem"><div class="cb"></div>
+        <div class="tm tnum">12-13 09:10</div><div class="kl">25 班</div>
+        <div class="mt">作答 1 · 在座 1</div></div>
+
+      <div class="grp" style="margin-top:14px;">
+        <span class="t">课堂记录</span>
+        <span class="n">16 条 · 全部 0 秒结束</span>
+        <span class="all">全选</span>
+      </div>
+      <div class="note">这 16 条都没有记录上课时长，也没有作答挂靠，像是反复开课/下课留下的。
+        清掉不影响名单和成绩。
+        <div style="margin-top:7px;color:#8a93a5;font-size:11px;line-height:1.9;">
+          12-18 09:21 · 12-16 20:41 · 12-14 15:18 · 12-13 09:11 · 12-11 08:52 …
+          共 16 条，最早 11-18
+        </div>
+      </div>
+    </div>
+    <div class="dw-ft">
+      <div class="sum">已选 <b class="tnum">6</b> 份归档 · 都是空的 · 不涉及任何作答</div>
+      <div class="ft-act">
+        <span class="hint">清理前自动备份<br>约 408 KB</span>
+        <button class="btn">取消</button>
+        <button class="btn pri">移入回收站 (6)</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ 3. 孤儿记录 抽屉 ============================ -->
+<div id="s3" class="stage" style="margin-top:56px;">
+  <div class="pageop" style="padding:30px 0;">
+    <div class="wrap" style="width:1180px;">
+      <div class="tabs">
+        <div class="tab">课堂偏好</div><div class="tab">题库与判分</div>
+        <div class="tab">网络与连接</div><div class="tab">数据与归档</div>
+        <div class="tab on">数据源维护</div><div class="tab">帮助与诊断</div>
+        <div class="tab">关于</div>
+      </div>
+      <div class="head"><div><h2>数据源维护</h2>
+        <p>体检只读；清理前自动备份，移入回收站可恢复，永久删除需二次确认</p></div></div>
+    </div>
+  </div>
+  <div class="scrim"></div>
+  <div class="drawer">
+    <div class="dw-hd">
+      <div class="row"><h3>孤儿记录</h3><div class="x">✕</div></div>
+      <p>姓名在班级名单里查不到，却在库里留下了记录。按人聚合，清理时连宠物钱包一起清。</p>
+    </div>
+    <div class="dw-bd">
+      <div class="grp">
+        <span class="t">5 个名单外的人</span>
+        <span class="n">12 条痕迹</span>
+        <span class="all">全选</span>
+      </div>
+
+      <div class="rowitem sel"><div class="cb on"></div>
+        <div class="tm" style="width:120px;">26 班 · 测试生</div>
+        <div class="mt" style="text-align:right;">
+          <span class="badge star">10 星</span> 发放 1 条<br>
+          <span style="color:#8a93a5">最后 12-16 20:48</span></div></div>
+
+      <div class="rowitem sel"><div class="cb on"></div>
+        <div class="tm" style="width:120px;">34 班 · 学生0</div>
+        <div class="mt" style="text-align:right;">
+          <span class="badge star">20 星</span> 发放 2 条<br>
+          <span style="color:#8a93a5">最后 12-16 22:09</span></div></div>
+
+      <div class="rowitem sel"><div class="cb on"></div>
+        <div class="tm" style="width:120px;">34 班 · 学生1</div>
+        <div class="mt" style="text-align:right;">
+          <span class="badge star">20 星</span> 发放 2 条<br>
+          <span style="color:#8a93a5">最后 12-16 22:09</span></div></div>
+
+      <div class="rowitem sel"><div class="cb on"></div>
+        <div class="tm" style="width:120px;">34 班 · 学生2</div>
+        <div class="mt" style="text-align:right;">
+          <span class="badge star">20 星</span> 发放 2 条<br>
+          <span style="color:#8a93a5">最后 12-16 22:09</span></div></div>
+
+      <div class="rowitem sel"><div class="cb on"></div>
+        <div class="tm" style="width:120px;">测试班 · 测试学生</div>
+        <div class="mt" style="text-align:right;">
+          <span class="badge muted">无星</span> 作答尝试 1 条<br>
+          <span style="color:#8a93a5">最后 12-03 11:14</span></div></div>
+
+      <div class="note warn">
+        清理会一并删除这些人的宠物钱包余额。<b>名单里的学生不受影响</b>——
+        如果只是改了名或转班，请先在名单里核对，别在这里清。
+      </div>
+
+      <div class="note">
+        判定口径：班级 + 姓名在「名单」里查不到。<br>
+        本机 10 个班 523 人，名单里没有以上 5 个姓名，也没有「测试班」这个班级。
+      </div>
+    </div>
+    <div class="dw-ft">
+      <div class="sum">已选 <b class="tnum">5</b> 人 · <b class="tnum">12</b> 条痕迹 · 钱包合计 <b class="tnum">70</b> 星</div>
+      <div class="ft-act">
+        <span class="hint">清理前自动备份<br>约 408 KB</span>
+        <button class="btn">取消</button>
+        <button class="btn pri">移入回收站 (5)</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ 4. 帮助与诊断 ============================ -->
+<div id="s4" class="wrap" style="margin-top:56px;">
+  <div class="tabs">
+    <div class="tab">课堂偏好</div><div class="tab">题库与判分</div>
+    <div class="tab">网络与连接</div><div class="tab">数据与归档</div>
+    <div class="tab">数据源维护</div><div class="tab on">帮助与诊断</div>
+    <div class="tab">关于</div>
+  </div>
+
+  <div class="panel" style="max-width:900px;">
+    <div class="ph">
+      <h3>出问题时先看这里</h3>
+      <span>导出运行日志，一次把现场材料收齐</span>
+    </div>
+
+    <div class="kv">
+      <div class="k">运行日志</div>
+      <div class="v">
+        <div class="drop">
+          <div class="ico">⤓</div>
+          <div class="tx">
+            <b>导出运行日志</b>
+            <span>版本与运行环境、题库与判分状态、网络与端口、最近的内核与外壳日志</span>
+          </div>
+          <button class="btn sm pri">选择保存位置…</button>
+        </div>
+
+        <div class="done">
+          <div class="ico">✓</div>
+          <div class="tx">
+            <div class="l1">已导出 · 128 KB</div>
+            <div class="path">D:\桌面\信考讲练-教师端-诊断-2026-12-18-10-30.zip</div>
+            <div class="mail">把这个 zip 发给我：<b>liyang_lssz@outlook.com</b></div>
+            <div class="ops">
+              <button class="btn sm">打开所在文件夹</button>
+              <button class="btn sm ghost">复制邮箱地址</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="font-size:11.5px;color:#8a93a5;line-height:1.7;margin-top:9px;">
+          包里不含名单、成绩和学生的作答文件。日志里可能出现个别学生姓名，属于排查必需的信息。
+        </div>
+      </div>
+    </div>
+
+    <div class="kv">
+      <div class="k">判分异常</div>
+      <div class="v">
+        判分在每台学生机本机完成。学生报「判分失败」时，先在那台机器上看
+        「设置 → 题库与判分」题库是否加载，再检查 Office 是否已保存并关闭。
+      </div>
+    </div>
+
+    <div class="kv">
+      <div class="k">学生连不上</div>
+      <div class="v">
+        先看本机 IP 与收发统计，再查防火墙是否放行成绩端口与学生端取题库的内容端口。
+        <span style="color:#2563eb;">去网络设置</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ 5. 学生端 关于 ============================ -->
+<div id="s5" class="wrap" style="margin-top:56px;">
+  <div class="modal">
+    <div class="mh"><h3>关于信考讲练</h3></div>
+    <div class="mtabs">
+      <div class="tab on">功能说明</div>
+      <div class="tab">致谢</div>
+      <div class="tab">免责声明</div>
+    </div>
+    <div class="mbody">
+      <div class="mrow"><div class="k">学生端</div>
+        <div>信考讲练学生端　v6.1.0</div></div>
+      <div class="mrow"><div class="k">配套教师端</div><div>6.1.0</div></div>
+      <div class="mrow"><div class="k">题库</div><div>信息科技题库（内容版 12-18 10:30）</div></div>
+      <div class="mrow"><div class="k">运行环境</div><div>Microsoft Office 2010（32 位）</div></div>
+
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid #e6eaf2;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div style="width:34px;height:34px;border-radius:9px;background:#e8f0fe;
+            color:#2563eb;display:flex;align-items:center;justify-content:center;
+            font-size:16px;flex-shrink:0;">⤓</div>
+          <div style="flex:1;">
+            <div style="font-size:12.5px;font-weight:600;">导出运行日志</div>
+            <div style="font-size:11.5px;color:#8a93a5;line-height:1.6;">
+              判分失败、连不上教师机时用；需要老师确认后才能导出</div>
+          </div>
+          <button class="btn sm pri">导出…</button>
+        </div>
+      </div>
+    </div>
+    <div class="mf">
+      <span style="font-size:11.5px;color:#8a93a5;">日志不含名单与成绩</span>
+      <div class="r">
+        <button class="btn sm">复制联系方式</button>
+        <button class="btn sm pri">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ 6. 清理旧备份 ============================ -->
+<div id="s6" class="wrap" style="margin-top:56px;">
+  <div class="modal" style="width:600px;">
+    <div class="mh"><h3>清理旧备份</h3>
+      <p style="font-size:12px;color:#8a93a5;line-height:1.65;margin-top:6px;">
+        备份是成绩库的副本，每次清理前自动生成一份。旧的那批已经用不上了。</p></div>
+    <div class="mbody">
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;">
+        <div style="background:#eef1f7;border-radius:10px;padding:10px 12px;">
+          <div style="font-size:11px;color:#8a93a5;">现有</div>
+          <div style="font-size:17px;font-weight:600;margin-top:2px;">134 个</div>
+          <div style="font-size:11px;color:#8a93a5;">43.4 MB</div>
+        </div>
+        <div style="background:#e6f7f1;border-radius:10px;padding:10px 12px;">
+          <div style="font-size:11px;color:#6f9d8e;">保留 10 个</div>
+          <div style="font-size:17px;font-weight:600;margin-top:2px;color:#0f8f6b;">4.1 MB</div>
+          <div style="font-size:11px;color:#6f9d8e;">最近一份 12-16 20:46</div>
+        </div>
+        <div style="background:#fef4e3;border-radius:10px;padding:10px 12px;">
+          <div style="font-size:11px;color:#b4740f;">删除 124 个</div>
+          <div style="font-size:17px;font-weight:600;margin-top:2px;color:#d97706;">39.3 MB</div>
+          <div style="font-size:11px;color:#b4740f;">最老一份 11-14 09:12</div>
+        </div>
+      </div>
+
+      <div style="margin-top:16px;">
+        <div style="font-size:12px;color:#5b6474;margin-bottom:8px;">保留数量</div>
+        <div style="display:inline-flex;border:1px solid #d5dbe8;border-radius:8px;overflow:hidden;">
+          <div style="padding:6px 16px;font-size:12px;background:#3b82f6;color:#fff;font-weight:600;">10 个</div>
+          <div style="padding:6px 16px;font-size:12px;color:#5b6474;border-left:1px solid #d5dbe8;">20 个</div>
+          <div style="padding:6px 16px;font-size:12px;color:#5b6474;border-left:1px solid #d5dbe8;">50 个</div>
+        </div>
+      </div>
+
+      <div style="margin-top:14px;padding:10px 12px;background:#fef4e3;border:1px solid #f5dfbc;
+        border-radius:9px;font-size:11.5px;color:#a9630a;line-height:1.7;">
+        删掉之后就不能再用这些备份回滚了。回收站里的记录不受影响，仍然可以恢复。
+      </div>
+    </div>
+    <div class="mf">
+      <span style="font-size:11.5px;color:#8a93a5;">释放 39.3 MB</span>
+      <div class="r">
+        <button class="btn sm">取消</button>
+        <button class="btn sm danger">删除 124 个旧备份</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ 7. 学生端导出：邮箱门禁 ============================ -->
+<div id="s7" class="wrap" style="margin-top:56px; padding:6px 14px;">
+  <div style="display:flex; gap:24px; justify-content:center; align-items:flex-start;">
+
+    <div class="modal" style="width:360px;">
+      <div class="mh"><h3>导出运行日志</h3>
+        <p style="font-size:11.5px;color:#8a93a5;line-height:1.6;margin-top:5px;">
+          这份日志只用于排查故障，需要老师确认后才能导出。</p></div>
+      <div class="mbody" style="min-height:0;padding-bottom:16px;">
+        <div class="flabel">开发者邮箱</div>
+        <input class="finput" placeholder="请让老师输入">
+        <div class="fhint">学生请勿自行操作。遇到问题先举手告诉老师。</div>
+      </div>
+      <div class="mf">
+        <div class="r">
+          <button class="btn sm">取消</button>
+          <button class="btn sm pri" style="opacity:.45;">继续导出</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal" style="width:360px;">
+      <div class="mh"><h3>导出运行日志</h3>
+        <p style="font-size:11.5px;color:#8a93a5;line-height:1.6;margin-top:5px;">
+          这份日志只用于排查故障，需要老师确认后才能导出。</p></div>
+      <div class="mbody" style="min-height:0;padding-bottom:16px;">
+        <div class="flabel">开发者邮箱</div>
+        <input class="finput err" value="teacher@school.cn">
+        <div class="ferr"><i>!</i>邮箱不对，还可以再试 2 次</div>
+      </div>
+      <div class="mf">
+        <div class="r">
+          <button class="btn sm">取消</button>
+          <button class="btn sm pri">继续导出</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal" style="width:360px;">
+      <div class="mh"><h3>导出运行日志</h3>
+        <p style="font-size:11.5px;color:#8a93a5;line-height:1.6;margin-top:5px;">
+          这份日志只用于排查故障，需要老师确认后才能导出。</p></div>
+      <div class="mbody" style="min-height:0;padding-bottom:16px;">
+        <div class="flabel">开发者邮箱</div>
+        <input class="finput" placeholder="暂时不能输入" disabled
+          style="background:#f7f9fd;color:#b3bacb;">
+        <div class="ferr"><i>!</i>输错 3 次，请 1 分钟后再试</div>
+      </div>
+      <div class="mf">
+        <div class="r">
+          <button class="btn sm">知道了</button>
+          <button class="btn sm pri" style="opacity:.45;">继续导出</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+</body>
+<script>
+  var full = document.getElementById("s1").innerHTML;
+  document.querySelectorAll(".pageop .wrap").forEach(function (w) { w.innerHTML = full; });
+</script>
+</html>
