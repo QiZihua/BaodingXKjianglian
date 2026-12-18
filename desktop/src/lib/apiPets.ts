@@ -50,6 +50,8 @@ export type PetResult = {
 export type PetOverviewRow = {
   klass: string; student: string; seat?: string; points: number; shards: number; eggs: number;
   equippedPetId: string; pets: number; maxLevel: number;
+  /* 6.2.6：本堂口径（since>0）才下发；false = 本堂还没任何流水 */
+  sessionPoints?: number; sessionActive?: boolean;
 };
 
 /* ------------------------------------------------------------------

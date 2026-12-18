@@ -252,11 +252,12 @@ def teacher_pet_overview(klass: str = "", limit: int = 50):
 
 
 @router.get("/teacher/pet/dashboard")
-def teacher_pet_dashboard(klass: str = "", scope: str = "session", limit: int = 200):
+def teacher_pet_dashboard(klass: str = "", scope: str = "session", limit: int = 1000):
     """5.8.4：指标带 + 学生队列 + 课堂高光一次返回，替换旧 5 请求拼页。
 
     scope=session（默认）只看本堂；scope=all 看全部。课中 _teacher_scope
     仍强制本堂班级与上课起点，防止老师切"全部"看到别的班。
+    ★ 6.2.6：limit 默认 200 → 1000（混班/本堂全体 523 人不再被截到 200）。
     """
     k, since = _teacher_scope(klass)
     if scope == "all":

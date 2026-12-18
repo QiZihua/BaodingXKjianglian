@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Badge, Button, Switch, TextInput } from "@/components/ui/kit";
 import ScopeBar, { ClassGrid, type ScopeView } from "@/components/ScopeBar";
 import { rarityMeta } from "@/lib/petRare";
+import { klassLabel } from "@/lib/format";
 import PetRulesDrawer from "@/components/teacher/pet/PetRulesDrawer";
 import PetCatalogDrawer from "@/components/teacher/pet/PetCatalogDrawer";
 import {
@@ -71,7 +72,8 @@ type FilterKey = typeof FILTERS[number]["key"];
 const SORTS = [
   { key: "stars", label: "星数 ↓" },
   { key: "collect", label: "收集 ↓" },
-  { key: "recent", label: "最近获得 ↓" },
+  // 6.2.6: 原标签「最近获得 ↓」实际按 maxLevel 排序, 改名「等级 ↓」如实
+  { key: "level", label: "等级 ↓" },
 ] as const;
 type SortKey = typeof SORTS[number]["key"];
 
@@ -97,6 +99,10 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
   const pickClass = (k: string) => {
     setPickKlass(k);
     setView("class");
+    /* ★ 6.2.6：换班后旧学生卡属于别班，留着会串数据 */
+    setPicked(null);
+    setDetail(null);
+    setKlassPick("");
     /* 课中切到别的班：时间放宽到「全部」，否则看到的是「别班本堂」= 空 */
     if (inClass && k !== klass) setScope("all");
   };
@@ -109,9 +115,12 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
   const [fkey, setFkey] = useState<FilterKey>("all");
   const [sort, setSort] = useState<SortKey>("stars");
   const [search, setSearch] = useState("");
+  /* ★ 6.2.6：混班/本堂全体时队列里会有多个班（最多 200 人），加一层「按班筛」 */
+  const [klassPick, setKlassPick] = useState("");
   const [picked, setPicked] = useState<{ klass: string; student: string; seat?: string } | null>(null);
   const [detail, setDetail] = useState<PetStudentDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const detailRef = useRef<HTMLDivElement>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [msg, setMsg] = useState("");
@@ -162,20 +171,24 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
     seedAccess(config.access_enabled as boolean | undefined);
   }, [config.access_enabled, seedAccess]);
 
-  /* 选中学生 → 拉学生卡（klass+student 双键，避免同名跨班串号） */
-  const openStudent = useCallback(async (row: PetOverviewRow) => {
-    const next = { klass: row.klass, student: row.student, seat: row.seat };
-    setPicked(next);
+  /* 选中学生 → 拉学生卡（klass+student 双键，避免同名跨班串号）
+     ★ 6.2.6：改成随 picked / scope 变化自动重取 —— 原来只在点行时取一次，
+     切「本堂 / 全部」后右栏流水还是旧口径；换人也把右栏滚回顶部。 */
+  const openStudent = useCallback((row: PetOverviewRow) => {
+    const same = picked && picked.klass === row.klass && picked.student === row.student;
+    setPicked({ klass: row.klass, student: row.student, seat: row.seat });
+    if (!same) detailRef.current?.scrollTo({ top: 0 });
+  }, [picked]);
+  useEffect(() => {
+    if (!picked) { setDetail(null); return; }
+    let alive = true;
     setDetailLoading(true);
-    try {
-      const d = await petApi.studentDetail(next.klass, next.student, scope);
-      setDetail(d);
-    } catch (e) {
-      if (!isPetOfflineError(e)) setDetail(null);
-    } finally {
-      setDetailLoading(false);
-    }
-  }, [scope]);
+    petApi.studentDetail(picked.klass, picked.student, scope)
+      .then((d) => { if (alive) setDetail(d); })
+      .catch((e) => { if (alive && !isPetOfflineError(e)) setDetail(null); })
+      .finally(() => { if (alive) setDetailLoading(false); });
+    return () => { alive = false; };
+  }, [picked, scope]);
 
   /* 补发后立刻刷新：指标带 / 队列 / 学生卡三处同步，不等 15 秒轮询 */
   const afterGrant = useCallback(async () => {
@@ -213,15 +226,35 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
   const rows = dash?.rows || [];
   const highlights = dash?.highlights || [];
 
+  /* ★ 6.2.6：队列按班分组筛选（混班练习/本堂全体时 rows 里会混着几个班）。
+     只有一个班时不显示这一行；换班/换范围后旧的选择自动作废。 */
+  const rowClasses = useMemo(() => {
+    const m = new Map<string, number>();
+    rows.forEach((r) => m.set(r.klass, (m.get(r.klass) || 0) + 1));
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], "zh", { numeric: true }));
+  }, [rows]);
+  const multiClass = rowClasses.length > 1;
+  useEffect(() => {
+    if (klassPick && !rowClasses.some(([k]) => k === klassPick)) setKlassPick("");
+  }, [rowClasses, klassPick]);
+  const baseRows = useMemo(
+    () => (multiClass && klassPick ? rows.filter((r) => r.klass === klassPick) : rows),
+    [rows, multiClass, klassPick],
+  );
+
   /* 筛选 + 搜索 + 排序（全在前端，名单已全量返回） */
   const avg = metrics.rosterTotal ? metrics.pointsOut / metrics.rosterTotal : 0;
+  /* ★ 6.2.6：「未参与」与 KPI 同口径 —— 本堂口径用后端逐行标的 sessionActive，
+     没有该字段（全部口径 / 旧内核）才退回累计 points==0。以前课中 KPI 写
+     「还没参与 524 人」，点一下只筛出累计 0 星的 166 人。 */
+  const isIdle = (r: PetOverviewRow) => (r.sessionActive === undefined ? r.points === 0 : !r.sessionActive);
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = rows.filter((r) => {
+    const list = baseRows.filter((r) => {
       if (q && !r.student.toLowerCase().includes(q) && !(r.seat || "").includes(q)) return false;
       const behind = avg > 0 && r.points < avg * 0.5;
       switch (fkey) {
-        case "idle": return r.points === 0;
+        case "idle": return isIdle(r);
         case "egg": return r.eggs > 0;
         case "behind": return behind;
         case "collect": return r.pets >= 3;
@@ -230,19 +263,22 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
     });
     list.sort((a, b) => {
       if (sort === "collect") return b.pets - a.pets || b.points - a.points;
-      if (sort === "recent") return (b.maxLevel || 0) - (a.maxLevel || 0) || b.points - a.points;
+      if (sort === "level") return (b.maxLevel || 0) - (a.maxLevel || 0) || b.points - a.points;
       return b.points - a.points || b.eggs - a.eggs;
     });
     return list;
-  }, [rows, search, fkey, sort, avg]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseRows, search, fkey, sort, avg]);
 
   const filterCounts = useMemo(() => ({
-    all: rows.length,
-    idle: rows.filter((r) => r.points === 0).length,
-    egg: rows.filter((r) => r.eggs > 0).length,
-    behind: rows.filter((r) => avg > 0 && r.points < avg * 0.5).length,
-    collect: rows.filter((r) => r.pets >= 3).length,
-  }), [rows, avg]);
+    all: baseRows.length,
+    idle: baseRows.filter(isIdle).length,
+    egg: baseRows.filter((r) => r.eggs > 0).length,
+    behind: baseRows.filter((r) => avg > 0 && r.points < avg * 0.5).length,
+    collect: baseRows.filter((r) => r.pets >= 3).length,
+  }), [baseRows, avg]);
+  /* 混班且没按班筛时，每行姓名下方带班名区分；单班/已筛班时只留座号 */
+  const showCls = multiClass && !klassPick;
 
   const petOf = (id: string) => catalog.find((p) => p.id === id);
   /* 头像块显示机号（机房里老师按座号叫人，姓氏认不出是哪台机）；
@@ -283,9 +319,12 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
     );
   }
 
+  /* ★ 6.2.6：整页改成「一屏工作台」—— 桌面宽屏下占满主区高度，学生队列和右侧
+     学生卡各自内部滚动，KPI/筛选/右卡顶部补发按钮始终在视野里。以前表格跟着整页
+     滚（52 人 = 2479px，混班 200 人 = 一万多 px），点第 30 行时右卡内容在屏外，
+     看起来像「点了没反应」。窄屏（<xl）退回上下排列，列表自身限高滚动。 */
   return (
-    <div className="space-y-3.5 text-[12px]">
-      {/* ① 状态条 */}
+    <div className="flex flex-col gap-3.5 text-[12px] xl:h-full">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="text-[15px] font-semibold tracking-tight">宠物养成</h2>
         <ScopeBar
@@ -327,10 +366,10 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
           hint={`${metrics.eggPeople} 人有蛋未孵`} onClick={() => setFkey("egg")} />
       </div>
 
-      {/* ③ 主分栏 */}
-      <div className="grid min-h-[420px] grid-cols-1 gap-3 xl:grid-cols-[1fr_390px]">
+      {/* ③ 主分栏：宽屏下撑满剩余高度（flex-1），左右两栏各自内部滚动 */}
+      <div className="grid min-h-0 grid-cols-1 gap-3 xl:min-h-[420px] xl:flex-1 xl:grid-cols-[minmax(0,1fr)_390px]">
         {/* 学生队列 */}
-        <section className="flex min-w-0 flex-col overflow-hidden rounded-[12px] border border-line bg-card">
+        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[12px] border border-line bg-card">
           <div className="flex items-center gap-2 border-b border-line px-3.5 py-2">
             <h3 className="text-[12px] font-semibold">学生队列</h3>
             <Badge tone="muted">{rows.length} 人</Badge>
@@ -355,7 +394,22 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
             <TextInput value={search} onChange={setSearch} placeholder="搜姓名 / 座号"
               ariaLabel="搜索学生" className="ml-auto w-[150px]" />
           </div>
-          <div className="thin-scroll min-h-0 flex-1 overflow-auto">
+          {/* 混班练习 / 本堂全体：队列里有几个班时才能按班筛（单行横滑，不占两行高度） */}
+          {multiClass ? (
+            <div className="thin-scroll flex items-center gap-1.5 overflow-x-auto whitespace-nowrap border-b border-line px-3.5 py-1.5">
+              <span className="mr-0.5 shrink-0 text-[11px] text-ink-faint">班级</span>
+              {[{ k: "", n: rows.length }, ...rowClasses.map(([k, n]) => ({ k, n }))].map((c) => (
+                <button key={c.k || "__all"} type="button" onClick={() => setKlassPick(c.k)}
+                  aria-pressed={klassPick === c.k}
+                  className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] ${klassPick === c.k
+                    ? "border-brand bg-brand-soft font-semibold text-brand-dark"
+                    : "border-line bg-card text-ink-sub hover:bg-card-alt"}`}>
+                  {c.k ? klassLabel(c.k) : "全部班"} <span className="text-[10px] opacity-70">{c.n}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <div className="thin-scroll min-h-0 max-h-[58vh] flex-1 overflow-auto xl:max-h-none">
             <table className="w-full table-fixed text-left">
               <colgroup>
                 <col className="w-[26%]" /><col className="w-[9%]" /><col className="w-[9%]" />
@@ -377,24 +431,32 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
                   const selected = picked?.student === r.student && picked?.klass === r.klass;
                   const rarity = String(petOf(r.equippedPetId)?.rarity || "normal");
                   const m = rarityMeta(rarity);
+                  /* 单班视图只留座号（班名每行重复没信息量）；混班且没按班筛时带班名 */
+                  const sub = [r.seat ? `${r.seat} 号` : "", showCls ? klassLabel(r.klass) : ""]
+                    .filter(Boolean).join(" · ") || (pickKlass ? "" : klassLabel(r.klass));
                   return (
                     <tr key={`${r.klass}\0${r.student}`}
-                      className={`cursor-pointer border-b border-line transition-colors ${selected ? "bg-brand-soft/60" : "hover:bg-card-alt/70"}`}
-                      onClick={() => void openStudent(r)}>
-                      <td className="px-3 py-1.5">
+                      tabIndex={0}
+                      aria-selected={selected}
+                      className={`cursor-pointer border-b border-line outline-none transition-colors focus-visible:bg-brand-soft/40 ${selected ? "bg-brand-soft/60" : "hover:bg-card-alt/70"}`}
+                      onClick={() => openStudent(r)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openStudent(r); }
+                      }}>
+                      <td className="px-3 py-1">
                         <div className="flex min-w-0 items-center gap-1.5">
                           <span className="truncate font-medium">{r.student}</span>
                           {r.points === 0 ? <Badge tone="muted" className="shrink-0 !px-1 !text-[9px]">未参与</Badge> : null}
                         </div>
-                        <div className="truncate text-[10px] text-ink-faint">{r.seat ? `${r.seat} 号 · ` : ""}{r.klass}</div>
+                        {sub ? <div className="truncate text-[10px] text-ink-faint">{sub}</div> : null}
                       </td>
-                      <td className="px-1 py-1.5 text-right font-semibold tabular-nums">{r.points}</td>
-                      <td className="px-1 py-1.5 text-right tabular-nums">
+                      <td className="px-1 py-1 text-right font-semibold tabular-nums">{r.points}</td>
+                      <td className="px-1 py-1 text-right tabular-nums">
                         {r.eggs ? <Badge tone="warn" className="!px-1.5">{r.eggs}</Badge> : "0"}
                       </td>
-                      <td className="px-1 py-1.5 text-right tabular-nums text-ink-sub">{r.shards}</td>
-                      <td className="px-1 py-1.5 text-right tabular-nums text-ink-sub">{r.pets || 0}</td>
-                      <td className="truncate px-2 py-1.5">
+                      <td className="px-1 py-1 text-right tabular-nums text-ink-sub">{r.shards}</td>
+                      <td className="px-1 py-1 text-right tabular-nums text-ink-sub">{r.pets || 0}</td>
+                      <td className="truncate px-2 py-1">
                         {r.equippedPetId ? (
                           <span className="flex items-center gap-1.5">
                             <MiniPet petId={r.equippedPetId} />
@@ -403,7 +465,14 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
                           </span>
                         ) : <span className="text-ink-faint">—</span>}
                       </td>
-                      <td className="px-2 py-1.5 text-right text-[10.5px] text-brand">详情 ›</td>
+                      <td className="px-2 py-1 text-right">
+                        <button type="button"
+                          className="rounded px-1 text-[10.5px] text-brand hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
+                          aria-label={`查看 ${r.student} 的详情`}
+                          onClick={(e) => { e.stopPropagation(); openStudent(r); }}>
+                          详情 ›
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -416,15 +485,15 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
             ) : null}
           </div>
           <div className="flex items-center gap-2 border-t border-line px-3.5 py-1.5 text-[10.5px] text-ink-faint">
-            <span>已显示 {shown.length} / {rows.length} 人</span>
+            <span>已显示 {shown.length} / {baseRows.length} 人{multiClass && klassPick ? `（${klassLabel(klassPick)}）` : ""}</span>
             <span className="ml-auto">名单与钱包同源，0 星学生也在列</span>
           </div>
         </section>
 
-        {/* 学生卡 */}
-        <aside className="flex min-w-0 flex-col overflow-hidden rounded-[12px] border border-line bg-card" aria-label="学生详情">
+        {/* 学生卡：宽屏下与列表同高，姓名 / 补发按钮钉在顶部，只有内容区滚动 */}
+        <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[12px] border border-line bg-card xl:h-full" aria-label="学生详情">
           {!picked ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
+            <div className="flex min-h-[200px] h-full flex-col items-center justify-center gap-2 px-6 py-8 text-center">
               <span className="text-[28px] text-brand/40">✦</span>
               <span className="text-[12px] font-medium">点一名学生看详情</span>
               <span className="text-[11px] text-ink-faint">钱包 / 宠物墙 / 羁绊 / 本堂流水，还能当场补星</span>
@@ -459,7 +528,7 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
               {detailLoading ? (
                 <div className="px-3.5 py-8 text-center text-[11px] text-ink-faint">读取中…</div>
               ) : (
-                <div className="thin-scroll max-h-[520px] min-h-0 flex-1 overflow-auto">
+                <div ref={detailRef} className="thin-scroll max-h-[60vh] min-h-0 flex-1 overflow-auto xl:max-h-none">
                   {/* 钱包三数 */}
                   <div className="grid grid-cols-3 divide-x divide-line border-b border-line">
                     {[
@@ -550,10 +619,11 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
         </aside>
       </div>
 
-      {/* ④ 课堂高光 */}
+      {/* ④ 课堂高光：空的时候压成一行，把高度让给学生队列 */}
       <section className="rounded-[12px] border border-line bg-card px-3.5 py-2.5">
-        <div className="mb-2 flex items-center text-[12px] font-semibold">
+        <div className={`flex items-center text-[12px] font-semibold ${highlights.length ? "mb-2" : ""}`}>
           课堂高光 <span className="ml-1.5 text-[10.5px] font-normal text-ink-faint">最近 {highlights.length} 条 · 课后复盘用</span>
+          {!highlights.length ? <span className="ml-auto text-[11px] font-normal text-ink-faint">本堂暂无高光事件</span> : null}
         </div>
         {highlights.length ? (
           <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
@@ -573,7 +643,7 @@ export default function PetPage({ klass, filter, inClass, classes = [] }: {
               </div>
             ))}
           </div>
-        ) : <div className="py-2 text-center text-[11px] text-ink-faint">本堂暂无高光事件</div>}
+        ) : null}
       </section>
 
       {msg ? (

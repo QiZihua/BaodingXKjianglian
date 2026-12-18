@@ -1,4 +1,4 @@
-# 信考讲练 6.2.5（当前版本）
+# 信考讲练 6.2.6（当前版本）
 
 面向中学信息技术**操作题**的练习 + 自动判分 + 课堂讲评软件。
 机房环境：Windows + Microsoft Office 2010（32 位），不用 WPS。
@@ -35,10 +35,10 @@ cd desktop
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
 # 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.2.5" -Python ".\.venv\Scripts\python.exe"
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.2.6" -Python ".\.venv\Scripts\python.exe"
 ```
 
-产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.2.5_x64-setup.exe`。
+产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.2.6_x64-setup.exe`。
 **改过 `core/` 或 `src/` 下任何 .py，打壳之前必须先重打 sidecar**，否则装出来是旧内核。
 
 **5.8 沿革**：5.8.0 版本基线（产物见 `发布/5.8.0/`）；5.8.1 碎片商店改为
@@ -99,6 +99,8 @@ P1 把 `StudentMain.tsx` 从 2,452 行拆到 1,177 行：仪式层（彩蛋+本�
 排名页重做成排行榜：科目榜（正确率加权、弱科在前）、题目榜（正确率升序、
 可切用时长）、记录榜（每题满分记录里用时最短），三张榜与一组总览数字由内核新接口
 `GET /api/teacher/board` 一次算全。
+
+**6.2.6 宠物页长名单可用性改版**：教师端「宠物」页学生队列过长（一个班 52 人 = 2479px，混班/本堂全体 523 人 = 两万多 px），整页跟着滚、表头粘不住；点第 30 行时右侧学生卡的姓名与「＋1★/发蛋」补发按钮在屏幕上方看不见，像点了没反应。现在宽屏下整页是「一屏工作台」：队列与学生卡各自在框内滚动、表头吸顶、学生卡姓名与补发按钮钉在顶部；队列行压缩（单班不再每行重复班名）、混班多班时出现「班级」筛选条、行支持键盘 Enter/Space 选择；「最近获得 ↓」改名「等级 ↓」（原按等级排）；课中 KPI「还没参与」与「未参与」筛选统一口径；换班清空旧学生卡、切本堂/全部自动重取流水；后端看板不锁班级时上限 200 → 1000（523 人不再截掉 323 人），本堂流水按 (班级, 姓名) 归组。新增回归 `tools/test_626_pet_usability.py`。
 
 **6.2.5 修复课中「学生」页一张卡都没有**：6.2.2 起课中默认按「本堂」筛选后，学生页名单被误当成「按日期查历史」走交卷记录（reports）——学生端只登录签到、还没交卷时，整班学生卡片消失（但认人、收下发都正常）。现在「本堂」改回按签到表（seen）出名单：本班 + 上课后活动过的人都在卡片上，没交卷也显示在线，交卷后带本堂成绩；课中切班看历史、按具体日期查、下课归档口径不变。新增回归 `tools/test_625_students_session.py`。
 

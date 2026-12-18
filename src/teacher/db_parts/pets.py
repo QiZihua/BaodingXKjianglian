@@ -747,12 +747,15 @@ def pet_overview(_db, klass=None, limit=50) -> dict:
     5.8.4 A6：0 星学生（从没参与过宠物）也必须出现 —— 他们是老师最该
     关注和提醒的一类，旧版 `FROM pet_wallet` 直接把这些人漏掉了。
     5.8.4 A5：limit 上限 200，默认也给到 200，60 人班不再静默截人。
+    ★ 6.2.6：上限提到 1000。混班练习 / 本堂全体不锁班级时人源是全校名单
+    （实测 10 个班 523 人），200 的上限会把后 323 人静默截掉，屏幕上还写
+    「200 人」像全员都在。1000 足够覆盖一个年级，前端用按班筛选 + 限高滚动消化。
     """
     w, args = [], []
     if klass:
         w.append("who.klass=?"); args.append(klass)
     where = (" WHERE " + " AND ".join(w)) if w else ""
-    args.append(max(1, min(200, int(limit or 200))))
+    args.append(max(1, min(1000, int(limit or 1000))))
     # 人源 = 名单 ∪ 钱包：名单保证 0 星学生在列，钱包保证"没导入名单但有成绩"
     # 的老班级也不至于整页空白。UNION 天然去重（klass+student+seat 相同才合并，
     # 因此钱包那条 seat 留空，名单里有座位的优先）。
@@ -799,7 +802,7 @@ def pet_recent_celebrations(_db, klass=None, since=0) -> list:
 # ---------------------------------------------------------------------------
 # 5.8.4 教师端宠物页：真聚合接口
 # ---------------------------------------------------------------------------
-def pet_dashboard(_db, klass=None, since=0, limit=200) -> dict:
+def pet_dashboard(_db, klass=None, since=0, limit=1000) -> dict:
     """一次返回指标带 + 学生队列 + 课堂高光，替换旧的"5 请求拼一页"。
 
     ★ 所有指标按当前作用域（本堂 since / 全部）计算，副行带分母，
@@ -875,25 +878,35 @@ def pet_dashboard(_db, klass=None, since=0, limit=200) -> dict:
     #   · 未参与 = 本堂没有任何流水（旧口径混了"当前星数 0"，与后端不一致）；
     #   · 本堂作用域下队列按"本堂获得星"排序（旧版复用累计 points 排序，
     #     本堂刚加的星排在最后，老师读起来像没生效）。
+    # ★ 6.2.6：本堂流水按 (klass, student) 归组 —— 混班时两个班同名学生
+    #   不能被算成同一个人（旧版只按 student 分组，同名的会一起标成已参与）。
     session_pts, got_ids = {}, set()
     if klass or since:
-        q = ("SELECT student,COALESCE(SUM(delta_points),0),COUNT(*)"
+        q = ("SELECT klass,student,COALESCE(SUM(delta_points),0),COUNT(*)"
              " FROM pet_ledger WHERE 1=1")
         qa = []
         if klass:
             q += " AND klass=?"; qa.append(klass)
         if since:
             q += " AND created_at>=?"; qa.append(since)
-        q += " GROUP BY student"
-        for sname, pts, n in _db.q.execute(q, qa).fetchall():
-            session_pts[str(sname)] = int(pts or 0)
+        q += " GROUP BY klass,student"
+        for k0, sname, pts, n in _db.q.execute(q, qa).fetchall():
+            key = (str(k0 or ""), str(sname))
+            session_pts[key] = int(pts or 0)
             if int(n or 0):
-                got_ids.add(str(sname))
+                got_ids.add(key)
     for it in overview:
-        it["sessionPoints"] = session_pts.get(it["student"], 0)
+        key = (str(it.get("klass") or ""), str(it.get("student") or ""))
+        it["sessionPoints"] = session_pts.get(key, 0)
+        # ★ 6.2.6：逐行标出「本堂有没有活动」。以前前端「未参与」筛选按累计
+        #   points==0 算，KPI「还没参与」按本堂无流水算 —— 课中两者对不上
+        #   （KPI 524 人、点进去只筛出 166 人）。只有本堂口径才带这个字段。
+        if since:
+            it["sessionActive"] = key in got_ids
     if since:
         overview.sort(key=lambda x: (-x["sessionPoints"], x["student"]))
-        idle = [x for x in overview if x["student"] not in got_ids]
+        idle = [x for x in overview
+                if (str(x.get("klass") or ""), str(x.get("student") or "")) not in got_ids]
     else:
         idle = []
 
