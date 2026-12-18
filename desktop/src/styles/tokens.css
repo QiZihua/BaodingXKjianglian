@@ -258,6 +258,10 @@ body {
   --z-drawer-mask: 40;
   --z-drawer: 45;
   --z-modal: 50;
+  /* 6.2.4：就近确认（Popconfirm）portal 到 body 后必须压过抽屉(45)/Modal(50)，
+     又要在仪式层(60)·Toast(70)之下，否则抽屉右侧的确认气泡会被窗口裁掉点不到。 */
+  --z-popconfirm-mask: 54;
+  --z-popconfirm: 55;
   --z-ceremony: 60;
   --z-toast: 70;
   --z-tooltip: 80;

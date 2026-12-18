@@ -11,7 +11,7 @@
 # 学生端与教师端是两个独立 exe：本文件只服务于学生端；教师端见 src/teacher/version.py。
 # 自 V2.0.0 起两端重新对齐基线，之后可独立迭代，但教室呼叫等两端协同功能仍须配套发版。
 APP_NAME = "信考讲练学生端"
-VERSION = "6.2.3"
+VERSION = "6.2.4"
 CONTACT_EMAIL = "liyang_lssz@outlook.com"
 
 # 默认练习环境：学生机为 Windows 10/11 + Office 2010（判分基线以 Office 2010 为准）

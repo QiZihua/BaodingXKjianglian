@@ -1,4 +1,4 @@
-# 信考讲练 6.2.3（当前版本）
+# 信考讲练 6.2.4（当前版本）
 
 面向中学信息技术**操作题**的练习 + 自动判分 + 课堂讲评软件。
 机房环境：Windows + Microsoft Office 2010（32 位），不用 WPS。
@@ -35,10 +35,10 @@ cd desktop
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
 # 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.2.3" -Python ".\.venv\Scripts\python.exe"
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.2.4" -Python ".\.venv\Scripts\python.exe"
 ```
 
-产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.2.3_x64-setup.exe`。
+产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.2.4_x64-setup.exe`。
 **改过 `core/` 或 `src/` 下任何 .py，打壳之前必须先重打 sidecar**，否则装出来是旧内核。
 
 **5.8 沿革**：5.8.0 版本基线（产物见 `发布/5.8.0/`）；5.8.1 碎片商店改为
@@ -99,6 +99,11 @@ P1 把 `StudentMain.tsx` 从 2,452 行拆到 1,177 行：仪式层（彩蛋+本�
 排名页重做成排行榜：科目榜（正确率加权、弱科在前）、题目榜（正确率升序、
 可切用时长）、记录榜（每题满分记录里用时最短），三张榜与一组总览数字由内核新接口
 `GET /api/teacher/board` 一次算全。
+
+**6.2.4 修复「清理与备份」确认气泡溢出、按钮点不到**：
+设置 → 清理与备份 →「按课堂清理」/「名单外的人」勾选条目后点「清理选中项」，确认气泡以前从
+抽屉右下角伸出窗口外、取消/清理按钮被裁掉。现在 `Popconfirm` 改为挂到页面顶层并按视口
+自动收边（右缘右对齐、下方放不下向上弹），两个抽屉与其它使用处一并正常；ESC 先关气泡不关抽屉。
 
 **6.2.3 学生名单「未登记」看名单（本班本堂课未登记学生）**：
 学生名单抽屉的统计条「未登记 N」旁边加「看名单」按钮，点开先重新取一次名单，弹窗列出本班

@@ -371,18 +371,74 @@ export function Popconfirm({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [up, setUp] = useState(false);
+  /* ★ 6.2.4 修复（设置·清理与备份：按课堂清理 / 名单外的人，点「清理选中项」后
+       确认气泡从抽屉右边缘溢出、按钮被窗口裁掉点不到）：
+     旧实现是 absolute left-0 挂在触发器里 —— 触发器贴着 496px 抽屉的右下角，
+     气泡却向右伸出 232px，正好跑出窗口右缘；抽屉/弹窗里的固定定位祖先还会
+     把它裁掉。现在改为 portal 到 body + fixed 定位，按视口四边收边：
+       · 横向：先左对齐触发器，右边放不下就改成右对齐触发器，再夹进视口；
+       · 纵向：下方放得下就往下弹，否则往上弹，两边都不够就夹进视口。
+     遮罩与气泡的层级见 tokens.css 的 --z-popconfirm-mask / --z-popconfirm。 */
   const anchorRef = useRef<HTMLSpanElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: 0, top: 0, ready: false });
+  const POP_W = 232;
+  const GAP = 6;
+  const EDGE = 8;
 
-  /* 5.8.9：触发器在视口下半部时向上弹 —— 宠物面板等滚动容器里不会被裁掉 */
+  const place = useCallback(() => {
+    const anchorEl = anchorRef.current;
+    const popEl = popRef.current;
+    if (!anchorEl || !popEl) return;
+    const ar = anchorEl.getBoundingClientRect();
+    const pr = popEl.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    let left = ar.left;
+    if (left + POP_W > vw - EDGE) left = ar.right - POP_W;
+    left = Math.max(EDGE, Math.min(left, vw - POP_W - EDGE));
+
+    const below = ar.bottom + GAP;
+    const above = ar.top - GAP - pr.height;
+    let top = below;
+    if (below + pr.height > vh - EDGE) {
+      top = above >= EDGE ? above : Math.max(EDGE, vh - pr.height - EDGE);
+    }
+    top = Math.max(EDGE, Math.min(top, vh - pr.height - EDGE));
+    setPos({ left, top, ready: true });
+  }, []);
+
   useLayoutEffect(() => {
     if (!open) return;
-    const r = anchorRef.current?.getBoundingClientRect();
-    setUp(!!r && window.innerHeight - r.bottom < 200);
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, place]);
+
+  /* 确认气泡里的 ESC 先关气泡，不连带把外面那层抽屉/弹窗也关掉 */
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [open]);
 
   const toggle = () => {
-    if (!disabled) setOpen((v) => !v);
+    if (!disabled) {
+      setPos((p) => ({ ...p, ready: false }));
+      setOpen((v) => !v);
+    }
   };
 
   return (
@@ -401,9 +457,6 @@ export function Popconfirm({
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             toggle();
-          } else if (e.key === "Escape" && open) {
-            e.stopPropagation();
-            setOpen(false);
           }
         }}
         className={cn(
@@ -413,52 +466,60 @@ export function Popconfirm({
       >
         {children}
       </span>
-      {open ? (
-        <>
-          <span
-            className="fixed inset-0 z-[var(--z-drawer-mask)]"
-            onClick={() => setOpen(false)}
-          />
-          <span
-            className={cn(
-              "anim-fade-in absolute left-0 z-[var(--z-modal)] block w-[232px] rounded-[8px] border border-line bg-card p-3 text-left text-[12px] shadow-[0_10px_28px_rgba(27,34,51,.18)]",
-              up ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
-            )}
-          >
-            <span className="block font-medium text-ink">{title}</span>
-            {description ? (
-              <span className="mt-1 block leading-5 text-ink-sub">
-                {description}
-              </span>
-            ) : null}
-            <span className="mt-2.5 flex justify-end gap-1.5">
-              <button
-                type="button"
-                className="rounded-[8px] border border-line bg-card px-2 py-1 text-[12px] hover:bg-card-alt"
+      {open
+        ? createPortal(
+            <>
+              <span
+                className="fixed inset-0 z-[var(--z-popconfirm-mask)]"
                 onClick={() => setOpen(false)}
-              >
-                {cancelText}
-              </button>
-              <button
-                type="button"
-                disabled={okDisabled}
-                title={okTitle}
-                className={cn(
-                  "rounded-[8px] px-2 py-1 text-[12px] text-white disabled:cursor-not-allowed disabled:opacity-50",
-                  danger ? "bg-danger hover:opacity-90" : "bg-brand hover:opacity-90",
-                )}
-                onClick={() => {
-                  if (okDisabled) return;
-                  setOpen(false);
-                  onConfirm();
+              />
+              <div
+                ref={popRef}
+                role="dialog"
+                aria-modal="false"
+                className="anim-fade-in fixed z-[var(--z-popconfirm)] block w-[232px] rounded-[8px] border border-line bg-card p-3 text-left text-[12px] shadow-[0_10px_28px_rgba(27,34,51,.18)]"
+                style={{
+                  left: pos.left,
+                  top: pos.top,
+                  visibility: pos.ready ? "visible" : "hidden",
                 }}
               >
-                {okText}
-              </button>
-            </span>
-          </span>
-        </>
-      ) : null}
+                <div className="block font-medium text-ink">{title}</div>
+                {description ? (
+                  <div className="mt-1 block leading-5 text-ink-sub">
+                    {description}
+                  </div>
+                ) : null}
+                <div className="mt-2.5 flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    className="rounded-[8px] border border-line bg-card px-2 py-1 text-[12px] hover:bg-card-alt"
+                    onClick={() => setOpen(false)}
+                  >
+                    {cancelText}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={okDisabled}
+                    title={okTitle}
+                    className={cn(
+                      "rounded-[8px] px-2 py-1 text-[12px] text-white disabled:cursor-not-allowed disabled:opacity-50",
+                      danger ? "bg-danger hover:opacity-90" : "bg-brand hover:opacity-90",
+                    )}
+                    onClick={() => {
+                      if (okDisabled) return;
+                      setOpen(false);
+                      onConfirm();
+                    }}
+                  >
+                    {okText}
+                  </button>
+                </div>
+              </div>
+            </>,
+            document.body,
+          )
+        : null}
     </span>
   );
 }
