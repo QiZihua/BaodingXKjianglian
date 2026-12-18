@@ -538,6 +538,8 @@ export default function LearnPage({
             days={days}
             onKlass={setKlass}
             onDay={() => undefined}
+            inClass={inClass}
+            sessionKlass={sessionKlass}
             showDay={false}
           />
         </div>

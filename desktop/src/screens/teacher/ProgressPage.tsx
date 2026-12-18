@@ -18,6 +18,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, TextInput } from "@/components/ui/kit";
+import ScopeBar from "@/components/ScopeBar";
 import { useToast } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
 import { POLL, usePolling } from "@/lib/poll";
@@ -89,7 +90,6 @@ export default function ProgressPage({
   const toast = useToast();
   const [ov, setOv] = useState<Ov[]>([]);
   const [tree, setTree] = useState<BankTree | null>(null);
-  const [mode, setMode] = useState<"overview" | "detail">("overview");
   const [klass, setKlass] = useState("");
   const [subject, setSubject] = useState("");
   const [history, setHistory] = useState<TeachProgress[]>([]);
@@ -129,9 +129,10 @@ export default function ProgressPage({
     if (inClass && sessionKlass) {
       setKlass(sessionKlass);
       setSubject("");
-      setMode("detail");
     }
   }, [inClass, sessionKlass]);
+
+  const mode: "overview" | "detail" = klass ? "detail" : "overview";
 
   const refreshHistory = useCallback(async (k: string, alive?: () => boolean) => {
     if (!k) {
@@ -150,7 +151,7 @@ export default function ProgressPage({
   }, []);
 
   useEffect(() => {
-    if (mode !== "detail" || !klass) {
+    if (!klass) {
       setHistory([]);
       return;
     }
@@ -159,7 +160,7 @@ export default function ProgressPage({
     return () => {
       live = false;
     };
-  }, [klass, mode, refreshHistory]);
+  }, [klass, refreshHistory]);
 
   const groups: SubjectGroup[] = tree?.groups ?? [];
   const opGroups = useMemo(() => groups.filter((g) => OP_KEYS.includes(g.key)), [groups]);
@@ -311,47 +312,31 @@ export default function ProgressPage({
     <div className="space-y-3">
       {/* 页头 */}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[15px] font-semibold">进度</span>
-        <div className="flex overflow-hidden rounded-[8px] border border-line bg-card">
-          <button
-            type="button"
-            disabled={inClass}
-            onClick={() => setMode("overview")}
-            className={cn(
-              "px-3 py-1 text-[12px] transition-colors",
-              mode === "overview" ? "bg-brand font-medium text-white" : "text-ink-sub hover:bg-card-alt",
-              inClass && "cursor-not-allowed text-ink-faint/60",
-            )}
-            title={inClass ? "上课中只看本班" : "一屏看完所有班上到哪了"}
-          >
-            全部班级
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (!klass) setKlass(inClass && sessionKlass ? sessionKlass : (ov[0]?.klass ?? ""));
-              setMode("detail");
-            }}
-            className={cn(
-              "px-3 py-1 text-[12px] transition-colors",
-              mode === "detail" ? "bg-brand font-medium text-white" : "text-ink-sub hover:bg-card-alt",
-            )}
-          >
-            本班
-          </button>
-        </div>
+        <ScopeBar
+          klass={klass}
+          day=""
+          classes={ov.map((o) => o.klass)}
+          days={[]}
+          onKlass={(v) => {
+            setKlass(v);
+            if (v) {
+              setSubject("");
+              setShowAll(false);
+              setTab("todo");
+            }
+          }}
+          onDay={() => {}}
+          inClass={inClass}
+          sessionKlass={sessionKlass}
+          showDay={false}
+        />
         <span className="text-[11px] text-ink-faint">操作题 {opTotal || "—"} 题</span>
         <Badge tone="brand" title="下发题目、学生实际练过都会自动补进已覆盖；口头讲可手动补记">
           自动补记已开启
         </Badge>
-        <Button size="sm" variant="ghost" loading={loading} disabled={loading} onClick={() => void load()}>
+        <Button className="ml-auto" size="sm" variant="ghost" loading={loading} disabled={loading} onClick={() => void load()}>
           刷新
         </Button>
-        {inClass && sessionKlass ? (
-          <span className="ml-auto rounded-full border border-warn/40 bg-warn-soft px-2.5 py-[3px] text-[11px] text-warn">
-            本堂只显示 {klassLabel(sessionKlass)}（已上课）
-          </span>
-        ) : null}
       </div>
 
       {err ? <div className="text-[12px] text-danger">{err}</div> : null}
@@ -383,7 +368,6 @@ export default function ProgressPage({
                   onClick={() => {
                     setKlass(c.klass);
                     setSubject("");
-                    setMode("detail");
                     setShowAll(false);
                     setTab("todo");
                   }}
@@ -440,7 +424,6 @@ export default function ProgressPage({
         <>
           {/* 本班头部 */}
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[13px] font-semibold">{klassLabel(klass)}</span>
             <Badge tone="brand">已覆盖 {selOv?.qids.length ?? 0} 题</Badge>
             <span className="text-[11px] text-ink-sub">
               自动 {selOv?.sources?.auto ?? 0} · 手动 {selOv?.sources?.manual ?? 0} · 练过 {selOv?.sources?.observed ?? 0}
