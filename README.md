@@ -1,4 +1,4 @@
-# 信考讲练 6.3.1（当前版本）
+# 信考讲练 6.3.2（当前版本）
 
 面向中学信息技术**操作题**的练习 + 自动判分 + 课堂讲评软件。
 机房环境：Windows + Microsoft Office 2010（32 位），不用 WPS。
@@ -37,10 +37,10 @@ cd desktop
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
 # 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.3.1" -Python ".\.venv\Scripts\python.exe"
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.3.2" -Python ".\.venv\Scripts\python.exe"
 ```
 
-产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.3.1_x64-setup.exe`。
+产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.3.2_x64-setup.exe`。
 **改过 `core/` 或 `src/` 下任何 .py，打壳之前必须先重打 sidecar**，否则装出来是旧内核。
 
 **5.8 沿革**：5.8.0 版本基线（产物见 `发布/5.8.0/`）；5.8.1 碎片商店改为
@@ -101,6 +101,8 @@ P1 把 `StudentMain.tsx` 从 2,452 行拆到 1,177 行：仪式层（彩蛋+本�
 排名页重做成排行榜：科目榜（正确率加权、弱科在前）、题目榜（正确率升序、
 可切用时长）、记录榜（每题满分记录里用时最短），三张榜与一组总览数字由内核新接口
 `GET /api/teacher/board` 一次算全。
+
+**6.3.2 学情口径纠偏与热点治理**：① 帮扶分层单一来源——`laggards` 三色分层与 `overview` 综合分完全一致，顽固点改为「最近一次提交仍错 ∩ 跨 ≥2 天或 ≥2 堂课出现过错」，只作排序与说明；② 个人学情报告并轨 `overview`（模块掌握度与综合分同数），修掉权重多乘 `len(rates)` 导致掌握度超过 100% 的算术 bug，时间轴改按「每天/每堂课每题最后一次提交」聚合；③ 低分题按题去重、成长按每日每题最后一次的日均比较（近 30 天 vs 更早，各 ≥2 个记录日且提升 ≥3pt 才判进步）；④ 热点标签治理——`kpoint_map` 主键扩为 `(label, subject)` 并自动迁移老库，`kpoint_seed` 升级 `6.3.1-seed2`（通用 131 条 + 按科目 14 条），Windows 文件操作动作句按 6 大类模式归并，选择题 `label` 落「选择判断」，前端展示兜底清洗（路径句归「文件与文件夹操作」、超长截断），映射弹窗按科目分行；⑤ 缓存 key 改 `(班级, 窗口标签)` + TTL 15 秒 + LRU 32 条，前端阈值收拢到 `TH` 常量；新增回归 `tools/test_diagnosis.py`（`test_all` 31 → 32 套）。
 
 **6.3.1 提示卡素材落地**：补齐 6.3.0 已备代码链路的学生端提示卡素材——73 道操作题、307 条操作路径提示按题号写入题库附属 `hints.json` 并随默认题库包进安装包；题面卡与题面浮窗双入口的提示按钮按有无提示点显隐，未作答/满分禁用、失分标红可点，看过提示不触发彩蛋、不给星。本版为配套修订包，两端版本号同步对齐 6.3.1。
 
