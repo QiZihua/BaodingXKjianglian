@@ -103,6 +103,8 @@ desktop/public/_seed.html
 /output/
 # 真实学生库副本（含班级/姓名/成绩，隐私数据，绝不入库）
 /数据清理/
+# 课堂记录（本地教学产出，含班级/机号/姓名/扣分记录，不入库）
+/课堂记录/
 # 设计工具导出源文件（.miora 为二进制工程文件，保留本地评审稿 PNG/HTML 入库）
 *.miora
 # 打包中间目录（根目录 PyInstaller 的 dist/build，可由 spec 重新生成）
