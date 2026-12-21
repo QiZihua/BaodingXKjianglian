@@ -114,7 +114,8 @@ class TeacherDB:
                          ("qtitle", "TEXT"),
                          ("failed_items", "TEXT"),
                          ("client_ts", "INTEGER"),
-                         ("rid", "TEXT")):
+                         ("rid", "TEXT"),
+                         ("used_hint", "INTEGER DEFAULT 0")):
             try:
                 self.con.execute(
                     "ALTER TABLE reports ADD COLUMN %s %s" % (col, ddl))
@@ -134,6 +135,8 @@ class TeacherDB:
             "ALTER TABLE class_task ADD COLUMN qids TEXT DEFAULT ''",
             "ALTER TABLE class_task ADD COLUMN base_id INTEGER DEFAULT 0",
             "ALTER TABLE class_task ADD COLUMN deadline_ts REAL DEFAULT 0",
+            # ★ 6.3.0：长期明细补 used_hint（老库平滑升级；表不存在则跳过）
+            "ALTER TABLE lesson_reports ADD COLUMN used_hint INTEGER DEFAULT 0",
         ):
             try:
                 self.con.execute(_sql)
@@ -173,6 +176,24 @@ class TeacherDB:
                 "ALTER TABLE shop_purchase ADD COLUMN paid INTEGER DEFAULT 0")
         except Exception:
             pass
+        # ★ 6.3.1：kpoint_map 主键由 label 扩为 (label, subject)（学情诊断按科目
+        #   区分冲突通用词）。老库就地重建迁移：已有映射全部保留、subject 置 ''
+        #   作通用映射；后面的 INDEXES 会为新表补回 idx_kpoint_module。
+        try:
+            _kp_cols = [r[1] for r in self.con.execute(
+                "PRAGMA table_info(kpoint_map)").fetchall()]
+            if _kp_cols and "subject" not in _kp_cols:
+                self.con.executescript(
+                    "ALTER TABLE kpoint_map RENAME TO kpoint_map_old;"
+                    "CREATE TABLE kpoint_map("
+                    " label TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '',"
+                    " module TEXT NOT NULL, standard TEXT, enabled INTEGER DEFAULT 1,"
+                    " PRIMARY KEY(label, subject));"
+                    "INSERT OR IGNORE INTO kpoint_map(label, subject, module, standard, enabled)"
+                    " SELECT label, '', module, standard, COALESCE(enabled,1) FROM kpoint_map_old;"
+                    "DROP TABLE kpoint_map_old;")
+        except Exception:
+            pass
         self.con.commit()
         # ★ 索引必须在补完缺列之后再建（见 INDEXES 上的说明）。
         #   首次升级老库时这一句要建 6 条索引、扫一遍全表，10 万行约 1 秒 ——
@@ -209,6 +230,13 @@ class TeacherDB:
         try:
             from src import pet_rules as _rules
             _rules.apply_builtin(self)
+        except Exception:  # noqa: BLE001
+            pass
+        # ★ 考点→能力模块种子映射：首次启动补空灌入（INSERT OR IGNORE，
+        #   不覆盖老师在映射弹窗里已有的人工口径）；失败不阻断启动。
+        try:
+            from src import kpoint_seed as _kpoint_seed
+            _kpoint_seed.apply_builtin(self)
         except Exception:  # noqa: BLE001
             pass
 
@@ -363,8 +391,8 @@ class TeacherDB:
             try:
                 self.con.execute(
                     "INSERT INTO reports(klass,student,host,qid,subject,score,total,"
-                    "seconds,failed_ops,ts,ip,demo,qtitle,failed_items,client_ts,rid)"
-                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "seconds,failed_ops,ts,ip,demo,qtitle,failed_items,client_ts,rid,used_hint)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (klass or "", reported_student or "未知",
                      msg.get("host") or "",
                      msg.get("qid"), msg.get("subject") or "",
@@ -374,7 +402,8 @@ class TeacherDB:
                      1 if msg.get("demo") else 0,
                      (msg.get("qtitle") or "").strip(),
                      json.dumps(items, ensure_ascii=False) if items else "",
-                     client_ts or None, rid or None))
+                     client_ts or None, rid or None,
+                     1 if msg.get("used_hint") else 0))
                 self.con.execute(
                     "INSERT OR REPLACE INTO seen(klass,student,host,ip,last_seen)"
                     " VALUES(?,?,?,?,?)",
@@ -400,7 +429,8 @@ class TeacherDB:
                 fast = float(msg.get("seconds")) <= _EGG_LIMIT
             except (TypeError, ValueError):
                 fast = False
-            if total > 0 and score >= total and fast and not msg.get("demo"):
+            if total > 0 and score >= total and fast and not msg.get("demo") \
+                    and not msg.get("used_hint"):
                 who = str(reported_student or "").strip()
                 qid = str(msg.get("qid") or "").strip()
                 row = self.con.execute(

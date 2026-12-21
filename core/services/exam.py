@@ -169,10 +169,11 @@ def _grade_choice(q: dict, answer: str) -> dict:
     return out
 
 
-def run_grade(qid: int, task=None, answer: str = "") -> dict:
+def run_grade(qid: int, task=None, answer: str = "", used_hint: bool = False) -> dict:
     """执行判分（在任务线程里跑）。
 
     返回值就是前端要的报告；`task` 只用来更新阶段文案。
+    ``used_hint``：学生本题是否打开过提示卡；用过则不触发彩蛋、不计彩蛋星。
     """
     from src import deploy, store
     from src.checker import grade_question
@@ -237,7 +238,8 @@ def run_grade(qid: int, task=None, answer: str = "") -> dict:
         try:
             # 2026-11-12：结构化 {title,text,kind}；前端按 kind 判彩蛋，
             # 不再靠标题字符串，也不再丢弃「满分超时 / 没满分」两态文案。
-            r = _tmod.result_text(sec, full)
+            # 用过提示卡（used_hint）不触发彩蛋：allow_egg=False，降级 full。
+            r = _tmod.result_text(sec, full, allow_egg=not used_hint)
         except Exception:
             r = None
         if r:
@@ -250,6 +252,7 @@ def run_grade(qid: int, task=None, answer: str = "") -> dict:
             "failed_ops": failed,
             "failed_items": failed_items,
             "qtitle": report_view.qtitle(q),
+            "used_hint": bool(used_hint),
         }
         if sec is not None:
             detail["seconds"] = int(round(sec))

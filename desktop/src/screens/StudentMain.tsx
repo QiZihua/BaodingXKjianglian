@@ -26,6 +26,7 @@ import { useCeremony } from "@/features/student/useCeremony";
 import { useAssign } from "@/features/student/useAssign";
 import { useGrade } from "@/features/student/useGrade";
 import { useQuestionFloat } from "@/features/student/useQuestionFloat";
+import { useQuestionHint } from "@/features/student/useQuestionHint";
 import Empty from "@/components/ui/Empty";
 import { Drawer, useToast } from "@/components/ui/feedback";
 import GroupRaceRail from "@/components/GroupRaceRail";
@@ -47,7 +48,14 @@ import {
   type RacePanel,
   type Records,
 } from "@/lib/api";
-import { invoke, isShell, isTeachWindow } from "@/lib/tauri";
+import {
+  invoke,
+  isShell,
+  isTeachWindow,
+  hintMarkUsed,
+  hintUsedList,
+  hintClearUsed,
+} from "@/lib/tauri";
 import { teachApi } from "@/lib/api";
 import { fmtClock } from "@/components/Countdown";
 import CountdownFloat from "@/components/CountdownFloat";
@@ -143,6 +151,24 @@ export default function StudentMain({ mode = "student", offline = false, progres
   /* 本题是否已全对：主按钮据此从「继续改错」变成「已全对」。
      口径与后端 run_grade 里的 full 判定一致（留 1e-6 容差，避免浮点把满分判成未满）。 */
   const allCorrect = !!report && report.total > 0 && report.got >= report.total - 1e-6;
+
+  /* ---------------- 操作提示 · usedHint 限制状态 ----------------
+   * 本轮打开过提示卡的题号集合。作用域：本轮下发 + 本题；新一轮下发清空。
+   * 跨 webview：浮窗确认后写入壳集合，这里轮询并入本地镜像，判分前从本地取。 */
+  const [usedHintIds, setUsedHintIds] = useState<Set<number>>(new Set());
+  const markUsedHint = useCallback((qid: number) => {
+    setUsedHintIds((prev) => {
+      if (prev.has(qid)) return prev;
+      const next = new Set(prev);
+      next.add(qid);
+      return next;
+    });
+    void hintMarkUsed(qid).catch(() => {});
+  }, []);
+  const usedThis = !!detail && usedHintIds.has(detail.id);
+  /* 规则1：仅操作题且有提示点才显示入口；未作答（无报告）或满分 → 禁用；失分 → 可点标红 */
+  const hintHas = !!detail && !detail.is_choice && (detail.hints?.length ?? 0) > 0;
+  const hintLocked = !detail || !report || allCorrect;
   /* 方案 A：报告不再自动弹全屏 Modal，改为「随时可回看」的 Drawer；
      彩蛋独立成庆祝层。两者共用同一份 report，但互不遮挡。 */
   const [reportOpen, setReportOpen] = useState(demoReport);
@@ -250,6 +276,34 @@ export default function StudentMain({ mode = "student", offline = false, progres
       warnedRef.current.delete(k);
     },
   });
+
+  /* 新一轮下发（assign.ts 变）→ 清空本轮用过提示卡的记录，本地镜像与壳集合都清。 */
+  useEffect(() => {
+    setUsedHintIds(new Set());
+    void hintClearUsed().catch(() => {});
+  }, [assign.ts]);
+
+  /* 并入浮窗入口确认后写入壳的 usedHint 记录（跨 webview 回传）。 */
+  useEffect(() => {
+    if (!isShell()) return;
+    let alive = true;
+    const t = window.setInterval(() => {
+      hintUsedList()
+        .then((ids) => {
+          if (!alive || !ids.length) return;
+          setUsedHintIds((prev) => {
+            const merged = new Set(prev);
+            ids.forEach((i) => merged.add(i));
+            return merged;
+          });
+        })
+        .catch(() => {});
+    }, 1500);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+    };
+  }, []);
   /* 「重置本题」二次确认（会清掉这道题的成绩记录） */
   const [resetAsk, setResetAsk] = useState(false);
 
@@ -571,6 +625,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
     setStep,
     loadRecords: () => { void loadRecords(); },
     reloadTree: () => kernel.reload(),
+    isHintUsed: (qid: number) => usedHintIds.has(qid),
     toastApi,
     flash,
   });
@@ -704,7 +759,19 @@ export default function StudentMain({ mode = "student", offline = false, progres
   };
 
   /* ---------------- 题面浮窗（独立 webview，逻辑在 features/student/useQuestionFloat.ts）---------------- */
-  const { floatOn, showFloat, toggleFloat } = useQuestionFloat({ detail, flash });
+  const { floatOn, showFloat, toggleFloat } = useQuestionFloat({
+    detail,
+    usedHint: usedThis,
+    hintLocked,
+    flash,
+  });
+
+  /* 操作提示窗（独立置顶原生窗；逻辑在 features/student/useQuestionHint.ts） */
+  const { hintOn, toggleHint } = useQuestionHint({
+    detail,
+    markUsed: markUsedHint,
+    flash,
+  });
 
   // 换题就回到第 1 步，并收起上一题的报告
   useEffect(() => {
@@ -1017,6 +1084,11 @@ export default function StudentMain({ mode = "student", offline = false, progres
             }}
             floatOn={floatOn}
             onToggleFloat={() => void toggleFloat()}
+            hintOn={hintOn}
+            hintHas={hintHas}
+            hintLocked={hintLocked}
+            hintUsed={usedThis}
+            onToggleHint={() => void toggleHint()}
             shell={isShell()}
             footer={
               <ActionBar

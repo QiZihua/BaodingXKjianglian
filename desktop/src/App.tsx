@@ -7,10 +7,11 @@ const TeacherOverview = lazy(() => import("@/screens/TeacherOverview"));
 const TeacherStudents = lazy(() => import("@/screens/TeacherStudents"));
 const DesignSystem = lazy(() => import("@/screens/DesignSystem"));
 import FloatWindow from "@/components/FloatWindow";
+import HintWindow from "@/components/HintWindow";
 import NoticeWindow from "@/components/NoticeWindow";
 import BootIntro from "@/components/BootIntro";
 import { cn } from "@/lib/cn";
-import { isFloatWindow, isNoticeWindow, isTeachWindow } from "@/lib/tauri";
+import { isFloatWindow, isHintWindow, isNoticeWindow, isTeachWindow } from "@/lib/tauri";
 import { Entry } from "@/app/Entry";
 
 type BoardDef = {
@@ -218,6 +219,11 @@ export default function App() {
   const params = new URLSearchParams(window.location.search);
   if (isFloatWindow() || params.get("float") === "1") {
     return <FloatWindow />;
+  }
+  /* 操作提示窗：壳开的第三个独立置顶窗（居中、不抢焦点、压浮窗之上）。
+     壳用 initialization_script 打上 __XK_HINT__ 标记；浏览器调试用 ?hint=1。 */
+  if (isHintWindow() || params.get("hint") === "1") {
+    return <HintWindow />;
   }
   /* 屏幕正中的「通知窗」：5.8.0 起呼叫/指导/奖励都走这个独立置顶窗，
      一次一条、必须处理，替换了旧的「老师的消息」列表窗（CallWindow 5.8.9 已归档）。

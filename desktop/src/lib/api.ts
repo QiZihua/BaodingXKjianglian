@@ -316,8 +316,17 @@ export type QuestionDetail = QuestionBrief & {
   /** [[代号, 文本], …]；判断题由内核补成 [["YES","正确"],["NO","错误"]] */
   options: [string, string][];
   steps: { desc: string; pnt: number; done?: boolean | null }[];
+  /** 操作路径提示卡（选择/判断题为空）；与后端 hints.json 对齐 */
+  hints: HintItem[];
   asset_dir: string | null;
   target: string | null;
+};
+
+/** 一条操作路径提示（得分点名称 + 分值 + 菜单路径） */
+export type HintItem = {
+  target: string;
+  pnt: number;
+  path_hint: string;
 };
 
 /* ----------------------------- 端点 ----------------------------- */
@@ -336,8 +345,9 @@ export const api = {
   },
   resetExam: (qid: number) => post<ResetResult>("/api/exam/reset", { qid }),
   // 选择题/判断题要带选项代号（A/B/C/D 或 YES/NO）；实操题不传。
-  gradeExam: (qid: number, answer?: string) =>
-    post<TaskInfo>("/api/exam/grade", { qid, answer }),
+  // usedHint：本题是否打开过提示卡（用过则不触发彩蛋、教师端不给星）。
+  gradeExam: (qid: number, answer?: string, usedHint?: boolean) =>
+    post<TaskInfo>("/api/exam/grade", { qid, answer, used_hint: !!usedHint }),
   task: (id: string) => request<TaskInfo>(`/api/tasks/${id}`),
   records: (limit = 8) => request<Records>("/api/records?limit=" + limit),
   /** 离线版「导出本机成绩」：返回成绩包 JSON（与教师端导入接口互认）。 */
@@ -427,8 +437,8 @@ export const teachApi: typeof api = {
     return done.result as OpenResult;
   },
   resetExam: (qid: number) => teachPost<ResetResult>("/api/exam/reset", { qid }),
-  gradeExam: (qid: number, answer?: string) =>
-    teachPost<TaskInfo>("/api/exam/grade", { qid, answer }),
+  gradeExam: (qid: number, answer?: string, usedHint?: boolean) =>
+    teachPost<TaskInfo>("/api/exam/grade", { qid, answer, used_hint: !!usedHint }),
   task: (id: string) => teachReq<TaskInfo>(`/api/tasks/${id}`),
   records: (limit = 8) => teachReq<Records>("/api/records?limit=" + limit),
   // 只为满足 typeof api 的类型契约；讲题端不会调用导出。

@@ -1,0 +1,113 @@
+/* 操作提示窗（独立 webview · 第三个置顶原生窗）
+ *
+ * 与题面浮窗同一套约束：
+ *   ① 关闭只是 hide，主窗口收不到通知 —— 按钮状态靠 1.5 秒查一次真实可见性复位；
+ *   ② 换题要主动把新提示卡推进提示窗，返回值是"提示窗是否还可见"；
+ *   ③ 选择题不发提示（hintHas 在父级判定，这里只负责窗口开关与预置）。
+ *
+ * 用过提示的标记（usedHint）由父级 StudentMain 持有，判分与轮次重置都从那里取；
+ * 本 feature 只在打开提示窗时回调 markUsed 记一次，可重复打开、标记不重置。
+ *
+ * 浏览器里跑（isShell() 为假）全部静默降级，不影响做题。
+ */
+import { useEffect, useMemo, useState } from "react";
+
+import type { QuestionDetail } from "@/lib/api";
+import {
+  hintHide,
+  hintSet,
+  hintShow,
+  hintVisible,
+  isShell,
+  type HintQuestion,
+} from "@/lib/tauri";
+
+export function useQuestionHint(opts: {
+  detail: QuestionDetail | null;
+  /** 打开提示窗时记下本题已用过提示（跨 webview 经壳回传主窗口） */
+  markUsed: (qid: number) => void;
+  flash: (msg: string, tip?: string) => void;
+}) {
+  const { detail, markUsed, flash } = opts;
+  const [hintOn, setHintOn] = useState(false);
+
+  const hintPayload: HintQuestion | null = useMemo(
+    () =>
+      detail
+        ? {
+            id: detail.id,
+            kind: detail.kind,
+            title: detail.title,
+            type: detail.type,
+            hints: detail.hints ?? [],
+          }
+        : null,
+    [detail],
+  );
+
+  /** 显示/收起提示窗。主界面入口直接开（确认只在浮窗入口做）；打开即记 usedHint。 */
+  const showHint = async (show: boolean) => {
+    if (!isShell()) return;
+    try {
+      if (show) {
+        if (detail) markUsed(detail.id);
+        const on = await hintShow(hintPayload);
+        setHintOn(on);
+      } else {
+        await hintHide();
+        setHintOn(false);
+      }
+    } catch {
+      /* 提示窗开不了不影响做题，给一句人话提示 */
+      if (show) flash("操作提示没打开，点题面卡上的「提示」重试");
+    }
+  };
+
+  const toggleHint = async () => {
+    if (!isShell()) {
+      flash("操作提示只能在桌面版里使用");
+      return;
+    }
+    try {
+      if (hintOn) {
+        await hintHide();
+        setHintOn(false);
+        return;
+      }
+      if (detail) markUsed(detail.id);
+      const on = await hintShow(hintPayload);
+      setHintOn(on);
+    } catch (e) {
+      flash(e instanceof Error ? e.message : "操作提示打开失败");
+    }
+  };
+
+  /* 提示窗被学生自己关掉（✕）时，主界面按钮跟着复位。 */
+  useEffect(() => {
+    if (!isShell() || !hintOn) return;
+    let alive = true;
+    const t = window.setInterval(() => {
+      hintVisible()
+        .then((v) => {
+          if (alive && !v) setHintOn(false);
+        })
+        .catch(() => {});
+    }, 1500);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+    };
+  }, [hintOn]);
+
+  /* 换题时把新提示卡推进提示窗（窗开着才推）。 */
+  useEffect(() => {
+    if (!hintOn) return;
+    hintSet(hintPayload)
+      .then((visible) => {
+        if (!visible) setHintOn(false);
+      })
+      .catch(() => {});
+  }, [hintOn, hintPayload]);
+
+  return { hintOn, showHint, toggleHint };
+}

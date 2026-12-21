@@ -1,4 +1,4 @@
-# 信考讲练 6.2.7（当前版本）
+# 信考讲练 6.3.1（当前版本）
 
 面向中学信息技术**操作题**的练习 + 自动判分 + 课堂讲评软件。
 机房环境：Windows + Microsoft Office 2010（32 位），不用 WPS。
@@ -37,10 +37,10 @@ cd desktop
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
 # 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.2.7" -Python ".\.venv\Scripts\python.exe"
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.3.1" -Python ".\.venv\Scripts\python.exe"
 ```
 
-产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.2.7_x64-setup.exe`。
+产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.3.1_x64-setup.exe`。
 **改过 `core/` 或 `src/` 下任何 .py，打壳之前必须先重打 sidecar**，否则装出来是旧内核。
 
 **5.8 沿革**：5.8.0 版本基线（产物见 `发布/5.8.0/`）；5.8.1 碎片商店改为
@@ -101,6 +101,10 @@ P1 把 `StudentMain.tsx` 从 2,452 行拆到 1,177 行：仪式层（彩蛋+本�
 排名页重做成排行榜：科目榜（正确率加权、弱科在前）、题目榜（正确率升序、
 可切用时长）、记录榜（每题满分记录里用时最短），三张榜与一组总览数字由内核新接口
 `GET /api/teacher/board` 一次算全。
+
+**6.3.1 提示卡素材落地**：补齐 6.3.0 已备代码链路的学生端提示卡素材——73 道操作题、307 条操作路径提示按题号写入题库附属 `hints.json` 并随默认题库包进安装包；题面卡与题面浮窗双入口的提示按钮按有无提示点显隐，未作答/满分禁用、失分标红可点，看过提示不触发彩蛋、不给星。本版为配套修订包，两端版本号同步对齐 6.3.1。
+
+**6.3.0 操作提示卡（Beta）+ 学情诊断优化**：① 学生端操作题新增图文提示卡自查：提示随题库附属 `hints.json` 热更新，题面卡与题面浮窗双入口，独立置顶窗显示；未作答禁用、失分标红可点、满分禁用；看过提示不再弹彩蛋/不给星，重置本题保留惩罚。② 教师端学情：帮扶名单综合分与概览口径对齐（每题最后一次提交 + 近因加权），归档剔除演示记录，`used_hint` 落库随归档透传，模块掌握度纳入做对题样本；补时间范围筛选（全部 / 近 7 天 / 近 30 天），诊断原始行加短 TTL 缓存复用并发读取；概览条提示未合并姓名可能拆分统计、帮扶名单标注预览截断、个人成长双侧样本不足时隐藏成长值。
 
 **6.2.7 宠物页学生队列重设计（详情抽屉版）**：按设计稿《6.2.6-宠物页学生队列重设计》落地：① 每行右侧常驻（悬停/选中显形）「＋★ / ＋🥚 / 详情 ›」行内快捷补发，补星发蛋不开抽屉、不移视线，提交后 toast 回执、行内数字与 KPI 就地刷新；② 学生详情从右侧常驻卡改为 560 宽右侧抽屉（复用项目 Drawer：点蒙层不关、ESC 与底部「关闭详情」可关），抽屉顶部带「上一位 / 下一位」翻页与「第 N / M 位」，翻页时列表同步高亮并滚到可见；③ 列表占满主区宽度，筛选条改为「全部 / 需关注 / 未参与 / 有蛋未孵」+ 搜索框，需关注（未参与 OR 有蛋未孵 OR 星数落后）默认置顶；抽屉打开期间冻结队列顺序，补发后不跳位。
 

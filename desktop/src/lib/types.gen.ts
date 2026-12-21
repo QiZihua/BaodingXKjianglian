@@ -92,6 +92,12 @@ export type StepItem = {
   done?: boolean | null;
 };
 
+export type HintItem = {
+  target: string;
+  pnt?: number;
+  path_hint: string;
+};
+
 export type QuestionDetail = {
   id: number;
   code: string;
@@ -104,6 +110,7 @@ export type QuestionDetail = {
   qtype?: string;
   options?: string[][];
   steps?: StepItem[];
+  hints?: HintItem[];
   asset_dir?: string | null;
   target?: string | null;
 };

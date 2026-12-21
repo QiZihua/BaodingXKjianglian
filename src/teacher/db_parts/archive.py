@@ -30,9 +30,10 @@ def _archive_lessons_locked(_db, reps, ts, label, source_archive_id=None):
             "WHERE verified=1"):
         idm[raw] = canon or raw
     mm = {}
-    for lbl, mod in _db.con.execute(
-            "SELECT label, module FROM kpoint_map WHERE enabled=1"):
-        mm[lbl] = mod or lbl
+    for lbl, subj, mod in _db.con.execute(
+            "SELECT label, COALESCE(subject,''), module FROM kpoint_map WHERE enabled=1"):
+        mm[(lbl, (subj or "").strip().lower())] = mod or lbl
+    from src.kpoint_seed import resolve_module
     klass = ""
     for r in reps:
         k = str(r.get("klass") or "").strip()
@@ -54,26 +55,28 @@ def _archive_lessons_locked(_db, reps, ts, label, source_archive_id=None):
         if not raw:
             continue
         mods = []
+        subj = r.get("subject") or ""
         try:
             for d in json.loads(r.get("failed_items") or "[]"):
                 if isinstance(d, dict):
                     lb = (d.get("label") or d.get("op") or "").strip()
                     if lb:
-                        mods.append(mm.get(lb, lb))
+                        mods.append(resolve_module(mm, lb, subj) or lb)
         except Exception:
             pass
         hint = json.dumps(sorted(set(mods)), ensure_ascii=False) if mods else ""
         _db.con.execute(
             "INSERT OR IGNORE INTO lesson_reports("
             "lesson_id,klass,student_raw,student,qid,subject,score,total,"
-            "seconds,ts,client_ts,failed_items,failed_ops,module_hint,rid) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "seconds,ts,client_ts,failed_items,failed_ops,module_hint,rid,used_hint) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (lid, str(r.get("klass") or klass), raw, idm.get(raw, raw),
              int(r.get("qid") or 0), r.get("subject") or "",
              r.get("score") or 0, r.get("total") or 0,
              r.get("seconds") or 0, int(r.get("ts") or ts),
              r.get("client_ts") or 0, r.get("failed_items") or "",
-             r.get("failed_ops") or "", hint, r.get("rid") or None))
+             r.get("failed_ops") or "", hint, r.get("rid") or None,
+             1 if r.get("used_hint") else 0))
     return lid
 
 
@@ -158,6 +161,9 @@ def archive_all(_db, label="", folder=None, filename=None, extra=None,
         cc = [d[0] for d in _db.con.execute("SELECT * FROM calls").description]
         reps = [dict(zip(rc, r)) for r in
                 _db.con.execute("SELECT * FROM reports").fetchall()]
+        # ★ 演示记录（教师机本机演示，demo=1）不进长期学情、归档 JSON 与错题榜：
+        #   与活动表默认查询 COALESCE(demo,0)=0 口径一致；缺 demo 列的老库按 0 处理。
+        reps = [r for r in reps if not int(r.get("demo") or 0)]
         seens_raw = [dict(zip(sc, r)) for r in
                      _db.con.execute("SELECT * FROM seen").fetchall()]
         # 只收本班：别班的在线行不进这份归档，也不删（留着给它们自己的课堂）

@@ -181,9 +181,12 @@ export type TeacherDashboard = {
  * 空值一律不传（后端把空串当"不过滤"）；`extra` 里的是**必填**参数
  * （比如 qid / name），要放在前面还是后面都行，后端都是按名字取。
  */
-function qs(f: TeacherFilter = {}, extra?: Record<string, string>): string {
+function qs(f: TeacherFilter = {}, extra?: Record<string, string | undefined>): string {
   const p = new URLSearchParams();
-  if (extra) for (const [k, v] of Object.entries(extra)) p.set(k, v);
+  if (extra) for (const [k, v] of Object.entries(extra)) {
+    if (v == null || v === "") continue;
+    p.set(k, v);
+  }
   if (f.klass) p.set("klass", f.klass);
   if (f.day) p.set("day", f.day);
   if (f.demo) p.set("demo", "1");
@@ -491,39 +494,41 @@ export const teacherApi = {
      ★ 故意绕过课中 classroom_scope 的本堂锁定：学情追踪要的是跨课堂全历史。 */
 
   /** 班级 × 模块 掌握度矩阵（热力图数据源）。
-   *  注意：这里用 klass 当作必填（学情按班聚合）；不传则后端按"全库"算，意义不大。 */
-  diagnosisOverview: (klass: string) =>
+   *  注意：这里用 klass 当作必填（学情按班聚合）；不传则后端按"全库"算，意义不大。
+   *  range：``""`` 全部历史 / ``7d`` 近 7 天 / ``30d`` 近 30 天。 */
+  diagnosisOverview: (klass: string, range?: string) =>
     request<DiagnosisOverview>(
-      "/api/teacher/diagnosis/overview" + qs({ klass }),
+      "/api/teacher/diagnosis/overview" + qs({ klass }, { range }),
     ),
 
   /** 学生个人纵向报告（timeline + 模块掌握度 + 顽固点 + 成长 + 建议）。
    *  student 可接受 canonical 或 raw 名；内部经 identity_map 归并。 */
-  diagnosisStudent: (klass: string, student: string) =>
+  diagnosisStudent: (klass: string, student: string, range?: string) =>
     request<DiagnosisStudent>(
-      "/api/teacher/diagnosis/student" + qs({ klass }, { student }),
+      "/api/teacher/diagnosis/student" + qs({ klass }, { student, range }),
     ),
 
   /** 后进生分层（红 / 黄 / 绿 三档，多信号融合）。 */
-  diagnosisLaggards: (klass: string) =>
+  diagnosisLaggards: (klass: string, range?: string) =>
     request<DiagnosisLaggards>(
-      "/api/teacher/diagnosis/laggards" + qs({ klass }),
+      "/api/teacher/diagnosis/laggards" + qs({ klass }, { range }),
     ),
 
   /** 考点 → 能力模块映射维护数据（出现的考点 + 已存在的模块）。 */
-  diagnosisKpoints: (klass: string) =>
+  diagnosisKpoints: (klass: string, range?: string) =>
     request<DiagnosisKpoints>(
-      "/api/teacher/diagnosis/kpoints" + qs({ klass }),
+      "/api/teacher/diagnosis/kpoints" + qs({ klass }, { range }),
     ),
 
   /** 待确认/合并的姓名（按班分组）。 */
   diagnosisIdentity: () =>
     request<IdentityPending>("/api/teacher/diagnosis/identity"),
 
-  /** 设置一条考点的映射（label → module；standard 课标语义；enabled 是否启用）。 */
-  diagnosisKpointSet: (label: string, module: string, standard?: string, enabled = 1) =>
+  /** 设置一条考点的映射（label × subject → module；standard 课标语义；enabled 是否启用）。
+   *  subject 省略/空串 = 通用映射；带科目时只对该科目的题生效（优先于通用）。 */
+  diagnosisKpointSet: (label: string, module: string, standard?: string, enabled = 1, subject = "") =>
     post<{ ok: boolean }>("/api/teacher/diagnosis/kpoint", {
-      label, module, standard: standard ?? "", enabled,
+      label, module, subject, standard: standard ?? "", enabled,
     }),
 
   /** 把 (klass, raw_name) 归并到 canonical_name（确认/合并姓名）。 */

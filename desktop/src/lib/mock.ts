@@ -105,6 +105,7 @@ export const MOCK_QUESTION: QuestionDetail = {
     { desc: "第 3、4 段右对齐", pnt: 2 },
     { desc: "字符间距加宽 1.5 磅", pnt: 1 },
   ],
+  hints: [],
   asset_dir: "Exam/0301001",
   target: "1.docx",
 };
@@ -127,6 +128,7 @@ export const MOCK_SINGLE: QuestionDetail = {
     ["D", "安装杀毒软件后病毒会自动消失"],
   ],
   steps: [{ desc: "选对得 2 分", pnt: 2 }],
+  hints: [],
   asset_dir: "",
   target: null,
 };
@@ -147,6 +149,7 @@ export const MOCK_JUDGE: QuestionDetail = {
     ["NO", "错误"],
   ],
   steps: [{ desc: "选对得 2 分", pnt: 2 }],
+  hints: [],
   asset_dir: "",
   target: null,
 };

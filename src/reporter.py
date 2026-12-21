@@ -476,6 +476,8 @@ def report(qid, subject, score, total, detail=None):
         "failed_ops": detail.get("failed_ops") or [],
         "failed_items": detail.get("failed_items") or [],
         "qtitle": (detail.get("qtitle") or "").strip(),
+        # 用过提示卡：教师端据此不给彩蛋星（与学生端不弹彩蛋窗同口径）
+        "used_hint": bool(detail.get("used_hint")),
         "ts": int(time.time()),
         # 幂等键：补发时教师端据此去重（旧教师端不认这个字段，忽略即可）。
         "rid": "%s-%s-%d-%s" % (host_name(), qid, int(time.time()),

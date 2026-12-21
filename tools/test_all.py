@@ -64,6 +64,9 @@ SUITES = [
     ("6.2.5 学生页课中卡片", "tools/test_625_students_session.py"),
     # 6.2.6：宠物看板不锁班级时全员不截断（原 200 上限会把 523 人截掉 323）
     ("6.2.6 宠物看板全员名单", "tools/test_626_pet_usability.py"),
+    # 6.3.1：学情口径纠偏（每题最后一次 / 分层单一来源 / 顽固点 / 个人报告并轨 /
+    #        科目感知映射 / 模式归并 / 缓存 LRU / 窗口 / 老库迁移）
+    ("6.3.1 学情诊断口径", "tools/test_diagnosis.py"),
 ]
 UI_SUITES = [
     ("上课弹窗 UI", "tmp-ui/test_forms.py"),

@@ -16,6 +16,25 @@ import type { GradeReport, QuestionDetail } from "@/lib/api";
 import { subjColor } from "@/lib/subject";
 import { cn } from "@/lib/cn";
 
+function BulbIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={className ?? "h-3.5 w-3.5"}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M9 18h6" />
+      <path d="M10 22h4" />
+      <path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z" />
+    </svg>
+  );
+}
+
 export default function QuestionCard({
   detail,
   loading,
@@ -26,6 +45,11 @@ export default function QuestionCard({
   onPick,
   floatOn,
   onToggleFloat,
+  hintOn,
+  hintHas,
+  hintLocked,
+  hintUsed,
+  onToggleHint,
   shell,
   footer,
 }: {
@@ -40,6 +64,15 @@ export default function QuestionCard({
   onPick: (key: string) => void;
   floatOn: boolean;
   onToggleFloat: () => void;
+  /** 提示窗是否开着 */
+  hintOn: boolean;
+  /** 本题是否有提示点（无则不显示提示入口） */
+  hintHas: boolean;
+  /** 提示按钮禁用：未作答 / 满分（规则1 状态机） */
+  hintLocked: boolean;
+  /** 本题已打开过提示卡（用过则不触发彩蛋、不得星） */
+  hintUsed: boolean;
+  onToggleHint: () => void;
   /** 是否在桌面壳里（决定浮窗按钮的悬停说明） */
   shell: boolean;
   /** 卡底操作条（ActionBar），留在卡内以保留 border-t 的分隔 */
@@ -59,6 +92,28 @@ export default function QuestionCard({
         <span className="truncate text-[15px] font-semibold">
           {detail?.title ?? "选择左侧题目查看要求"}
         </span>
+        {/* 操作提示（规则1 状态机）：仅操作题且有提示点显示。
+            未作答 / 满分禁用；失分可点并标红；看过标记不重置。 */}
+        {!detail?.is_choice && hintHas && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={hintLocked}
+            className={cn(
+              "shrink-0",
+              !hintLocked && !hintUsed && "text-danger hover:bg-danger-soft",
+            )}
+            onClick={onToggleHint}
+            title={
+              hintLocked
+                ? "本题未作答或已满分，暂不需要提示"
+                : "卡住时查看操作路径提示；用过提示本题不触发彩蛋、不得星"
+            }
+          >
+            <BulbIcon />
+            {hintUsed ? "已查看提示" : hintOn ? "提示已开" : "提示"}
+          </Button>
+        )}
         {/* 题面浮窗：浮的就是这一题的题面，所以放在题面卡头部（顶栏 1024 宽放不下）。
             选择题 / 判断题不显示 —— 它在题面卡里就能作答，浮出来反而挡自己的选项。 */}
         {!detail?.is_choice && (

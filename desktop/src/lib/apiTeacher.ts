@@ -501,8 +501,11 @@ export type DiagnosisStudent = {
   overall_now: number | null;
   /** 30 天之前的综合掌握度（null = 没有更早数据） */
   overall_before: number | null;
-  /** 成长 = 近 30 天 − 更早（null = 无法比较） */
+  /** 成长 = 近 30 天 − 更早（null = 样本不足或无法比较） */
   growth: number | null;
+  /** 近 30 天 / 更早各自的记录日数（样本门限用） */
+  recent_days: number;
+  earlier_days: number;
   /** 时间轴（按天聚合，升序）：每天的平均得分率与题量 */
   timeline: { date: string; rate: number; count: number }[];
   /** 5.0.0：按课堂周期聚合的时间轴，回应「同班不同课」 */
@@ -540,24 +543,26 @@ export type TeachProgress = {
   updated_at: number;
 };
 
-/** 后进生看板里的一个人 */
+/** 后进生看板里的一个人（6.3.1：level 直接复用 overview 分层，顽固/低分只做排序说明） */
 export type DiagnosisLaggard = {
   student: string;
   overall: number | null;
   level: "red" | "amber" | "green";
-  /** 跨 >=2 堂仍错的模块数 */
+  /** 顽固点：模块「最近一次仍错」∩「跨 >=2 天或 >=2 堂课出现过错」 */
   stubborn_count: number;
-  /** 近 30 天低分（<0.6）堂次 */
+  /** 近 30 天低分题数（每题最新一次 rate<0.6，按题去重，不按提交次数） */
   recent_below: number;
   /** 参与统计的堂次天数 */
   days: number;
   /** 5.0.0：参与统计的课堂周期数 */
   lessons: number;
-  /** 绿层里成长明显（可培为小老师） */
+  /** 6.3.1：近 30 天题均 − 更早题均（各侧 >=2 题才算；null = 样本不足） */
+  growth?: number | null;
+  /** 成长明显（>=3pt，可培为小老师） */
   improving: boolean;
 };
 
-/** 后进生分层（多信号融合） */
+/** 帮扶分层（三色与 overview 同源，单一分层来源） */
 export type DiagnosisLaggards = {
   red: DiagnosisLaggard[];
   amber: DiagnosisLaggard[];
@@ -565,14 +570,18 @@ export type DiagnosisLaggards = {
   summary: { red: number; amber: number; green: number };
 };
 
-/** 考点 → 能力模块映射维护：一条出现的考点 */
+/** 考点 → 能力模块映射维护：一条出现的考点（6.3.1：按 label × 科目区分） */
 export type KpointItem = {
   /** 官方考点名（来自 failed_items.label） */
   label: string;
+  /** 科目（word / excel / ppt / win / net / choice；空串 = 来自老快照无科目） */
+  subject: string;
   /** 出现频次（错题里这个考点被错过的次数） */
   count: number;
-  /** 当前映射到的模块（空串 = 待映射） */
+  /** 老师精确映射到的模块（空串 = 未精确映射） */
   module: string;
+  /** 6.3.1：动作句/路径型标签的模式归并结果（空串 = 无） */
+  auto: string;
 };
 
 /** 映射维护界面数据 */

@@ -39,13 +39,15 @@ export function useGrade(opts: {
   setStep: (n: number) => void;
   loadRecords: () => void;
   reloadTree: () => void;
+  /** 本题是否打开过提示卡（用过则不触发彩蛋、教师端不给星） */
+  isHintUsed: (qid: number) => boolean;
   toastApi: ToastApi;
   flash: (msg: string, tip?: string) => void;
 }) {
   const {
     live, detail, isTeach, setBusy, setStage, setActionErr, setLastTimeText,
     setChoiceResult, setReport, setReportOpen, setCelebrate, setEggStar, setStep,
-    loadRecords, reloadTree, toastApi, flash,
+    loadRecords, reloadTree, isHintUsed, toastApi, flash,
   } = opts;
 
   /* 讲题页走 teachApi（同一内核、同一数据源，只是端点不同） */
@@ -85,7 +87,9 @@ export function useGrade(opts: {
     setStage("正在准备判分");
     try {
       // 选择题/判断题要把所选代号带上；实操题不带（答案在文档里）
-      const t = await A.gradeExam(detail.id, ans);
+      // usedHint：本题打开过提示卡 → 内核不触发彩蛋、教师端不给星
+      const used = isHintUsed(detail.id);
+      const t = await A.gradeExam(detail.id, ans, used);
       // 等任务跑完（进度有两路：WS 事件 + 250ms 轮询兜底）
       const cur = await awaitTask(t, (s) => setStage(s || "正在判分"));
       const rep = cur.result as GradeReport | null;

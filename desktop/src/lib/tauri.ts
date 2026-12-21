@@ -1,17 +1,9 @@
 /* ------------------------------------------------------------------
    桌面壳（Tauri 2）能力调用
-
-   为什么不用 @tauri-apps/api：多一个 npm 依赖，就多一次联网安装的风险。
-   Tauri 2 的前端最终都会落到 `window.__TAURI_INTERNALS__.invoke`，
-   这里封装本项目真正用到的自定义命令（浮窗 / 通知窗 / 奖励网址等）：
-
-     · float_toggle —— 开/关「题面浮窗」（3.x 的题面浮窗，4.0 做成第二个原生窗口）
-     · float_set    —— 换题时把新的题面推给浮窗
-     · open_url     —— 奖励礼包里用系统浏览器打开 http/https 网址
-
-   浏览器里（设计稿 / 纯前端开发）没有这个对象，调用会直接抛错，
-   界面据此给一句人话提示，而不是静默失败。
+   ...
    ------------------------------------------------------------------ */
+
+import type { HintItem } from "./api";
 
 export type FloatQuestion = {
   id: number;
@@ -19,6 +11,26 @@ export type FloatQuestion = {
   kind: string;
   title: string;
   stem: string;
+  /** 科目 key：word/excel/ppt/win/net，用于学科色 */
+  type: string;
+  /** 操作题提示卡（由主窗口随题面一并预置到壳状态，浮窗按钮据此判断可用性） */
+  hints?: HintItem[];
+  /** 本题是否已打开过提示卡 */
+  usedHint?: boolean;
+  /** 提示按钮是否禁用（未做题 / 满分） */
+  hintLocked?: boolean;
+};
+
+export type { HintItem };
+
+/** 提示窗收到的本题载荷 */
+export type HintQuestion = {
+  id: number;
+  kind: string;
+  title: string;
+  /** 科目 key：word/excel/ppt/win/net，用于学科色 */
+  type: string;
+  hints: HintItem[];
 };
 
 declare global {
@@ -27,6 +39,10 @@ declare global {
     __XK_FLOAT__?: boolean;
     /** 壳推给浮窗的题面内容 */
     __XK_FLOAT_Q__?: FloatQuestion | null;
+    /** 操作提示窗页面标记（壳用 initialization_script 打上） */
+    __XK_HINT__?: boolean;
+    /** 壳推给提示窗的提示卡内容 */
+    __XK_HINT_Q__?: HintQuestion | null;
     /** 屏幕正中「通知窗」页面标记（5.8.0，承载必须立即处理的一条消息） */
     __XK_NOTICE__?: boolean;
     /** 讲题窗口页面标记（壳用 initialization_script 打上）。
@@ -43,6 +59,11 @@ export function isShell(): boolean {
 /** 是否跑在题面浮窗里（浮窗是壳开的第二个窗口） */
 export function isFloatWindow(): boolean {
   return typeof window !== "undefined" && !!window.__XK_FLOAT__;
+}
+
+/** 是否跑在操作提示窗里（壳开的第三个独立置顶窗） */
+export function isHintWindow(): boolean {
+  return typeof window !== "undefined" && !!window.__XK_HINT__;
 }
 
 /** 是否跑在屏幕正中「通知窗」里（5.8.0，独立置顶窗） */
@@ -78,4 +99,44 @@ export async function invoke<T>(
 /** 奖励礼包：用系统默认浏览器打开网址（壳侧只放行 http/https）。 */
 export function openUrl(url: string): Promise<void> {
   return invoke<void>("open_url", { url });
+}
+
+/* ------------------------------------------------------------------
+   操作提示窗（第三个独立置顶原生窗）
+   数据流与题面浮窗一致：主窗口 → 壳（ShellState）→ 提示窗轮询读取。
+   ------------------------------------------------------------------ */
+
+/** 把本题提示卡预置到壳状态（换题时推进；不负责显示）。 */
+export function hintSet(payload: HintQuestion | null): Promise<boolean> {
+  return invoke<boolean>("hint_set", { payload });
+}
+
+/** 显示提示窗并预置本题提示卡；不传 payload 时沿用壳里已预置的内容（浮窗入口只拉起窗口）。 */
+export function hintShow(payload?: HintQuestion | null): Promise<boolean> {
+  return invoke<boolean>("hint_show", payload === undefined ? {} : { payload });
+}
+
+/** 收起提示窗（提示窗 ✕ 按钮走这里）。 */
+export function hintHide(): Promise<boolean> {
+  return invoke<boolean>("hint_hide");
+}
+
+/** 提示窗当前是否可见（主窗口按钮状态复位用）。 */
+export function hintVisible(): Promise<boolean> {
+  return invoke<boolean>("hint_visible");
+}
+
+/** 记录本题已打开过提示卡（浮窗入口确认后调用；跨 webview 经壳回传主窗口）。 */
+export function hintMarkUsed(qid: number): Promise<void> {
+  return invoke<void>("hint_mark_used", { qid });
+}
+
+/** 取本轮用过提示卡的题号集合（主窗口并入本地 usedHint）。 */
+export function hintUsedList(): Promise<number[]> {
+  return invoke<number[]>("hint_used_list");
+}
+
+/** 清空本轮用过提示卡的记录（新一轮下发时调用）。 */
+export function hintClearUsed(): Promise<void> {
+  return invoke<void>("hint_clear_used");
 }

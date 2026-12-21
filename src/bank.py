@@ -14,6 +14,7 @@
 （把光标移到某处），``rule_pnt > 0`` 的是"断言"（对当前选定检查，命中得分）；
 ``rule_oper == 'OR'`` 表示与下一条互为备选，取两者较大值。
 """
+import json
 import re
 import zipfile
 from pathlib import Path
@@ -30,10 +31,70 @@ SUBJECT_ORDER = ["word", "excel", "ppt", "win", "net", "single", "judge"]
 
 _CACHE = None
 _BD = None          # 当前 BankData
+_HINTS = None       # 当前题库的操作提示卡：{题号 code: [{target, pnt, path_hint}]}
 
 
 class BankError(Exception):
     pass
+
+
+# --------------------------------------------------------------------------
+# 提示卡（hints.json，随题库整包热更新；不进 mdb）
+# --------------------------------------------------------------------------
+HINTS_FILE = "hints.json"
+
+
+def _load_hints(path: Path) -> dict:
+    """读取题库根目录的 ``hints.json``；缺文件 / 解析失败都降级为空，不阻断做题。
+
+    结构：``{"version": 1, "questions": {<code>: {"points": [...]}}}``；
+    每条 point 取 ``target``（操作目标）/ ``pnt``（分值）/ ``path_hint``（菜单路径）。
+    """
+    global _HINTS
+    out: dict = {}
+    try:
+        f = path / HINTS_FILE
+        if not f.exists():
+            _HINTS = out
+            return out
+        data = json.loads(f.read_text(encoding="utf-8"))
+        qs = data.get("questions") or {}
+        if not isinstance(qs, dict):
+            _HINTS = out
+            return out
+        for code, block in qs.items():
+            if not isinstance(block, dict):
+                continue
+            points = []
+            for pt in block.get("points") or []:
+                if not isinstance(pt, dict):
+                    continue
+                path_hint = str(pt.get("path_hint") or "").strip()
+                if not path_hint:
+                    continue
+                try:
+                    pnt = float(pt.get("pnt") or 0)
+                except (TypeError, ValueError):
+                    pnt = 0.0
+                points.append({
+                    "target": str(pt.get("target") or "").strip(),
+                    "pnt": pnt,
+                    "path_hint": path_hint,
+                })
+            if points:
+                out[str(code).strip()] = points
+    except Exception:
+        # 解析损坏：本题提示为空，判分与做题不受影响
+        out = {}
+    _HINTS = out
+    return out
+
+
+def hints_of(code: str) -> list:
+    """按题号取本题提示点；题库未装载或无提示时返回空列表。"""
+    if _HINTS is None:
+        return []
+    return _HINTS.get(str(code or "").strip()) or []
 
 
 # --------------------------------------------------------------------------
@@ -446,6 +507,8 @@ def _question_dict(qd, bd):
     else:
         qtype = None
         opts = []
+    # 操作提示卡：选择/判断题不出提示；操作题按题号从 hints.json 取（没有则空）
+    hints = [] if qd.is_choice else hints_of(qd.no)
     d = {
         "id": qid,
         "code": qd.no,
@@ -463,6 +526,7 @@ def _question_dict(qd, bd):
         "options": opts,
         "answer": qd.answer or "",
         "steps": _group_steps(qd, bd) if qd.is_op else [],
+        "hints": hints,
     }
     return d
 
@@ -501,6 +565,7 @@ def _load_current(b):
     bd = bankdata.BankData(path, dump)
     rule_patch.patch_bankdata(bd)          # 评分规则修正（0502023/026/11042/11047/011）
     _BD = bd
+    _load_hints(path)                      # 操作提示卡（hints.json，可缺省）
     _CACHE = _translate(bd)
     c = bd.counts()
     op = sum(bd.subject_count(s) for s in ("word", "excel", "ppt", "win", "net"))
@@ -592,9 +657,10 @@ def load_bank(path):
 
 def reload():
     """清缓存后重载当前题库（题库文件被替换后调用）。"""
-    global _CACHE, _BD
+    global _CACHE, _BD, _HINTS
     _CACHE = None
     _BD = None
+    _HINTS = None
     b = config.current_bank()
     if b is None:
         return "empty", "未找到题库。", {}
@@ -648,6 +714,43 @@ def get_question(qid):
         if q.get("id") == qid:
             return q
     return None
+
+
+def qid_labels():
+    """题库每题的**断言考点全集**（与判分 ``failed_items.label`` 同口径）。
+
+    返回 ``{qid_int: [label, ...]}``；题库未载入时返回 ``{}``。学情诊断据此把
+    「交过这道题」纳入模块覆盖，避免满分题（无错点记录）在模块掌握度里缺失。
+    选定类规则（``rule_pnt == 0``）只定位、不计分，不计入全集。
+    """
+    out = {}
+    bd = _BD
+    if bd is None:
+        return out
+    for qno, q in getattr(bd, "questions", {}).items():
+        try:
+            qid = int(qno)
+        except Exception:
+            continue
+        labels, seen = [], set()
+        for r in getattr(q, "rules", []) or []:
+            try:
+                pnt = float(r.get("rule_pnt") or 0)
+            except Exception:
+                pnt = 0
+            if pnt <= 0:
+                continue
+            lab = (r.get("rule_cmnt") or "").strip()
+            if not lab:
+                raw = bd.prop_name(r.get("prop_no"), r.get("prop_no_x")) or ""
+                lab = re.sub(r"^\*+", "", raw.strip()).split("(")[0].strip()
+            lab = (lab or "").strip()
+            if lab and lab not in seen:
+                seen.add(lab)
+                labels.append(lab)
+        if labels:
+            out[qid] = labels
+    return out
 
 
 def stats():

@@ -105,6 +105,13 @@ class StepItem(BaseModel):
     done: Optional[bool] = None
 
 
+class HintItem(BaseModel):
+    """操作提示卡的一条路径提示（与题库根 hints.json 对齐）。"""
+    target: str = Field(description="操作目标（得分点名称）")
+    pnt: float = 0.0
+    path_hint: str = Field(description="菜单路径，`→` 分隔")
+
+
 class QuestionDetail(BaseModel):
     id: int
     code: str
@@ -120,6 +127,8 @@ class QuestionDetail(BaseModel):
     qtype: str = ""
     options: list[list[str]] = Field(default=[], description="[[代号, 文本], …]")
     steps: list[StepItem] = []
+    # 操作提示卡（路径提示）；选择/判断题为空
+    hints: list[HintItem] = []
     asset_dir: Optional[str] = None
     target: Optional[str] = None
 

@@ -50,6 +50,7 @@ def grade(q, selected):
         checks=[CheckResult(
             ok=ok_flag,
             op="choice",
+            label="选择判断",   # 6.3.1：failed_items.label 落中文考点名，学情热点不再显示英文 choice
             expect=f"正确答案：{expect}",
             actual=f"你的答案：{actual}",
             note=note,

@@ -10,7 +10,7 @@
 """
 from fastapi import APIRouter, HTTPException
 
-from ..schemas import ApiOk, BankTree, QuestionBrief, QuestionDetail, StepItem, SubjectGroup
+from ..schemas import ApiOk, BankTree, QuestionBrief, QuestionDetail, StepItem, SubjectGroup, HintItem
 
 router = APIRouter(prefix="/api/bank", tags=["bank"])
 
@@ -131,6 +131,13 @@ def question(qid: int) -> dict:
             continue
         steps.append(StepItem(desc=desc, pnt=float(st.get("score") or 0)))
 
+    hints = [
+        HintItem(target=str(h.get("target") or ""),
+                 pnt=float(h.get("pnt") or 0),
+                 path_hint=str(h.get("path_hint") or ""))
+        for h in (q.get("hints") or [])
+    ]
+
     # 判断题题库只给 answer（YES/NO），不给 options —— 这里补上「正确/错误」，
     # 否则前端拿到空列表，学生没得选（3.x panel 也是在这个位置补的）。
     opts = [list(o) for o in (q.get("options") or [])]
@@ -149,6 +156,7 @@ def question(qid: int) -> dict:
         qtype=str(q.get("qtype") or ""),
         options=opts,
         steps=steps,
+        hints=hints,
         asset_dir=q.get("asset_dir"),
         target=q.get("target"),
     )

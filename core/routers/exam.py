@@ -28,6 +28,8 @@ class QidBody(BaseModel):
     # 选择题 / 判断题：学生选的选项代号（A/B/C/D 或 YES/NO）。
     # 实操题不用这个字段（答案在文档里），传了也忽略。
     answer: str | None = None
+    # 学生本题是否已打开过操作提示卡：用过提示则不触发彩蛋、教师端不给星。
+    used_hint: bool = False
 
 
 @router.post("/exam/open", response_model=ApiOk)
@@ -69,7 +71,8 @@ def grade(body: QidBody) -> dict:
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     t = task_mod.TASKS.submit(
-        "grade", lambda task: active.run_grade(body.qid, task, body.answer or ""))
+        "grade", lambda task: active.run_grade(
+            body.qid, task, body.answer or "", body.used_hint))
     return {"ok": True, "data": t.dump()}
 
 

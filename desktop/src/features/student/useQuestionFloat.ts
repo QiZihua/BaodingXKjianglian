@@ -14,17 +14,30 @@ import { invoke, isShell, type FloatQuestion } from "@/lib/tauri";
 
 export function useQuestionFloat(opts: {
   detail: QuestionDetail | null;
+  /** 本题是否已打开过提示卡（带到浮窗按钮文案） */
+  usedHint: boolean;
+  /** 提示按钮是否禁用（未作答 / 满分） */
+  hintLocked: boolean;
   flash: (msg: string, tip?: string) => void;
 }) {
-  const { detail, flash } = opts;
+  const { detail, usedHint, hintLocked, flash } = opts;
   const [floatOn, setFloatOn] = useState(false);
 
   const floatPayload: FloatQuestion | null = useMemo(
     () =>
       detail
-        ? { id: detail.id, kind: detail.kind, title: detail.title, stem: detail.stem }
+        ? {
+            id: detail.id,
+            kind: detail.kind,
+            title: detail.title,
+            stem: detail.stem,
+            type: detail.type,
+            hints: detail.hints ?? [],
+            usedHint,
+            hintLocked,
+          }
         : null,
-    [detail],
+    [detail, usedHint, hintLocked],
   );
 
   /** 显示/收起题面浮窗（打开本题成功后自动浮出；按钮也能开关） */

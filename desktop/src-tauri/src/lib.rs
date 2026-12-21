@@ -62,6 +62,10 @@ struct ShellState {
     child: Mutex<Option<CommandChild>>,
     /// 题面浮窗当前显示的题面（主窗口 → 壳 → 浮窗）
     float: Mutex<Option<serde_json::Value>>,
+    /// 操作提示窗当前显示的提示卡（主窗口/浮窗 → 壳 → 提示窗）
+    hint: Mutex<Option<serde_json::Value>>,
+    /// 本轮已打开过提示卡的题号（跨 webview：浮窗确认后记入，主窗口判分前读回）
+    hint_used: Mutex<Vec<i64>>,
     /// 托盘是否真的建起来了（没建起来就**不能**把窗口藏起来，否则软件人间蒸发）
     tray_ok: Mutex<bool>,
     /// 是否正在弹「关闭时怎么办」的确认框（连点 X 别叠出一堆对话框）
@@ -80,6 +84,8 @@ impl ShellState {
             boot: Mutex::new(Boot::default()),
             child: Mutex::new(None),
             float: Mutex::new(None),
+            hint: Mutex::new(None),
+            hint_used: Mutex::new(Vec::new()),
             tray_ok: Mutex::new(false),
             asking_close: Mutex::new(false),
             quitting: Mutex::new(false),
@@ -305,6 +311,186 @@ async fn float_show(app: tauri::AppHandle, payload: Option<serde_json::Value>) -
             log(&format!("[shell] 题面浮窗创建失败：{e}"));
             false
         }
+    }
+}
+
+/* ==========================================================================
+   操作提示窗（提示卡）
+
+   做题时 Office 盖住主界面，学生忘了某个操作可以点开提示卡看路径。
+   与题面浮窗一样由壳开**第三个独立原生置顶窗**：居中、不抢焦点、不占
+   任务栏；与浮窗同时在时，提示窗打开后 raise 压在浮窗之上。
+
+   数据流与浮窗一致：主窗口 → 壳（ShellState.hint）→ eval 推进提示窗；
+   提示窗页面轮询 window.__XK_HINT_Q__ 读预置内容，不再回连内核。
+   ========================================================================== */
+
+/// 提示窗尺寸（路径卡片，可拖动可调大小）
+const HINT_W: f64 = 480.0;
+const HINT_H: f64 = 420.0;
+
+/// 提示窗页面标记 + 内核配置（页面脚本之前跑）
+fn hint_script(app: &tauri::AppHandle, payload: Option<&serde_json::Value>) -> String {
+    let boot = app
+        .try_state::<ShellState>()
+        .map(|st| st.js())
+        .unwrap_or_default();
+    let q = payload.cloned().unwrap_or(serde_json::Value::Null);
+    format!(
+        "window.__XK_HINT__ = true; window.__XK_HINT_Q__ = {}; {}",
+        q, boot
+    )
+}
+
+/// 屏幕正中坐标（按主屏逻辑像素算，与通知窗同口径）
+fn hint_center(app: &tauri::AppHandle) -> (f64, f64) {
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let scale = m.scale_factor();
+        let size = m.size();
+        let pos = m.position();
+        let sw = size.width as f64 / scale;
+        let sh = size.height as f64 / scale;
+        let sx = pos.x as f64 / scale;
+        let sy = pos.y as f64 / scale;
+        return (
+            sx + (sw - HINT_W) / 2.0,
+            sy + (sh - HINT_H) / 2.0,
+        );
+    }
+    (200.0, 200.0)
+}
+
+/// 开一个操作提示窗
+fn build_hint_window(app: &tauri::AppHandle, script: &str) -> Result<(), String> {
+    let (x, y) = hint_center(app);
+    let win = WebviewWindowBuilder::new(app, "hint", WebviewUrl::App("index.html".into()))
+        .title("操作提示")
+        .inner_size(HINT_W, HINT_H)
+        .min_inner_size(360.0, 220.0)
+        .position(x, y)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(true)
+        .decorations(false)
+        // 提示窗不抢焦点：学生正开着 Office 打字，被抢走很烦
+        .focused(false)
+        .initialization_script(script)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let _ = win.set_always_on_top(true);
+    Ok(())
+}
+
+/// 记下提示卡并推进提示窗（只更新内容，不负责显示）。
+#[tauri::command]
+fn hint_set(app: tauri::AppHandle, payload: Option<serde_json::Value>) -> bool {
+    let script = hint_script(&app, payload.as_ref());
+    if let Some(st) = app.try_state::<ShellState>() {
+        *st.hint.lock().unwrap() = payload;
+    }
+    if let Some(win) = app.get_webview_window("hint") {
+        let _ = win.eval(script.clone());
+        return win.is_visible().unwrap_or(false);
+    }
+    false
+}
+
+/// 提示窗当前是否可见（主窗口按钮状态复位用）。
+#[tauri::command]
+fn hint_visible(app: tauri::AppHandle) -> bool {
+    app.get_webview_window("hint")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false)
+}
+
+/// 收起提示窗（提示窗上的 ✕ 按钮走这里）。
+#[tauri::command]
+fn hint_hide(app: tauri::AppHandle) -> bool {
+    if let Some(win) = app.get_webview_window("hint") {
+        let _ = win.hide();
+        return true;
+    }
+    false
+}
+
+/// 显示提示窗（不切换）。async 理由同 float_show：build() 要等 event loop。
+#[tauri::command]
+async fn hint_show(app: tauri::AppHandle, payload: Option<serde_json::Value>) -> bool {
+    let script = hint_script(&app, payload.as_ref());
+    if let Some(st) = app.try_state::<ShellState>() {
+        // 不传 payload 时保留壳里已预置的本题提示卡（浮窗入口只负责拉起窗口）
+        if let Some(p) = payload {
+            *st.hint.lock().unwrap() = Some(p);
+        }
+    }
+    if let Some(win) = app.get_webview_window("hint") {
+        let _ = win.eval(script.clone());
+        let _ = win.show();
+        // 两个置顶窗同时在时，后 show 的提示窗压在浮窗之上（Tauri 2 无 raise API）
+        return true;
+    }
+    match build_hint_window(&app, &script) {
+        Ok(()) => true,
+        Err(e) => {
+            log(&format!("[shell] 提示窗创建失败：{e}"));
+            false
+        }
+    }
+}
+
+/// 开/关提示窗。返回 true = 现在是"开着"。
+#[tauri::command]
+async fn hint_toggle(app: tauri::AppHandle, payload: Option<serde_json::Value>) -> bool {
+    let script = hint_script(&app, payload.as_ref());
+    if let Some(st) = app.try_state::<ShellState>() {
+        if let Some(p) = payload {
+            *st.hint.lock().unwrap() = Some(p);
+        }
+    }
+    if let Some(win) = app.get_webview_window("hint") {
+        if win.is_visible().unwrap_or(false) {
+            let _ = win.hide();
+            return false;
+        }
+        let _ = win.eval(script.clone());
+        let _ = win.show();
+        // 后 show 的提示窗压在浮窗之上（Tauri 2 无 raise API）
+        return true;
+    }
+    match build_hint_window(&app, &script) {
+        Ok(()) => true,
+        Err(e) => {
+            log(&format!("[shell] 提示窗创建失败：{e}"));
+            false
+        }
+    }
+}
+
+/// 记下本题已用过提示卡（浮窗确认「仍然查看提示」后调用）。去重，不重复入列。
+#[tauri::command]
+fn hint_mark_used(app: tauri::AppHandle, qid: i64) {
+    if let Some(st) = app.try_state::<ShellState>() {
+        let mut used = st.hint_used.lock().unwrap();
+        if !used.contains(&qid) {
+            used.push(qid);
+        }
+    }
+}
+
+/// 取本轮用过提示卡的题号列表（主窗口并入本地 usedHint）。
+#[tauri::command]
+fn hint_used_list(app: tauri::AppHandle) -> Vec<i64> {
+    match app.try_state::<ShellState>() {
+        Some(st) => st.hint_used.lock().unwrap().clone(),
+        None => Vec::new(),
+    }
+}
+
+/// 清空本轮用过提示卡的记录（新一轮下发时调用）。
+#[tauri::command]
+fn hint_clear_used(app: tauri::AppHandle) {
+    if let Some(st) = app.try_state::<ShellState>() {
+        st.hint_used.lock().unwrap().clear();
     }
 }
 
@@ -612,6 +798,8 @@ pub fn run() {
         .manage(ShellState::new())
         .invoke_handler(tauri::generate_handler![
             float_toggle, float_set, float_hide, float_show, float_visible,
+            hint_toggle, hint_set, hint_hide, hint_show, hint_visible,
+            hint_mark_used, hint_used_list, hint_clear_used,
             notice_show, notice_hide, open_url,
             teach_open, pick_file, pick_content_pkg, pick_folder, reveal_path, restart_core
         ])

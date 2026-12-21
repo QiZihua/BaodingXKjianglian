@@ -444,6 +444,17 @@ export default function StudentDrawer({
   );
 }
 
+/* ★ 6.3.1：掌握度显示夹紧到 [0,1]——旧版后端权重算错过，曾出现 1114% 这种
+ * 溢出值；前端兜底后进度条与数字都不再越界。 */
+function rateNum(r: number): number {
+  if (!Number.isFinite(r)) return 0;
+  return Math.round(Math.max(0, Math.min(1, r)) * 100);
+}
+
+function ratePct(r: number): string {
+  return `${rateNum(r)}%`;
+}
+
 /* ★ 4.3.4 个人纵向学情报告（抽屉「学情」tab）。
  *
  * 数据来自 /api/teacher/diagnosis/student：时间轴 + 各模块掌握度 + 顽固点 +
@@ -518,7 +529,7 @@ function StudentReport({ student }: { student: TeacherStudent }) {
     lines.push("—— 各模块掌握度 ——");
     for (const m of rep.modules) {
       lines.push(
-        `${m.module}：${Math.round(m.rate * 100)}%`
+        `${m.module}：${ratePct(m.rate)}`
         + (m.stubborn
           ? `（顽固·跨 ${m.err_lessons ?? m.err_days} 堂课仍错）`
           : ""),
@@ -605,6 +616,9 @@ function StudentReport({ student }: { student: TeacherStudent }) {
                 ? "—"
                 : `${rep.growth >= 0 ? "+" : ""}${Math.round(rep.growth * 100)}pt`}
             </b>
+            {rep.growth == null && rep.timeline.length > 0 ? (
+              <span className="ml-1 text-[11px] text-ink-faint">样本不足</span>
+            ) : null}
           </span>
           <span className="text-ink-sub">
             顽固点：<b className="text-ink">{rep.stubborn.length}</b>
@@ -658,7 +672,7 @@ function StudentReport({ student }: { student: TeacherStudent }) {
                       : (t as { date: string }).date.slice(5)}
                   </span>
                   <span className="tnum w-[40px] shrink-0 text-[12px] font-semibold">
-                    {Math.round(t.rate * 100)}%
+                    {ratePct(t.rate)}
                   </span>
                   <span className="text-[11px] text-ink-sub">
                     {t.count} 题
@@ -699,7 +713,7 @@ function StudentReport({ student }: { student: TeacherStudent }) {
                           ? "bg-warn"
                           : "bg-ok",
                     )}
-                    style={{ width: `${Math.round(m.rate * 100)}%` }}
+                    style={{ width: `${rateNum(m.rate)}%` }}
                   />
                 </span>
                 <span
@@ -712,7 +726,7 @@ function StudentReport({ student }: { student: TeacherStudent }) {
                         : "text-ok",
                   )}
                 >
-                  {Math.round(m.rate * 100)}%
+                  {ratePct(m.rate)}
                 </span>
               </div>
             ))}

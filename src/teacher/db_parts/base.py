@@ -51,7 +51,8 @@ CREATE TABLE IF NOT EXISTS reports(
     qtitle TEXT, failed_items TEXT,
     -- 2026-11-12 加固：ts 改用教师端时钟，学生端原始时间留在 client_ts 供诊断；
     -- rid 是学生端补发用的幂等键（旧学生端不带该字段，行为不变）。
-    client_ts INTEGER, rid TEXT);
+    -- used_hint：本次作答是否看过提示卡（1=借提示完成）；与加星拦截同口径，落库供学情标注。
+    client_ts INTEGER, rid TEXT, used_hint INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS seen(
     klass TEXT, student TEXT, host TEXT, ip TEXT, last_seen INTEGER,
     PRIMARY KEY(student, host));
@@ -104,11 +105,15 @@ CREATE TABLE IF NOT EXISTS flags(
     value TEXT);
 -- ★ 4.3.4 学情追踪诊断：考点 → 能力模块映射（label 直接吃 failed_items.label，
 --   module 是归并后的教研口径；未映射的 label 在诊断里暂落自身，不丢数据）。
+-- ★ 6.3.1：主键扩为 (label, subject)——subject='' 是通用映射，带科目优先命中
+--   （「字号」在 Excel 归单元格格式、在 PPT/Word 归字体类）；老库就地迁移见 db.py。
 CREATE TABLE IF NOT EXISTS kpoint_map(
-    label TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    subject TEXT NOT NULL DEFAULT '',
     module TEXT NOT NULL,
     standard TEXT,
-    enabled INTEGER DEFAULT 1);
+    enabled INTEGER DEFAULT 1,
+    PRIMARY KEY(label, subject));
 CREATE INDEX IF NOT EXISTS idx_kpoint_module ON kpoint_map(module);
 -- ★ 4.3.4 姓名校正 / 合并：学生端自填名不可靠，教师把同一人的不同自填名
 --   合并到 canonical_name 并 verified=1；诊断聚合时 raw_name 一律走这个映射，
@@ -182,7 +187,8 @@ CREATE TABLE IF NOT EXISTS lesson_reports(
     failed_items  TEXT,
     failed_ops    TEXT,
     module_hint   TEXT,
-    rid           TEXT
+    rid           TEXT,
+    used_hint     INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_lr_klass_stu_ts
     ON lesson_reports(klass, student, ts);

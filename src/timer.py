@@ -103,7 +103,7 @@ def fmt(sec):
     return util.fmt_sec(sec)
 
 
-def result_text(sec, full):
+def result_text(sec, full, allow_egg: bool = True):
     """判分后的结果文案：``{title, text, kind}``。
 
     ★ 2026-11-12：返回结构化 dict，前端按 ``kind`` 判彩蛋，不再靠
@@ -112,10 +112,11 @@ def result_text(sec, full):
       文案里出现一个裸 % 就抛 TypeError，被判分层静默吞成「没有彩蛋」。
 
     kind: egg（满分且够快）/ full（满分但超时）/ normal（没满分）
+    ``allow_egg=False``：学生用过提示卡，即使满分且够快也不触发彩蛋，降级 full。
     """
     if sec is None:
         return None
-    if full and sec <= EGG_LIMIT:
+    if full and sec <= EGG_LIMIT and allow_egg:
         return {"title": EGG_TITLE,
                 "text": f"{pick_egg()}，用时 {fmt(sec)}",
                 "kind": "egg"}

@@ -24,45 +24,57 @@ from ..teacher import _fail, _filter, _flag, db, router, server_state
 from .roster import _diag_db
 
 
+def _range_tag(r: str | None) -> str:
+    """相对窗口 → 引擎窗口标签：``7d`` / ``30d`` / ``all``（无法识别按全部）。
+
+    ★ 6.3.1：以前这里返回 ``int(time.time()) - N*86400`` 的绝对时间戳，既被塞进
+      诊断缓存 key（每秒都变 → 缓存无限增长），又让窗口边界在调用方算。现在只
+      传标签，窗口边界由诊断引擎在取数时刻现算（见 diagnosis._rows）。
+    """
+    s = (r or "").strip().lower()
+    return s if s in ("7d", "30d") else "all"
+
+
 @router.get("/diagnosis/overview", response_model=None)
-def diagnosis_overview(klass: str | None = None) -> dict:
+def diagnosis_overview(klass: str | None = None, range: str | None = None) -> dict:
     """班级 × 模块 掌握度矩阵 + 学生分层（方案 A 热力图数据源）。"""
     k = (klass or "").strip()
     if not k:
         return {"ok": False, "error": {"code": "NO_KLASS", "message": "请先选择班级"}}
     from src.teacher import diagnosis as diag
-    return {"ok": True, "data": diag.overview(_diag_db(), k)}
+    return {"ok": True, "data": diag.overview(_diag_db(), k, _range_tag(range))}
 
 
 @router.get("/diagnosis/student", response_model=None)
-def diagnosis_student(klass: str | None = None, student: str | None = None) -> dict:
+def diagnosis_student(klass: str | None = None, student: str | None = None,
+                      range: str | None = None) -> dict:
     """学生个人纵向报告（时间轴 + 模块掌握度 + 顽固点 + 成长）。"""
     k = (klass or "").strip()
     s = (student or "").strip()
     if not k or not s:
         return {"ok": False, "error": {"code": "BAD_PARAM", "message": "班级与学生名必填"}}
     from src.teacher import diagnosis as diag
-    return {"ok": True, "data": diag.student_report(_diag_db(), k, s)}
+    return {"ok": True, "data": diag.student_report(_diag_db(), k, s, _range_tag(range))}
 
 
 @router.get("/diagnosis/laggards", response_model=None)
-def diagnosis_laggards(klass: str | None = None) -> dict:
+def diagnosis_laggards(klass: str | None = None, range: str | None = None) -> dict:
     """后进生分层（红 / 黄 / 绿 多信号融合）。"""
     k = (klass or "").strip()
     if not k:
         return {"ok": False, "error": {"code": "NO_KLASS", "message": "请先选择班级"}}
     from src.teacher import diagnosis as diag
-    return {"ok": True, "data": diag.laggards(_diag_db(), k)}
+    return {"ok": True, "data": diag.laggards(_diag_db(), k, _range_tag(range))}
 
 
 @router.get("/diagnosis/kpoints", response_model=None)
-def diagnosis_kpoints(klass: str | None = None) -> dict:
+def diagnosis_kpoints(klass: str | None = None, range: str | None = None) -> dict:
     """库里出现过的考点 + 当前模块映射（映射维护界面用）。"""
     k = (klass or "").strip()
     if not k:
         return {"ok": False, "error": {"code": "NO_KLASS", "message": "请先选择班级"}}
     from src.teacher import diagnosis as diag
-    return {"ok": True, "data": diag.class_kpoints(_diag_db(), k)}
+    return {"ok": True, "data": diag.class_kpoints(_diag_db(), k, _range_tag(range))}
 
 
 @router.get("/diagnosis/identity", response_model=None)
@@ -80,25 +92,28 @@ def diagnosis_identity() -> dict:
 
 
 @router.post("/diagnosis/kpoint", response_model=None)
-def diagnosis_kpoint_set(label: str = "", module: str = "",
+def diagnosis_kpoint_set(label: str = "", module: str = "", subject: str = "",
                          standard: str = "", enabled: int = 1,
                          body: dict | None = Body(default=None)) -> dict:
-    """更新一个考点的模块映射。
+    """更新一个考点的模块映射（``subject`` 可选：空=通用，带科目=只对该科目生效）。
 
     ★ 2026-11-13：前端 ``post()`` 发的是 JSON body，而这里原本只声明标量
       query 参数 → 四个值永远取默认值、保存必失败（"label 与 module 必填"）。
       现在同时兼容 body 与 query（旧的 query 调用不受影响）。
+    ★ 6.3.1：新增 subject（题库题型 word/excel/ppt/win/net/choice），缺省空串=通用。
     """
     b = body or {}
     label = str(b.get("label") or label or "")
     module = str(b.get("module") or module or "")
+    subject = str(b.get("subject") or subject or "")
     standard = str(b.get("standard") or standard or "")
     enabled = int(b.get("enabled", enabled) or 1)
     if not label or not module:
         return {"ok": False, "error": {"code": "BAD_PARAM", "message": "label 与 module 必填"}}
     from src.teacher import diagnosis as diag
-    diag.kpoint_map_set(_diag_db(), label, module, standard or None, enabled)
-    return {"ok": True, "data": {"label": label, "module": module}}
+    diag.kpoint_map_set(_diag_db(), label, module, standard or None, enabled, subject)
+    return {"ok": True, "data": {"label": label, "subject": subject.strip().lower(),
+                                 "module": module}}
 
 
 @router.post("/diagnosis/identity_merge", response_model=None)
