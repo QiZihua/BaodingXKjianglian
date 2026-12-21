@@ -270,6 +270,58 @@ def load_preset(bank_dir, key):
     return None
 
 
+def ensure_preset(bank_dir, force: bool = False):
+    """确认题库目录里有"和当前 mdb 对上"的转储，缺了/过期了就补一份。
+
+    ★ 6.4.3 为什么必须有它
+      6.4.2 起学生端安装包**不再带题库**（也不再带 `data/bankcache/`），题库全靠
+      开机从教师机整包拉。可那份包原先只有 `question.mdb`，落到学生机上没有配套
+      转储 → `load()` 只能退回 ODBC 直读 → 机房统一装的 32 位 Office 没有 64 位
+      ACE 驱动 → 学生端「题库未加载」。老师看到的提示是"缺 Access 驱动"，
+      真实原因却是"教师端没把转储一起发下来"。
+      所以：**转储跟着内容包走**。教师端有驱动（讲题本来就要读库），在这里生成一次，
+      文件落在题库目录里 → 进内容指纹 → 随包下发 → 学生机零驱动即可读题。
+
+    生成不了（教师机也没驱动 / 库是坏的）就返回 None，绝不阻断同步：
+    这时包照发，只是学生机仍需要驱动，`load()` 会把该提示的提示出来。
+    """
+    bank_dir = Path(bank_dir)
+    mdb = mdb_path(bank_dir)
+    if not mdb.is_file():
+        return None
+    key = file_hash(mdb)
+    out = Path(bank_dir) / PRESET_NAME
+    if not force and out.is_file():
+        try:
+            old = util.load_json(out)
+            if (isinstance(old, dict) and old.get("format") == CACHE_FORMAT
+                    and (old.get("source_hash") or "") == key):
+                return out
+        except Exception:  # noqa: BLE001  坏文件当没有，下面重生成
+            pass
+    try:
+        d = load(bank_dir)
+    except Exception:  # noqa: BLE001
+        return None
+    if not isinstance(d, dict) or d.get("format") != CACHE_FORMAT:
+        return None
+    rows = (d.get("tables") or {}).get("question") or []
+    if not rows:
+        # 0 题的转储不发：宁可在对端报错，也不要静默变成"题库 0 题"
+        return None
+    d = dict(d)
+    d["source_hash"] = key
+    d["preset"] = "内容包内题库转储（6.4.3，学生机免 Access 驱动）"
+    try:
+        tmp = out.with_suffix(".part")
+        tmp.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")),
+                       encoding="utf-8")
+        os.replace(tmp, out)
+    except Exception:  # noqa: BLE001  题库可能在只读盘上，写不下就算了
+        return None
+    return out
+
+
 def load(bank_dir, force=False, progress=None):
     """读题库并返回 dump dict。
 
@@ -317,17 +369,24 @@ def load(bank_dir, force=False, progress=None):
         progress("正在读取题库评分标准…")
     try:
         d = _dump(mdb)
-    except MdbError:
-        # 驱动缺失等已知问题：直接向上抛，文案里已含安装引导
-        raise
+    except MdbError as e:
+        # 驱动缺失：文案按"题库从哪儿来"分开说 —— 6.4.2 起学生端的题库是
+        # 开机从教师端整包拉下来的，最可能的原因是**教师端没把转储一起发下来**
+        # （教师端 6.4.2 及更早的内容包里只有 question.mdb），而不是学生机缺东西。
+        raise MdbError(
+            "%s\n\n"
+            "★ 另一条更常见的路：学生端的题库是开机从教师机整包拉下来的，"
+            "而教师机 6.4.2 及更早的内容包里没有随库转储。"
+            "把教师端升到 6.4.3 后，教师机会自动生成 %s 并随包下发，"
+            "学生机不需要驱动就能读题（重新开机/等一次同步即可）。"
+            % (e, PRESET_NAME))
     except Exception as e:
         raise MdbError(
             "读取题库失败：%s: %s\n\n"
             "★ 这台机器没有可用的 64 位 Access 驱动（机房常见：只装了 32 位 "
-            "Office 2010）。4.0 正常安装包里带着题库转储"
-            "（data\\bankcache\\question.cache.json），**不需要驱动**；"
-            "如果题库刚换过新版本，请在有驱动的电脑上运行 "
-            "tools\\make_bank_cache.py 重新生成一份。" % (type(e).__name__, e))
+            "Office 2010），题库目录里也没有配套的转储（%s）。"
+            "转储由教师端随内容包下发（6.4.3 起自动生成），"
+            "也可以在构建机上跑 tools\\make_bank_cache.py 生成一份。" % (type(e).__name__, e, PRESET_NAME))
 
     tmp = cp.with_suffix(".part")
     try:

@@ -121,6 +121,14 @@ def verify(pkg: Path, entry: str = "", shell_version: str = "") -> dict:
     """
     if not pkg.is_file():
         raise SystemExit("找不到更新包：%s" % pkg)
+    if pkg.suffix.lower() != ".xkupd":
+        # 6.4.3 起后缀就是契约：.zip 是内容包（换题库/评分），.xkupd 才是换程序。
+        if pkg.suffix.lower() == ".zip":
+            raise SystemExit(
+                "这是内容包（.zip），不是程序更新包。换题库请用内容包导入，"
+                "换程序要选 .xkupd（形如 xk-update-6.4.3-all.xkupd）"
+            )
+        raise SystemExit("不是程序更新包（只认 .xkupd）：%s" % pkg.name)
     man = read_manifest(pkg)
     if int(man.get("schema", 0)) != SCHEMA:
         raise SystemExit("更新包版本不认：schema=%r（本机支持 %d）" % (man.get("schema"), SCHEMA))

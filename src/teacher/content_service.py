@@ -257,6 +257,38 @@ class ContentService:
             "cost_ms": int(cost_ms),
         }
 
+    def _ensure_preset(self, root: Path):
+        """题库目录里必须有"跟当前 mdb 对得上"的转储（6.4.3 起随内容包下发）。
+
+        为什么放在教师端生成：教师机本来就要读库讲题（有 64 位 ACE），
+        而学生机是机房那批只装 32 位 Office 的机器 —— 让它们去直读 .mdb
+        必然「题库未加载」。学生端不带题库以后，这份转储是它唯一能零驱动读题的路。
+
+        失败要**退避**：机房 60 台机器开机同时来问 manifest，教师机要是没驱动，
+        每台都去撞一次 ODBC 会把 19101 拖住。所以失败后 10 分钟内不再试。
+        """
+        try:
+            mdb = root / "question.mdb"
+            if not mdb.is_file():
+                return None
+            st = mdb.stat()
+            sig = (st.st_size, int(st.st_mtime))
+            ok = getattr(self, "_preset_ok", "")
+            if getattr(self, "_preset_sig", None) == sig and ok and Path(ok).is_file():
+                return Path(ok)
+            if time.time() - float(getattr(self, "_preset_try", 0.0)) < 600:
+                return None
+            self._preset_try = time.time()
+            from src import mdbload
+            out = mdbload.ensure_preset(root)
+            if out:
+                self._preset_ok = str(out)
+                self._preset_sig = sig
+            return out
+        except Exception as e:  # noqa: BLE001  转储生成失败不能把内容服务拖死
+            self.last_error = "题库转储生成失败：%r" % (e,)
+            return None
+
     def _pack(self, root: Path, version: str) -> tuple[Path, str, int]:
         """打包（+混淆）并算 sha256；已存在同版本同密钥的包就直接复用。"""
         cache = self._resolve_cache()
@@ -387,6 +419,11 @@ class ContentService:
                         self._pinned = str(self._manifest.get("version") or "")
                     return self._public(self._manifest)
             try:
+                # ★ 6.4.3：先把"随库转储"补进题库目录，再算指纹/打包 ——
+                #   学生端不再带题库，若内容包里只有 question.mdb，落到没有 64 位
+                #   Access 驱动的学生机上就是「题库未加载」。转储进来后它自然进
+                #   指纹（版本变一次，全班重拉一次）也自然进包。
+                self._ensure_preset(root)
                 version = self._fingerprint(root)
                 pkg, sha, size = self._pack(root, version)
                 enc = self.encrypt_enabled()

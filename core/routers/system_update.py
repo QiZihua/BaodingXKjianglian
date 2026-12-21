@@ -105,11 +105,25 @@ def _need_writable() -> None:
 
 
 def _check_path(pkg: str) -> Path:
-    p = Path(str(pkg or "").strip().strip('"'))
+    """只认 `.xkupd` —— 程序更新包就这一种后缀，别的一律不接。
+
+    ★ 6.4.3 收紧：6.4.2 这里放行了 `.zip`，而 `.zip` 在老师心里是"内容包/题库包"。
+      同一个后缀两种含义，最坏的结果是老师在「程序更新」里选了个题库包，
+      等着装内核，实际在换题 —— 所以后缀就是契约：`.zip` 走上面的内容段，
+      `.xkupd` 走下面的程序段，选错了当场说清该去哪儿。
+    """
+    p = Path(str(pkg or "").strip().strip('"').strip("'"))
     if not p.is_file():
         raise HTTPException(status_code=400, detail="找不到这个文件：%s" % p)
-    if p.suffix.lower() not in (".xkupd", ".zip"):
-        raise HTTPException(status_code=400, detail="不是更新包（应为 .xkupd）：%s" % p.name)
+    suf = p.suffix.lower()
+    if suf == ".zip":
+        raise HTTPException(
+            status_code=400,
+            detail="这是内容包（.zip），不是程序更新包。换题库/评分请用上面「内容包导入」，"
+                   "换程序要选 .xkupd（文件名形如 xk-update-6.4.3-all.xkupd）",
+        )
+    if suf != ".xkupd":
+        raise HTTPException(status_code=400, detail="不是程序更新包（只认 .xkupd）：%s" % p.name)
     return p
 
 

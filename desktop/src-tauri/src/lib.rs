@@ -603,15 +603,16 @@ async fn pick_content_pkg(app: tauri::AppHandle, title: Option<String>) -> Optio
 /// 挑一个更新包（.xkupd）—— 6.4.2 设置 →「程序更新」用。
 ///
 /// 与 pick_content_pkg 分开：那边是换题库（.zip），这边是换程序，选错东西的后果
-/// 差很远，所以对话框的过滤器也分开。
+/// 差很远，所以对话框的过滤器也分开。6.4.3 起这里只列 `*.xkupd`：6.4.2 放行了
+/// `zip`，结果老师在"程序更新"里能选中题库包，等着装内核其实在换题。
 #[tauri::command]
 async fn pick_update_pkg(app: tauri::AppHandle, title: Option<String>) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
     let (tx, rx) = std::sync::mpsc::channel();
     app.dialog()
         .file()
-        .set_title(title.as_deref().unwrap_or("选择更新包"))
-        .add_filter("更新包", &["xkupd", "zip"])
+        .set_title(title.as_deref().unwrap_or("选择程序更新包（.xkupd）"))
+        .add_filter("程序更新包", &["xkupd"])
         .pick_file(move |p| {
             let _ = tx.send(p.map(|f| f.to_string()));
         });

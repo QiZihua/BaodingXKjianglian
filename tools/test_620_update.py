@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """6.4.1 更新包（.xkupd）回归：造包 → 校验 → 装包 → 指针/回滚/拒绝路径。
 
+6.4.3 起多一组：程序更新只认 `.xkupd`，`.zip`（内容包）必须被拒且报错指向内容包导入。
+
 为什么用一个"假内核"测
 ----------------------
 真实的 `xk-core.exe` 是 30 MB，打包+解包会把回归拖成几分钟，而这里要验的是
@@ -206,6 +208,26 @@ def main() -> int:
     except HTTPException as e:
         check("非 .xkupd 被拒", e.status_code == 400, str(e.status_code))
 
+    # 6.4.3：后缀就是契约。.zip 是内容包（换题库/评分），程序更新只认 .xkupd；
+    # 报错必须把老师送到正确的地方去，不能只说"不是更新包"。
+    zippkg = work / "内容包-6.4.2.zip"
+    zippkg.write_bytes(b"PK\x05\x06" + b"\x00" * 18)   # 空 zip，内容无所谓，只看后缀
+    try:
+        su.update_inspect(su._PkgIn(path=str(zippkg)))
+        check(".zip 在程序更新里被拒", False)
+    except HTTPException as e:
+        detail = str(e.detail)
+        check(".zip 在程序更新里被拒", e.status_code == 400, str(e.status_code))
+        check(".zip 的报错指向内容包导入", "内容包" in detail and "内容包导入" in detail, detail[:40])
+
+    with zipfile.ZipFile(zippkg, "w") as _z:                # 真装得下的合法 zip 也不行
+        _z.writestr("manifest.json", b"{}")
+    try:
+        su.update_inspect(su._PkgIn(path=str(zippkg)))
+        check("合法 zip 也进不了程序更新", False)
+    except HTTPException as e:
+        check("合法 zip 也进不了程序更新", e.status_code == 400, str(e.status_code))
+
     try:
         su.update_inspect(su._PkgIn(path=str(tampered)))
         check("坏包在界面上也被拒", False)
@@ -236,7 +258,7 @@ def main() -> int:
     if FAILED:
         print("FAILED %d 项：%s" % (len(FAILED), ", ".join(FAILED)))
         return 1
-    print("ALL OK (update 6.4.2: 造包/校验/装包/清理/干跑/撤界面/双入口/界面四接口)")
+    print("ALL OK (update 6.4.3: 造包/校验/装包/清理/干跑/撤界面/双入口/界面四接口/只认 xkupd)")
     return 0
 
 

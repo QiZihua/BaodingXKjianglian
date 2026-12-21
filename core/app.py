@@ -152,7 +152,21 @@ async def _lifespan(app: FastAPI):
         #     与 19100 上报通道互不影响。
         try:
             from src.teacher.content_service import ContentService
-            svc = ContentService()
+            # ★ 6.4.3：发给学生的那份题，必须是**正在判分用的那份**。
+            #   原先只问 config.current_bank()，忽略了 --bank-root 指定的题库
+            #   （壳带自定义题库根目录启动时，内容服务会答"还没有题库"）。
+            #   bank_path 每次 load_bank 都刷新，换库 / 同步后自然跟着变。
+            def _bank_provider():
+                p = getattr(kstate.STATE, "bank_path", "") or ""
+                if p:
+                    from pathlib import Path as _P
+                    d = _P(p)
+                    if d.is_dir():
+                        return d
+                from src import config as _cfg
+                return _cfg.current_bank()
+
+            svc = ContentService(bank_dir_provider=_bank_provider)
             port = svc.start()
             kstate.STATE.content_service = svc
             # 立刻在后台算一次版本并打包：老师还没上课、还没学生来拉的时候，

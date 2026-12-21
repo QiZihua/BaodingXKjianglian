@@ -71,6 +71,8 @@ SUITES = [
     ("6.4.0 规则包热更", "tools/test_620_rules.py"),
     # 6.4.1：更新包（造包/校验拒绝路径/装包落位/多版本清理/check/drop-web）
     ("6.4.1 更新包", "tools/test_620_update.py"),
+    # 6.4.3：题库转储随内容包下发（学生端不带题库 → 没驱动也得能读题）
+    ("6.4.3 题库转储随包", "tools/test_643_preset.py"),
 ]
 UI_SUITES = [
     ("上课弹窗 UI", "tmp-ui/test_forms.py"),

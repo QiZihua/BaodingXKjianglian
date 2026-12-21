@@ -70,6 +70,19 @@ export default function UpdatePanel() {
       setMsg("先选一个 .xkupd 更新包。");
       return;
     }
+    // 后缀先在本地挡一道：.zip 是内容包（换题库），不是程序更新包。
+    // 内核也会拒（core/update.verify 只认 .xkupd），这里挡是为了不用等一次网络往返。
+    const low = target.toLowerCase();
+    if (low.endsWith(".zip")) {
+      setPre(null);
+      setMsg("这是内容包（.zip）——换题库/评分请到上面「内容包导入」；换程序要选 .xkupd。");
+      return;
+    }
+    if (!low.endsWith(".xkupd")) {
+      setPre(null);
+      setMsg("不是程序更新包：只认 .xkupd（文件名形如 xk-update-6.4.3-all.xkupd）。");
+      return;
+    }
     setBusy("check");
     setMsg(null);
     try {
@@ -226,6 +239,10 @@ export default function UpdatePanel() {
       <Card className="px-5 py-4">
         <div className="mb-3 text-[12px] text-ink-faint">
           三步：选包 → 校验（只看不动）→ 安装。校验不过的包不会被装上。
+          <br />
+          程序更新包只认 <code className="rounded bg-card-alt px-1 py-0.5">.xkupd</code>
+          （形如 xk-update-6.4.3-all.xkupd）；
+          <code className="rounded bg-card-alt px-1 py-0.5">.zip</code> 是内容包，换题库请到上面。
         </div>
 
         <div className="space-y-2.5">

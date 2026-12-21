@@ -15,7 +15,7 @@ TEACHER_APP = "信考讲练教师端"
 # V3.0.0：教师端服务端升级为 asyncio 单线程并发（原线程池方案），
 # 教师机上不必再单独安装练习软件。讲题纯本机（不上报、不进班级统计），
 # 数据目录走 %LOCALAPPDATA%\XKTeacher\teach，与学生端隔离。
-TEACHER_VERSION = "6.4.2"
+TEACHER_VERSION = "6.4.3"
 # ★ 4.0 起版本号可由**构建期**注入（环境变量 XK_APP_VERSION）：
 #   壳从 package.json 取到版本号传给 sidecar → 教师端界面（设置页、
 #   关于）显示的版本号与标题栏一致，不会出现"标题栏 4.0、设置页 3.0.2"。
@@ -32,7 +32,7 @@ except Exception:  # pragma: no cover —— 读环境变量不该让模块导�
 #   同版本学生端，否则学生机那边不会弹窗（旧版学生端不轮询）。发布时两端
 #   版本号一起改、一起打包，别只升一端。
 # ★ 讲题用的就是学生端那套练习内核（同一份代码），所以这个号也是讲题内核版本。
-MATCH_STUDENT_VERSION = "6.4.2"
+MATCH_STUDENT_VERSION = "6.4.3"
 # ★ 同上：配套学生端的版本号也跟随构建期注入（两端一起发，号必须一致）。
 try:
     import os as _os

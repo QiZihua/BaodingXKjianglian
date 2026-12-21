@@ -1,4 +1,4 @@
-# 信考讲练 6.4.2（当前版本）
+# 信考讲练 6.4.3（当前版本）
 
 面向中学信息技术**操作题**的练习 + 自动判分 + 课堂讲评软件。
 机房环境：Windows + Microsoft Office 2010（32 位），不用 WPS。
@@ -37,10 +37,10 @@ cd desktop
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
 # 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.4.2" -Python ".\.venv\Scripts\python.exe"
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.4.3" -Python ".\.venv\Scripts\python.exe"
 ```
 
-产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.4.2_x64-setup.exe`。
+产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.4.3_x64-setup.exe`。
 **改过 `core/` 或 `src/` 下任何 .py，打壳之前必须先重打 sidecar**，否则装出来是旧内核。
 
 **5.8 沿革**：5.8.0 版本基线（产物见 `发布/5.8.0/`）；5.8.1 碎片商店改为
@@ -101,6 +101,8 @@ P1 把 `StudentMain.tsx` 从 2,452 行拆到 1,177 行：仪式层（彩蛋+本�
 排名页重做成排行榜：科目榜（正确率加权、弱科在前）、题目榜（正确率升序、
 可切用时长）、记录榜（每题满分记录里用时最短），三张榜与一组总览数字由内核新接口
 `GET /api/teacher/board` 一次算全。
+
+**6.4.3 只认 .xkupd + 题库转储随内容包下发**：程序更新三处一起收紧（壳对话框只列 `*.xkupd`、`core.update.verify` 只认 `.xkupd`、`system_update._check_path` 只认 `.xkupd`，界面再本地挡一道），`.zip` 当场报错并把人指去「内容包导入」——后缀不再是"都能收"。修 6.4.2 的真故障：学生端不带题库后，内容包里只有 `question.mdb`，落进只装 32 位 Office 的机房机器就「题库未加载」；现在教师端 `ContentService.manifest()` 先调新增的 `mdbload.ensure_preset()` 生成 `<题库>/question.cache.json`（按 mdb 内容哈希校验），转储进题库目录 → 进内容指纹 → 进包，学生机**零 Access 驱动**读题；教师机没驱动就返回 `None` 并 10 分钟退避，不阻断同步。回归 35 套（新增 `tools/test_643_preset.py`）。
 
 **6.4.2 更新包有了界面入口 + 学生端不带题库**：设置页 `题库与判分` 改名 `内容与更新`，一页两段（内容在上、程序更新压到最下）；「程序更新」卡支持 选包 → 校验（不动磁盘）→ 安装 →「立即重启生效」，并显示 正在跑 / 已装待用 / 安装包自带 三个版本号，另带两个自救按钮（回退自带内核、撤掉外置界面）；内核新增 `GET /api/system/update/status` 与 `POST .../{inspect,apply,reset}`（路由 157），学生端调 apply 一律 403。`pack-conf.cjs` 的 `NEEDS_BANK` 改为 `mode !== "student"` —— 学生端安装包不再打包 `题库/` 与 `data/bankcache/`（39.81 → 34.48 MiB），开机从教师机整包取，取完即加载；"学生端有题可做"从此等于"拉包成功"。回归 34 套。
 
