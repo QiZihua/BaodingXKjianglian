@@ -20,7 +20,7 @@ import zipfile
 from pathlib import Path
 
 from . import bankdata, config, mdbload
-from . import rule_patch  # noqa: E402  # 评分规则修正（代码层，不改动官方题库）
+from . import rule_patch  # noqa: E402  # 评分规则修正（内置兜底，题库带 .rules 时用包里那份）
 
 SUBJECT_NAME = {"word": "Word", "excel": "Excel", "ppt": "PPT", "win": "Windows",
                 "net": "因特网", "choice": "选择题",
@@ -563,7 +563,9 @@ def _load_current(b):
         return "error", "读取题库失败：%s: %s" % (type(e).__name__, e), {}
 
     bd = bankdata.BankData(path, dump)
-    rule_patch.patch_bankdata(bd)          # 评分规则修正（0502023/026/11042/11047/011）
+    # ★ 620：题库自带 .rules/ 时用规则包里的补丁（可热更），否则用内置 rule_patch。
+    from . import rules_pkg
+    rules_pkg.patch_bankdata(bd, bank_root=path)   # 评分规则修正（0502023/026/11042/11047/011）
     _BD = bd
     _load_hints(path)                      # 操作提示卡（hints.json，可缺省）
     _CACHE = _translate(bd)

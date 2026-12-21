@@ -60,6 +60,8 @@ export type HealthData = {
   started_at: string;
   bank: BankInfo;
   drive: DriveInfo;
+  rules?: Record<string, unknown>;
+  kernel_source?: string;
 };
 
 export type QuestionBrief = {

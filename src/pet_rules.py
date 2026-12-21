@@ -129,7 +129,17 @@ def apply_builtin(db) -> dict:
 
     只覆盖"定义"：商品价格/限购、羁绊条件与效果、经济参数。
     运行态数据（钱包、库存流水、限购计数）一律不动。
+
+    ★ 620：真正的执行体搬到 ``src/rules_pkg.py``——题库若自带 ``.rules/``，
+      规则包里那套值优先（热更不重装）。本函数保留为**向后兼容入口**：
+      老的调用点、老的回归脚本照旧调它，行为不变。
     """
+    from . import rules_pkg
+    return rules_pkg.apply(db)
+
+
+def _apply_builtin_legacy(db) -> dict:
+    """5.8.8 的原始实现（仅作参照，已不再被调用）。"""
     from .teacher.db_parts import features as F
     from .teacher.db_parts import pets as P
 

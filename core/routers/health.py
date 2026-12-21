@@ -38,8 +38,26 @@ def health() -> dict:
         started_at=s.started_at,
         bank=bank,
         drive=DriveInfo(**kstate.drive_info()),
+        rules=_rules_status(),
+        kernel_source=os.environ.get("XK_KERNEL_SOURCE", ""),
     )
     return {"ok": True, "data": data.model_dump()}
+
+
+def _rules_status() -> dict:
+    """规则包状态。**永远不能抛**：/health 挂了界面只会白屏。
+
+    ★ 620：题库自带 ``.rules/`` 时，经济参数与题目级判分补丁由它提供；
+      这里只报状态，不触发重载（重载在 starter 的 warm_up 与换包后调）。
+    """
+    try:
+        from src import rules_pkg
+        st = rules_pkg.status()
+        return {k: st.get(k) for k in
+                ("present", "ready", "engine", "version", "files", "msg")}
+    except Exception as exc:  # noqa: BLE001
+        return {"present": False, "ready": False, "engine": "builtin",
+                "version": "", "files": 0, "msg": "规则包状态不可用：%s" % exc}
 
 
 @router.post("/api/bank/reload", response_model=ApiOk)

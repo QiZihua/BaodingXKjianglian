@@ -59,7 +59,8 @@ struct Boot {
 /// 壳持有的运行时状态
 struct ShellState {
     boot: Mutex<Boot>,
-    child: Mutex<Option<CommandChild>>,
+    /// ★ 620：内置 / 外置两种内核统一成 CoreProc（都有 kill）
+    child: Mutex<Option<CoreProc>>,
     /// 题面浮窗当前显示的题面（主窗口 → 壳 → 浮窗）
     float: Mutex<Option<serde_json::Value>>,
     /// 操作提示窗当前显示的提示卡（主窗口/浮窗 → 壳 → 提示窗）
@@ -76,6 +77,9 @@ struct ShellState {
     epoch: Mutex<u32>,
     /// 老师从托盘点了「重启内核」：看门狗据此立刻拉起，不走 5 秒起步的退避
     restart_req: Mutex<bool>,
+    /// ★ 620：本次运行里外置内核已被判坏（起不来或就绪后秒退），后面一律用内置，
+    ///   避免同一次运行里反复在坏内核上撞 5 次、把启动拖成白屏。
+    external_failed: Mutex<bool>,
 }
 
 impl ShellState {
@@ -91,6 +95,7 @@ impl ShellState {
             quitting: Mutex::new(false),
             epoch: Mutex::new(0),
             restart_req: Mutex::new(false),
+            external_failed: Mutex::new(false),
         }
     }
 
@@ -283,7 +288,7 @@ fn restart_core(app: tauri::AppHandle) -> bool {
             b.token = None;
         }
         if let Some(child) = st.child.lock().unwrap().take() {
-            let _ = child.kill();
+            child.kill();
             return true;
         }
         // 没有子进程句柄（内核已经死了/看门狗还在退避）→ 直接催它起来
@@ -1124,7 +1129,7 @@ fn setup_tray(app: &tauri::AppHandle) {
                         b.token = None;
                     }
                     if let Some(child) = st.child.lock().unwrap().take() {
-                        let _ = child.kill();
+                        child.kill();
                     }
                 }
             }
@@ -1264,27 +1269,180 @@ fn kill_orphan_cores() {
     }
 }
 
-async fn boot_core(app: tauri::AppHandle) -> String {
-    // 1) 拉起内核
-    let mut cmd = match app.shell().sidecar("xk-core") {
-        Ok(c) => c,
+// ============================================================ 内核来源（620 热更）
+//
+// 620：内核从"唯一内置一份"变成"可以外置换一份"。
+//   · 更新目录：%LOCALAPPDATA%\<entry>\kernel\current.json + <ver>\xk-core.exe
+//   · 解析链：current.json 指向的 exe 存在 → 优先拉起它；否则 → 内置（exe 同级的 xk-core.exe）
+//   · 回退：外置这份拉不起来（spawn 失败 / 25~60 秒没就绪 / 就绪后 15 秒内退出）
+//           → 立刻改拉内置，并把 external_failed 立起来，本次运行不再试外置。
+//
+// ★ 为什么哈希校验不放在壳里：壳没有 sha2 依赖，为"换内核"这种低频动作多引一个
+//   crate，等于把编译链风险塞进每次发版。哈希由引导器（tools/stage_kernel.py、
+//   将来的 xk-updater.exe）在**落盘时**校验；壳只负责"能用就用、不能用就退"——
+//   最坏结果是退回旧内核，而不是装了个坏内核起不来。
+// ★ 为什么必须自己握着 stdin：内核带 --parent-watch，壳一死它就靠 stdin EOF
+//   自我了断。用 std::process 自己拉起时要**一直持有** ChildStdin，退出时才 drop。
+
+/// 外置内核目录（不存在 = 没做过热更）
+fn kernel_dir() -> Option<std::path::PathBuf> {
+    let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
+    if local.is_empty() {
+        return None;
+    }
+    let dir_name = match entry_kind() {
+        "teacher" => "XKTeacher",
+        "teach" => "XKTeacher\\teach",
+        "offline" => "XKPracticeOffline",
+        _ => "XKPractice",
+    };
+    Some(std::path::Path::new(&local).join(dir_name).join("kernel"))
+}
+
+/// 读 current.json，返回 (exe 绝对路径, 版本号)。任何一步不对就返回 None。
+fn resolve_external_kernel() -> Option<(std::path::PathBuf, String)> {
+    let dir = kernel_dir()?;
+    let meta_path = dir.join("current.json");
+    let text = std::fs::read_to_string(&meta_path).ok()?;
+    let v: serde_json::Value = match serde_json::from_str(&text) {
+        Ok(v) => v,
         Err(e) => {
-            log(&format!("[shell] 找不到 sidecar xk-core：{e}"));
-            return format!("找不到 sidecar xk-core：{e}");
+            log(&format!("[shell] current.json 解析失败：{e}"));
+            return None;
         }
     };
-    // --parent-watch：壳一死（哪怕是被任务管理器强杀），sidecar 那边的 stdin
-    // 读到 EOF 就自我了断。RunEvent::Exit 的 kill 只在正常退出时有效，
-    // 强杀留下孤儿会锁住 target\release\xk-core.exe，下一次编译直接 PermissionDenied。
+    let exe_rel = v
+        .get("exe")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .trim()
+        .replace('/', "\\");
+    let ver = v
+        .get("version")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if exe_rel.is_empty() {
+        log("[shell] current.json 里没有 exe 字段");
+        return None;
+    }
+    let candidate = dir.join(&exe_rel);
+    let canon_dir = dir.canonicalize().ok()?;
+    let canon = match candidate.canonicalize() {
+        Ok(p) => p,
+        Err(_) => {
+            log(&format!("[shell] 外置内核不存在：{}", candidate.display()));
+            return None;
+        }
+    };
+    // 只接受 kernel 目录内的文件，挡住 ../ 穿越
+    if !canon.starts_with(&canon_dir) {
+        log("[shell] 外置内核路径越界（必须在 kernel 目录内）");
+        return None;
+    }
+    Some((canon, if ver.is_empty() { "unknown".into() } else { ver }))
+}
+
+/// 内核事件：内置/外置两条来源统一成这一种，等待循环只写一遍。
+enum Ev {
+    Out(Vec<u8>),
+    Err(Vec<u8>),
+    End(Option<i32>),
+}
+
+/// 壳手里的内核句柄：内置走 tauri sidecar，外置走 std::process，对外只暴露 kill。
+struct CoreProc {
+    inner: ProcKind,
+}
+
+enum ProcKind {
+    Tauri(CommandChild),
+    Native {
+        child: std::process::Child,
+        /// 必须一直持有：drop 掉就是 stdin EOF → 内核自我了断（--parent-watch）
+        stdin: Option<std::process::ChildStdin>,
+    },
+}
+
+impl CoreProc {
+    fn tauri(child: CommandChild) -> Self {
+        CoreProc {
+            inner: ProcKind::Tauri(child),
+        }
+    }
+
+    fn native(child: std::process::Child, stdin: Option<std::process::ChildStdin>) -> Self {
+        CoreProc {
+            inner: ProcKind::Native { child, stdin },
+        }
+    }
+
+    /// 注意：tauri 的 CommandChild::kill 吃所有权，所以这里也按值消费。
+    fn kill(self) {
+        match self.inner {
+            ProcKind::Tauri(c) => {
+                let _ = c.kill();
+            }
+            ProcKind::Native { mut child, stdin } => {
+                drop(stdin); // 先关管道，给 parent-watch 一次收尾的机会
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+}
+
+/// 逐行读一个管道；EOF 时把存活计数减一，最后一个退出的向事件通道报告 End。
+fn spawn_reader(
+    pipe: impl std::io::Read + Send + 'static,
+    tx: tokio::sync::mpsc::UnboundedSender<Ev>,
+    live: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    is_stdout: bool,
+) {
+    std::thread::spawn(move || {
+        use std::io::BufRead;
+        let mut rd = std::io::BufReader::new(pipe);
+        let mut buf: Vec<u8> = Vec::new();
+        loop {
+            buf.clear();
+            match rd.read_until(b'\n', &mut buf) {
+                Ok(0) => break,
+                Ok(_) => {
+                    let ev = if is_stdout {
+                        Ev::Out(buf.clone())
+                    } else {
+                        Ev::Err(buf.clone())
+                    };
+                    if tx.send(ev).is_err() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        if live.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+            let _ = tx.send(Ev::End(None));
+        }
+    });
+}
+
+/// 内核来源：内置（随安装包）或外置（更新目录）
+enum KernelSource {
+    Bundled,
+    External(std::path::PathBuf, String),
+}
+
+/// 拉起一次内核并等它 XKREADY。
+///
+/// 返回 `Err` = **从未就绪**（调用方据此回退）；
+/// 返回 `Ok(reason)` = 曾经就绪，之后退出了（reason 是退出原因）。
+async fn run_kernel(app: &tauri::AppHandle, src: KernelSource) -> Result<String, String> {
     let mut args: Vec<String> = vec!["--parent-watch".into()];
     if let Some(root) = bank_root() {
         args.push("--bank-root".into());
         args.push(root);
     }
-    // ★ 教师端用**教师模式**起内核：不挂练习盘、不去找"教师机"，
-    //   只起 TCP 服务端接学生端上报（core/app.py 的 lifespan 按 mode 分流）。
-    //   讲题端用 **--mode teach**：挂练习盘（要打开素材），
-    //   但**不挂 reporter** —— 3.x 明确「讲题不上报成绩，绝不混进班级统计」。
     match entry_kind() {
         "teacher" => {
             args.push("--mode".into());
@@ -1294,40 +1452,114 @@ async fn boot_core(app: tauri::AppHandle) -> String {
             args.push("--mode".into());
             args.push("teach".into());
         }
-        // ★ 2026-11-13 离线版：不加 --mode（仍是 student 数据/判分语义），
-        //   只加 --offline 让内核关掉教师机发现、教室呼叫轮询与成绩上报，
-        //   并把成绩库落到独立的 XKPracticeOffline 目录。
         "offline" => args.push("--offline".into()),
         _ => {}
     }
-    // ★ 把版本号传给内核（package.json → build.rs → env!("XK_APP_VERSION")）。
-    //   XK_APP_VERSION = 产品版本（离线版 1.0.0 / 双端 4.3.6，只管显示）；
-    //   XK_API_VERSION = 内核 API 契约版本（恒 4.3.6，不随产品版本线变化）。
-    cmd = cmd
-        .args(args)
-        .env("XK_APP_VERSION", env!("XK_APP_VERSION"))
-        .env("XK_API_VERSION", env!("XK_API_VERSION"))
-        // ★ 2026-12-18：外壳用 from_utf8_lossy 读内核 stderr，而 Windows 上
-        //   Python 默认按系统代码页（936）输出，中文全变成 U+FFFD 落进
-        //   xk-shell.log —— 别的老师导出日志时看到的报错就是「内核쳣」。
-        //   让内核自己用 UTF-8 说话，两边的编码就对齐了。
-        .env("PYTHONUTF8", "1")
-        .env("PYTHONIOENCODING", "utf-8");
-    let (mut rx, child) = match cmd.spawn() {
-        Ok(v) => v,
-        Err(e) => {
-            log(&format!("[shell] 启动内核失败：{e}"));
-            return format!("启动失败：{e}");
+
+    let (source_tag, who) = match &src {
+        KernelSource::Bundled => ("bundled".to_string(), "内置内核".to_string()),
+        KernelSource::External(exe, ver) => (
+            format!("external:{ver}"),
+            format!("外置内核 {ver}（{}）", exe.display()),
+        ),
+    };
+
+    let (mut rx, proc) = match &src {
+        KernelSource::Bundled => {
+            let cmd = match app.shell().sidecar("xk-core") {
+                Ok(c) => c,
+                Err(e) => {
+                    log(&format!("[shell] 找不到 sidecar xk-core：{e}"));
+                    return Err(format!("找不到 sidecar xk-core：{e}"));
+                }
+            };
+            let (mut raw, child) = match cmd
+                .args(args)
+                .env("XK_APP_VERSION", env!("XK_APP_VERSION"))
+                .env("XK_API_VERSION", env!("XK_API_VERSION"))
+                .env("XK_KERNEL_SOURCE", &source_tag)
+                .env("PYTHONUTF8", "1")
+                .env("PYTHONIOENCODING", "utf-8")
+                .spawn()
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    log(&format!("[shell] 启动内核失败：{e}"));
+                    return Err(format!("启动失败：{e}"));
+                }
+            };
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Ev>();
+            tauri::async_runtime::spawn(async move {
+                while let Some(ev) = raw.recv().await {
+                    let mapped = match ev {
+                        CommandEvent::Stdout(b) => Ev::Out(b),
+                        CommandEvent::Stderr(b) => Ev::Err(b),
+                        CommandEvent::Terminated(p) => Ev::End(p.code),
+                        _ => continue,
+                    };
+                    if tx.send(mapped).is_err() {
+                        break;
+                    }
+                }
+            });
+            (rx, CoreProc::tauri(child))
+        }
+        KernelSource::External(exe, _) => {
+            use std::process::Stdio;
+            let mut cmd = std::process::Command::new(exe);
+            cmd.args(&args)
+                .env("XK_APP_VERSION", env!("XK_APP_VERSION"))
+                .env("XK_API_VERSION", env!("XK_API_VERSION"))
+                .env("XK_KERNEL_SOURCE", &source_tag)
+                .env("PYTHONUTF8", "1")
+                .env("PYTHONIOENCODING", "utf-8")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                cmd.creation_flags(CREATE_NO_WINDOW);
+            }
+            let mut child = match cmd.spawn() {
+                Ok(c) => c,
+                Err(e) => {
+                    log(&format!("[shell] 启动{who}失败：{e}"));
+                    return Err(format!("启动失败：{e}"));
+                }
+            };
+            let stdin = child.stdin.take();
+            let stdout = child.stdout.take();
+            let stderr = child.stderr.take();
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Ev>();
+            let live = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(2));
+            match stdout {
+                Some(p) => spawn_reader(p, tx.clone(), live.clone(), true),
+                None => {
+                    live.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
+            match stderr {
+                Some(p) => spawn_reader(p, tx, live.clone(), false),
+                None => {
+                    live.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
+            (rx, CoreProc::native(child, stdin))
         }
     };
+
     if let Some(st) = app.try_state::<ShellState>() {
-        *st.child.lock().unwrap() = Some(child);
+        *st.child.lock().unwrap() = Some(proc);
     }
 
-    // 2) 等 XKREADY，拿到端口与 token 后写进状态（注入循环会自动带上）
+    // 等 XKREADY，拿到端口与 token 后写进状态（注入循环会自动带上）
     let started = Instant::now();
     let mut got_ready = false;
-    let mut saw_output = false;   // 5.6.0：内核有启动日志 = 进程活着在慢慢起，别误杀
+    let mut ready_at: Option<Instant> = None;
+    let mut saw_output = false; // 内核有启动日志 = 进程活着在慢慢起，别误杀
+    #[allow(unused_assignments)]
     let mut reason = String::new();
     loop {
         /* ★ 5.6.0：旧实现 25 秒一到就 break → supervisor 无条件 child.kill()，
@@ -1337,7 +1569,9 @@ async fn boot_core(app: tauri::AppHandle) -> String {
         if !got_ready && started.elapsed() > Duration::from_secs(if saw_output { 60 } else { 25 }) {
             log(&format!(
                 "[shell] {} 秒内没等到 XKREADY（有启动日志={}），放弃注入",
-                if saw_output { 60 } else { 25 }, saw_output));
+                if saw_output { 60 } else { 25 },
+                saw_output
+            ));
             reason = "启动超时未就绪".into();
             break;
         }
@@ -1351,7 +1585,7 @@ async fn boot_core(app: tauri::AppHandle) -> String {
             Ok(Some(ev)) => ev,
         };
         match ev {
-            CommandEvent::Stdout(bytes) => {
+            Ev::Out(bytes) => {
                 let line = String::from_utf8_lossy(&bytes).trim().to_string();
                 // 启动行只可能来一次；之后 stdout 也照旧当日志转出来
                 if let Some(rest) = line.strip_prefix("XKREADY ") {
@@ -1373,7 +1607,8 @@ async fn boot_core(app: tauri::AppHandle) -> String {
                                 b.token = Some(token);
                             }
                             got_ready = true;
-                            log(&format!("[shell] 内核就绪：127.0.0.1:{port}"));
+                            ready_at = Some(Instant::now());
+                            log(&format!("[shell] {who}就绪：127.0.0.1:{port}"));
                             // ★ 内核（重新）就绪后补一轮注入：看门狗重启内核会换端口，
                             //   已经打开的前端必须拿到新的 baseUrl，否则一直打旧端口。
                             let a2 = app.clone();
@@ -1388,25 +1623,73 @@ async fn boot_core(app: tauri::AppHandle) -> String {
                     log(&format!("[core] {line}"));
                 }
             }
-            CommandEvent::Stderr(bytes) => {
+            Ev::Err(bytes) => {
                 let line = String::from_utf8_lossy(&bytes).trim().to_string();
                 if !line.is_empty() {
                     saw_output = true;
                     log(&format!("[core] {line}"));
                 }
             }
-            CommandEvent::Terminated(payload) => {
-                log(&format!("[shell] 内核退出：code={:?}", payload.code));
-                reason = format!("退出码 {:?}", payload.code);
+            Ev::End(code) => {
+                log(&format!("[shell] 内核退出：code={:?}", code));
+                // ★ 620：就绪后 15 秒内又退出，按"这个内核是坏的"处理 ——
+                //   交给 boot_core 回退内置，而不是在同一个坏内核上连撞 5 次。
+                if let Some(t) = ready_at {
+                    if t.elapsed() < Duration::from_secs(15) {
+                        return Err(format!(
+                            "就绪后 {} 秒内退出（code={:?}）",
+                            t.elapsed().as_secs(),
+                            code
+                        ));
+                    }
+                }
+                reason = format!("退出码 {:?}", code);
                 break;
             }
-            _ => {}
         }
     }
+    if !got_ready {
+        return Err(if reason.is_empty() { "未能就绪".into() } else { reason });
+    }
     if reason.is_empty() {
-        "内核已退出".to_string()
+        Ok("内核已退出".to_string())
     } else {
-        reason
+        Ok(reason)
+    }
+}
+
+async fn boot_core(app: tauri::AppHandle) -> String {
+    // 1) 外置（更新目录）内核优先 —— 只要本次运行还没把它判坏
+    let allow_external = app
+        .try_state::<ShellState>()
+        .map(|st| !*st.external_failed.lock().unwrap())
+        .unwrap_or(false);
+    if allow_external {
+        if let Some((exe, ver)) = resolve_external_kernel() {
+            log(&format!("[shell] 使用外置内核 {ver}：{}", exe.display()));
+            match run_kernel(&app, KernelSource::External(exe, ver)).await {
+                Ok(reason) => return reason,
+                Err(why) => {
+                    log(&format!("[shell] 外置内核不可用（{why}）→ 回退内置内核"));
+                    if let Some(st) = app.try_state::<ShellState>() {
+                        *st.external_failed.lock().unwrap() = true;
+                    }
+                    // 外置那份可能已经起了半个进程：先收干净再拉内置，
+                    // 否则两个内核抢同一个 core.lock / 19100。
+                    if let Some(st) = app.try_state::<ShellState>() {
+                        if let Some(c) = st.child.lock().unwrap().take() {
+                            c.kill();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2) 内置内核（随安装包，永远不会"没有内核"）
+    match run_kernel(&app, KernelSource::Bundled).await {
+        Ok(reason) => reason,
+        Err(why) => why,
     }
 }
 
@@ -1445,7 +1728,7 @@ async fn core_supervisor(app: tauri::AppHandle) {
         // 句柄必须丢掉：留着会让下一次 kill 打到错误的对象上
         if let Some(st) = app.try_state::<ShellState>() {
             if let Some(child) = st.child.lock().unwrap().take() {
-                let _ = child.kill();
+                child.kill();
             }
         }
         // 活过一分钟说明是"跑着跑着崩"，不算启动失败，重置计数
