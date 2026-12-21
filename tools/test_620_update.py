@@ -175,12 +175,68 @@ def main() -> int:
     check("教师端指针没被改",
           json.loads((kdir / "current.json").read_text(encoding="utf-8"))["exe"].startswith("9.9.2"))
 
+    print("=== 7. 界面入口（6.4.2 的四个接口，直接调路由函数） ===")
+    import asyncio
+
+    from fastapi import HTTPException
+
+    from core import state as kstate
+    from core.routers import system_update as su
+
+    kstate.STATE.mode = "teacher"      # 只有教师端 / 讲题端能装包
+    # ★ 必须把题库目录钉到临时目录：apply 会把规则写进"当前题库"，不钉的话
+    #   跑一次回归就会把测试规则（r9）写进老师真实题库（6.4.2 真踩过）。
+    su._bank_root = lambda: bank
+    st = su.update_status()["data"]
+    check("status 报运行版本", bool(st.get("running")), str(st.get("running")))
+    check("status 报已装外置 9.9.2", st.get("external") == "9.9.2", str(st.get("external")))
+    check("status 认为待重启", st.get("pending") is True)
+    check("status 带发布目录", st.get("update_dir", "").endswith("update"), st.get("update_dir", ""))
+
+    ins = su.update_inspect(su._PkgIn(path=str(v3)))["data"]
+    check("inspect 认得 9.9.3", ins["version"] == "9.9.3" and ins["files"] > 0, str(ins["version"]))
+    check("inspect 报界面文件数", ins["web_files"] == 2, str(ins["web_files"]))
+    check("inspect 报最低壳版本", ins["min_shell"] == "6.4.0", str(ins["min_shell"]))
+
+    html = work / "不是更新包.html"
+    html.write_text("<html></html>", encoding="utf-8")
+    try:
+        su.update_inspect(su._PkgIn(path=str(html)))
+        check("非 .xkupd 被拒", False)
+    except HTTPException as e:
+        check("非 .xkupd 被拒", e.status_code == 400, str(e.status_code))
+
+    try:
+        su.update_inspect(su._PkgIn(path=str(tampered)))
+        check("坏包在界面上也被拒", False)
+    except HTTPException as e:
+        check("坏包在界面上也被拒", e.status_code == 400)
+
+    applied = asyncio.run(su.update_apply(su._PkgIn(path=str(v3))))["data"]
+    check("apply 装上 9.9.3", applied["version"] == "9.9.3", str(applied["version"]))
+    check("apply 提示要重启", applied["need_restart"] is True)
+    check("apply 后指针指向 9.9.3",
+          json.loads((kdir / "current.json").read_text(encoding="utf-8"))["version"] == "9.9.3")
+
+    kstate.STATE.mode = "student"
+    try:
+        asyncio.run(su.update_apply(su._PkgIn(path=str(v3))))
+        check("学生端不许手动装包", False)
+    except HTTPException as e:
+        check("学生端不许手动装包", e.status_code == 403, str(e.status_code))
+    kstate.STATE.mode = "teacher"
+
+    r = su.update_reset(su._ResetIn(what="all"))["data"]
+    check("回退删掉指针", not (kdir / "current.json").exists())
+    check("回退删掉外置界面", not (kdir / "web").exists())
+    check("回退给出人话", any("current.json" in x for x in r["done"]), str(r["done"]))
+
     shutil.rmtree(work, ignore_errors=True)
     print()
     if FAILED:
         print("FAILED %d 项：%s" % (len(FAILED), ", ".join(FAILED)))
         return 1
-    print("ALL OK (update 6.4.1: 造包/校验/装包/清理/干跑/撤界面/双入口)")
+    print("ALL OK (update 6.4.2: 造包/校验/装包/清理/干跑/撤界面/双入口/界面四接口)")
     return 0
 
 

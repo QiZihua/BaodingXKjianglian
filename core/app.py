@@ -348,6 +348,7 @@ def create_app(token: str = "", dev: bool = False) -> FastAPI:
     from .routers import health as health_router
     from .routers import profile as profile_router
     from .routers import pets as pets_router
+    from .routers import system_update as system_router
     from .routers import teacher as teacher_router
 
     app.include_router(health_router.router)
@@ -359,6 +360,7 @@ def create_app(token: str = "", dev: bool = False) -> FastAPI:
     app.include_router(call_router.router)
     app.include_router(teacher_router.router)
     app.include_router(pets_router.router)
+    app.include_router(system_router.router)
 
     # --------------------------------------------------- 前端热更（6.4.1 M4）
     # 存在外置界面目录时，把 dist 挂到 /ui：壳据此把窗口导航到本机端口，

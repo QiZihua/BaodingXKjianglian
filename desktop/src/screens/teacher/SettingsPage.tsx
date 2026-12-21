@@ -1,7 +1,7 @@
 /* 设置页（5.2.1 重排为 5 组）
  *
  * 分组依据是「老师要干什么」，不是技术模块：
- *   题库与判分   —— 本机题库状态 / 重新读取题库（最常用，放第一）
+ *   内容与更新   —— 本机题库状态 / 重新读取题库（最常用，放第一）/ 程序更新（最下面）
  *   网络与连接   —— 端口、本机 IP、收发统计、连不上怎么查
  *   数据与归档   —— 成绩库、导入成绩包、归档与清空
  *   帮助与诊断   —— 使用方法 + 日志路径（出问题时要发给谁）
@@ -28,7 +28,7 @@ import type { PageKey } from "@/screens/TeacherMain";
 
 const TABS = [
   { key: "classroom", label: "课堂偏好" },
-  { key: "content", label: "题库与判分" },
+  { key: "content", label: "内容与更新" },
   { key: "net", label: "网络与连接" },
   { key: "data", label: "数据与归档" },
   { key: "maintenance", label: "清理与备份" },

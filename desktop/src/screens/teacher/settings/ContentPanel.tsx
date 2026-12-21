@@ -1,4 +1,12 @@
-/* 设置页 · 题库与判分（6.0 重写）
+/* 设置页 · 内容与更新（6.4.2 由「题库与判分」改名并扩出程序更新）
+ *
+ * 一页两段，按"换什么"分，不按技术模块分：
+ *   ① 内容（整个上半页）—— 题库本体 / 评分模块 .judge / 内容包导入与重建
+ *   ② 程序（最下面 UpdatePanel）—— 内核 / 界面 / 规则，一个 .xkupd 换掉
+ *
+ * ★ 为什么不把两段拆成两个页签：老师心里只有"换题"和"换软件"两件事，
+ *   而"换软件"一学期一两次；同一页、常用在上不常用在下，少一次点击、少一次走错。
+ * ★ 内容那段的实现一行没删：5.11 的导入预检、旧库留档、课中锁定都还在这条链上。
  *
  * 6.0 之前这页是三张卡并排：内容分发 / 本机题库 / 判分在哪台机器上做。
  * 问题不在样式，在于它是按"模块"切的，而老师脑子里的顺序是
@@ -21,6 +29,7 @@ import { Alert, Drawer } from "@/components/ui/feedback";
 import { ApiError, api } from "@/lib/api";
 import { teacherApi } from "@/lib/teacherApi";
 import { invoke, isShell } from "@/lib/tauri";
+import UpdatePanel from "./UpdatePanel";
 import type { BankInfo } from "@/lib/api";
 import type {
   BankBackup,
@@ -356,6 +365,10 @@ export default function ContentPanel() {
       </Card>
 
       <UpdateSummary diff={summary} onClose={() => setSummary(null)} />
+
+      {/* ★ 6.4.2：程序更新（内核 / 界面 / 规则）压在这一页最下面 ——
+          换题库是天天做的事，换程序一学期一两次，常用在上、不常用在下，也不会误点。 */}
+      <UpdatePanel />
 
       <ImportDrawer
         open={importOpen}

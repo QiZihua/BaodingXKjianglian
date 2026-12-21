@@ -600,6 +600,35 @@ async fn pick_content_pkg(app: tauri::AppHandle, title: Option<String>) -> Optio
     rx.recv().ok().flatten()
 }
 
+/// 挑一个更新包（.xkupd）—— 6.4.2 设置 →「程序更新」用。
+///
+/// 与 pick_content_pkg 分开：那边是换题库（.zip），这边是换程序，选错东西的后果
+/// 差很远，所以对话框的过滤器也分开。
+#[tauri::command]
+async fn pick_update_pkg(app: tauri::AppHandle, title: Option<String>) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_title(title.as_deref().unwrap_or("选择更新包"))
+        .add_filter("更新包", &["xkupd", "zip"])
+        .pick_file(move |p| {
+            let _ = tx.send(p.map(|f| f.to_string()));
+        });
+    rx.recv().ok().flatten()
+}
+
+/// 重启整个软件（装完更新包之后用）。
+///
+/// ★ 为什么不是 restart_core：外置内核与外置界面都在**启动时**才解析
+///   （壳的 `web_url` / `boot_core` 只跑一次），只重启内核不会把界面换过去。
+///   这里直接让进程整体重启，和老师手动关掉再打开等价，但不用他自己动手。
+#[tauri::command]
+fn relaunch_app(app: tauri::AppHandle) {
+    log("[shell] 收到重启请求（装完更新包），正在重启…");
+    app.restart();
+}
+
 /// 在资源管理器里定位到某个文件（把它选中，而不是只打开文件夹）。
 /// 「导出运行日志」之后要让老师一眼看到那个 zip 在哪，比只打开目录省事。
 #[tauri::command]
@@ -810,7 +839,8 @@ pub fn run() {
             hint_toggle, hint_set, hint_hide, hint_show, hint_visible,
             hint_mark_used, hint_used_list, hint_clear_used,
             notice_show, notice_hide, open_url,
-            teach_open, pick_file, pick_content_pkg, pick_folder, reveal_path, restart_core
+            teach_open, pick_file, pick_content_pkg, pick_folder, reveal_path, restart_core,
+            pick_update_pkg, relaunch_app
         ])
         .setup(move |app| {
             log("[shell] setup 进入（build() 已返回，窗口已创建）");
@@ -1553,6 +1583,9 @@ async fn run_kernel(app: &tauri::AppHandle, src: KernelSource) -> Result<String,
                 .env("XK_APP_VERSION", env!("XK_APP_VERSION"))
                 .env("XK_API_VERSION", env!("XK_API_VERSION"))
                 .env("XK_KERNEL_SOURCE", &source_tag)
+                // ★ 6.4.2：内置内核版本 = 壳的版本号（安装包里两者同版发布）。
+                //   界面「程序更新」靠它显示"回退会回到哪一版"，不用再去猜安装目录。
+                .env("XK_SHELL_VERSION", env!("XK_APP_VERSION"))
                 .env("PYTHONUTF8", "1")
                 .env("PYTHONIOENCODING", "utf-8")
                 .spawn()
@@ -1586,6 +1619,9 @@ async fn run_kernel(app: &tauri::AppHandle, src: KernelSource) -> Result<String,
                 .env("XK_APP_VERSION", env!("XK_APP_VERSION"))
                 .env("XK_API_VERSION", env!("XK_API_VERSION"))
                 .env("XK_KERNEL_SOURCE", &source_tag)
+                // ★ 6.4.2：内置内核版本 = 壳的版本号（安装包里两者同版发布）。
+                //   界面「程序更新」靠它显示"回退会回到哪一版"，不用再去猜安装目录。
+                .env("XK_SHELL_VERSION", env!("XK_APP_VERSION"))
                 .env("PYTHONUTF8", "1")
                 .env("PYTHONIOENCODING", "utf-8")
                 .stdin(Stdio::piped())

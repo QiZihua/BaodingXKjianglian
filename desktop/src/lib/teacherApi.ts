@@ -654,4 +654,79 @@ export const teacherApi = {
       "/api/bank/reload",
       {},
     ),
+
+  /* ---------------- 6.4.2 程序更新（设置 → 内容与更新 → 程序更新） ----------------
+   * ★ 装包逻辑全在内核 core/update.py：这里只发路径，不自己解压、不自己算哈希。
+   *   界面上点的和命令行敲的必须是同一条路径，否则迟早有一边出问题。 */
+  updateStatus: () => request<UpdateStatus>("/api/system/update/status"),
+  /** 只校验一个包（不落盘）：选完包先过这一关，绿了才给"安装" */
+  updateInspect: (path: string) => post<UpdateInspect>("/api/system/update/inspect", { path }),
+  updateApply: (path: string) => post<UpdateApplied>("/api/system/update/apply", { path }),
+  /** 回内置内核 / 撤外置界面（what=all 两个都撤） */
+  updateReset: (what: "kernel" | "web" | "all") =>
+    post<{ what: string; done: string[]; need_restart: boolean; status: UpdateStatus }>(
+      "/api/system/update/reset",
+      { what },
+    ),
+};
+
+/** 6.4.2 程序更新：当前版本与目录 */
+export type UpdateStatus = {
+  entry: string;
+  /** 安装包自带那份内核的版本（壳把自己的版本号传进来） */
+  bundled: string;
+  /** 已装进更新目录、下次启动会用的版本 */
+  external: string;
+  /** 正在跑的内核版本 */
+  running: string;
+  /** 已装外置但还没重启 → true */
+  pending: boolean;
+  /** 界面是不是外置的（kernel\web 存在） */
+  web: boolean;
+  kernel_dir: string;
+  web_dir: string;
+  /** 老师把 .xkupd 丢这里就是"发布"，学生端会来取 */
+  update_dir: string;
+  at: string;
+  source: string;
+  sync: { phase?: string; message?: string; remote?: string; local?: string; applied?: string };
+};
+
+/** 6.4.2 选包后的预检结果 */
+export type UpdateInspect = {
+  ok: boolean;
+  file: string;
+  name: string;
+  size: number;
+  version: string;
+  api_version: string;
+  min_shell: string;
+  created_at: string;
+  entries: string[];
+  entry: string;
+  entry_kernel: string;
+  files: number;
+  web: boolean;
+  web_files: number;
+  rules: string;
+  running: string;
+  external: string;
+  /** 包比当前跑的还老（装下去等于降级） */
+  upgrade: boolean;
+  message: string;
+};
+
+/** 6.4.2 装包结果 */
+export type UpdateApplied = {
+  ok: boolean;
+  version: string;
+  entry: string;
+  kernel_dir: string;
+  web: boolean;
+  web_files: number;
+  rules: string;
+  meta: string;
+  pruned: string[];
+  need_restart: boolean;
+  status: UpdateStatus;
 };
