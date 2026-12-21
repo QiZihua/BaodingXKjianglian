@@ -20,6 +20,10 @@ const productVersion = process.env.VITE_PRODUCT_VERSION || pkg.version;
 // 后续接内核时，只在这里加 /api 代理到 sidecar（见 docs/4.0/01-架构决策.md）。
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // ★ 6.4.1：相对基址。同一份 dist 既要能从 Tauri 打包资源里跑（`tauri://localhost/`），
+  //   也要能被内核挂在 `/ui/` 下跑（外置界面热更）。绝对路径 `/assets/...` 在
+  //   `/ui/` 下会打到根上 404，改成 `./assets/...` 两边都对。
+  base: "./",
   define: { __APP_VERSION__: JSON.stringify(productVersion) },
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },

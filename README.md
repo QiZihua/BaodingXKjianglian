@@ -1,4 +1,4 @@
-# 信考讲练 6.4.0（当前版本）
+# 信考讲练 6.4.1（当前版本）
 
 面向中学信息技术**操作题**的练习 + 自动判分 + 课堂讲评软件。
 机房环境：Windows + Microsoft Office 2010（32 位），不用 WPS。
@@ -37,10 +37,10 @@ cd desktop
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
 # 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.4.0" -Python ".\.venv\Scripts\python.exe"
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.4.1" -Python ".\.venv\Scripts\python.exe"
 ```
 
-产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.4.0_x64-setup.exe`。
+产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.4.1_x64-setup.exe`。
 **改过 `core/` 或 `src/` 下任何 .py，打壳之前必须先重打 sidecar**，否则装出来是旧内核。
 
 **5.8 沿革**：5.8.0 版本基线（产物见 `发布/5.8.0/`）；5.8.1 碎片商店改为
@@ -101,6 +101,8 @@ P1 把 `StudentMain.tsx` 从 2,452 行拆到 1,177 行：仪式层（彩蛋+本�
 排名页重做成排行榜：科目榜（正确率加权、弱科在前）、题目榜（正确率升序、
 可切用时长）、记录榜（每题满分记录里用时最短），三张榜与一组总览数字由内核新接口
 `GET /api/teacher/board` 一次算全。
+
+**6.4.1 全量更新包 + 外置界面 + 学生端只留壳**：把「内核 + 前端 dist + 规则包」打包成一个 `.xkupd`（zip + manifest，逐文件 sha256，`min_shell` 防串端），教师端丢进 `%LOCALAPPDATA%\XKTeacher\update\` 即发布，19101 出 `/update/manifest` 与 `/update/pkg`；学生端只留壳，每 15 分钟问教师机、比版本、下载校验后装进自己的 kernel 目录，**下次启动生效**；前端 dist 由内核托管在 `/ui`（`base` 改 `./`，`/ui` 静态放行、`/api` 仍要 token），壳就绪后把主窗口导到 `http://127.0.0.1:<port>/ui/index.html`，切不过去仍用打包资源；装包 CLI `xk-core --apply-update <包>`（`--check` 干跑、`--drop-web` 撤外置界面），唯一原子点是 `current.json`，只留 2 版。回归 34 套。
 
 **6.4.0 内核/壳/规则拆分 + 内核热更**：不改技术栈，把「规则性质」的东西全部挪进可外置的两层——① 规则包 题库\.rules\（src/rules_pkg.py + 	ools/pack_rules.py，改数字升版本即生效，坏包自动回退内置；/health 直接报 
 ules.version/engine）；② 内核 %LOCALAPPDATA%\<入口>\kernel\current.json（	ools/stage_kernel.py 落盘并先冒烟），壳「外置优先、失败回退内置」，坏内核（起不来 / 25~60 s 未就绪 / 就绪后 15 s 内退出）当天就不再重试，学生端下次开机同样从教师端内核带来的规则里取数。壳仍只做引导器，判分继续走 win32com。

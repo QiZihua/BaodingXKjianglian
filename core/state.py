@@ -53,6 +53,8 @@ class KernelState:
     #   表示这个模式不参与同步（讲题 / 离线版）。
     content_sync: object = None
     content_service: object = None
+    # ★ 6.4.1：学生端程序自更新（向教师端问更新包）。仅学生模式有值。
+    app_update: object = None
     # 启动耗时（供 /health 观察）
     boot_ms: int = 0
     _t0: float = field(default_factory=time.time)

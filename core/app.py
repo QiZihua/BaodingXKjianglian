@@ -113,6 +113,16 @@ async def _lifespan(app: FastAPI):
             sync.start()
         except Exception:                       # noqa: BLE001
             log.warning("内容同步启动失败，按本地题库继续（不影响做题）")
+        # ★ 6.4.1：程序自更新 —— 学生端只留壳，内核/规则/界面都从教师端拉。
+        #   只"落盘 + 标待生效"，不动正在跑的东西；下次启动才是新版本。
+        #   拉不到、包坏了都不影响本堂课（这正是 6.4.0 回退链留的后路）。
+        try:
+            from src.app_update_sync import AppUpdateSync
+            ups = AppUpdateSync()
+            kstate.STATE.app_update = ups
+            ups.start()
+        except Exception:                       # noqa: BLE001
+            log.warning("程序自更新启动失败（不影响做题，只是不会自动跟版）")
     try:
         from .routers import call as call_router
         call_router.start()
@@ -219,7 +229,11 @@ def create_app(token: str = "", dev: bool = False) -> FastAPI:
     @app.middleware("http")
     async def _auth(request: Request, call_next):
         path = request.url.path
-        if request.method == "OPTIONS" or path in PUBLIC_PATHS:
+        # ★ 6.4.1：/ui 是"外置界面"的静态文件（html/js/css/字体），浏览器直接加载，
+        #   没法带 X-KX-Token —— 放行它。它只吐文件、不碰任何数据，放行不降低安全性：
+        #   所有 /api/* 仍然要 token。
+        if (request.method == "OPTIONS" or path in PUBLIC_PATHS
+                or path == "/ui" or path.startswith("/ui/")):
             return await call_next(request)
         want = app.state.token
         if want and not app.state.dev:
@@ -345,4 +359,20 @@ def create_app(token: str = "", dev: bool = False) -> FastAPI:
     app.include_router(call_router.router)
     app.include_router(teacher_router.router)
     app.include_router(pets_router.router)
+
+    # --------------------------------------------------- 前端热更（6.4.1 M4）
+    # 存在外置界面目录时，把 dist 挂到 /ui：壳据此把窗口导航到本机端口，
+    # 前端就从"打进安装包的资源"变成"可随更新包替换的内容"。
+    # ★ 不改默认路径：目录不存在就什么都不挂，窗口照旧走打包资源（零风险）。
+    # ★ 只在本机回环上服务（内核只绑 127.0.0.1），且 /ui 是静态文件、不碰鉴权。
+    try:
+        from src import config as kconfig
+        web_dir = kconfig.user_dir() / "kernel" / "web"
+        if (web_dir / "index.html").is_file():
+            from fastapi.staticfiles import StaticFiles
+            app.mount("/ui", StaticFiles(directory=str(web_dir), html=True), name="ui")
+            log.info("外置界面已挂载：%s → /ui", web_dir)
+    except Exception as e:  # 挂载失败不能拖死内核：回退打包资源
+        log.warning("外置界面挂载失败（忽略，走内置）：%s", e)
+
     return app

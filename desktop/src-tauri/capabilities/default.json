@@ -11,5 +11,10 @@
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging"
-  ]
+  ],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:*"
+    ]
+  }
 }

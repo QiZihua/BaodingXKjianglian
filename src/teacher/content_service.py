@@ -66,6 +66,8 @@ class ContentService:
         self._encrypt = encrypt           # None = 看环境变量，默认开
         self._key: str = key or ""
         self._lock = threading.Lock()
+        # 6.4.1：更新包 sha256 缓存（40 MB 的包每次请求都重算会把 19101 拖死）
+        self._upd_cache: dict = {}
         self._manifest: dict | None = None
         self._pkg: Path | None = None
         # ★ 5.10：一堂课钉住一个版本。
@@ -299,6 +301,58 @@ class ContentService:
                 h.update(chunk)
         return h.hexdigest()
 
+    # ------------------------------------------------------ 6.4.1 程序更新包
+    # ★ 分工：更新包只换「内核 + 规则 + 前端」，题库继续走 /manifest 这条老路。
+    #   老师把网盘下来的 .xkupd 丢进 XKTeacher\update\ 即自动对外发布，
+    #   学生端开机自己问"有没有比我新的"（src/app_update_sync.py）。
+    def update_dir(self) -> Path:
+        from src import config
+        d = Path(config.user_dir()) / "update"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def update_manifest(self) -> dict:
+        """最新一个 .xkupd 的清单（没有包时 pkg=None，不是错误）。"""
+        best: Path | None = None
+        try:
+            for p in self.update_dir().glob("*.xkupd"):
+                if best is None or p.stat().st_mtime > best.stat().st_mtime:
+                    best = p
+        except OSError as e:
+            return {"ok": False, "reason": "读更新目录失败：%s" % e}
+        if best is None:
+            return {"ok": True, "pkg": None, "dir": str(self.update_dir())}
+        try:
+            with zipfile.ZipFile(best) as z:
+                man = json.loads(z.read("manifest.json").decode("utf-8"))
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "reason": "更新包 manifest 读不出（%s）：%s" % (best.name, e)}
+        st = best.stat()
+        cache_key = (best.name, st.st_size, int(st.st_mtime))
+        if self._upd_cache.get("key") != cache_key:
+            self._upd_cache = {"key": cache_key, "sha256": self._sha256_file(best),
+                               "size": st.st_size}
+        return {
+            "ok": True,
+            "pkg": {
+                "name": best.name,
+                "version": str(man.get("version") or ""),
+                "min_shell": str(man.get("min_shell") or ""),
+                "entries": list((man.get("entries") or {}).keys()),
+                "web": bool(man.get("web")),
+                "size": self._upd_cache["size"],
+                "sha256": self._upd_cache["sha256"],
+            },
+        }
+
+    def update_pkg(self) -> Path | None:
+        """最新更新包本体（/update/pkg 用）。"""
+        best: Path | None = None
+        for p in self.update_dir().glob("*.xkupd"):
+            if best is None or p.stat().st_mtime > best.stat().st_mtime:
+                best = p
+        return best
+
     # ------------------------------------------------------------------ 对外
     def manifest(self, force: bool = False, record: bool = True,
                  pin: bool = True) -> dict:
@@ -492,6 +546,25 @@ class ContentService:
                     return self._json({"ok": True, "port": svc.port})
                 if path == "/manifest":
                     return self._json(svc.manifest())
+                if path == "/update/manifest":
+                    return self._json(svc.update_manifest())
+                if path == "/update/pkg":
+                    pkg = svc.update_pkg()
+                    if pkg is None or not pkg.exists():
+                        return self._json({"ok": False, "reason": "教师机没有更新包"},
+                                          code=404)
+                    size = pkg.stat().st_size
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Content-Length", str(size))
+                    self.end_headers()
+                    try:
+                        with pkg.open("rb") as f:
+                            for chunk in iter(lambda: f.read(1 << 20), b""):
+                                self.wfile.write(chunk)
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+                    return None
                 if path == "/content.pkg":
                     pkg = svc.pkg_path()
                     if pkg is None:

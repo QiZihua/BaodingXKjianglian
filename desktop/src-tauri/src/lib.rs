@@ -80,6 +80,9 @@ struct ShellState {
     /// ★ 620：本次运行里外置内核已被判坏（起不来或就绪后秒退），后面一律用内置，
     ///   避免同一次运行里反复在坏内核上撞 5 次、把启动拖成白屏。
     external_failed: Mutex<bool>,
+    /// ★ 6.4.1：主窗口是否已经切到外置界面（每个进程只切一次，避免内核重启时
+    ///   把界面刷掉——那会在课上把老师的作答状态清空）。
+    web_done: Mutex<bool>,
 }
 
 impl ShellState {
@@ -96,6 +99,7 @@ impl ShellState {
             epoch: Mutex::new(0),
             restart_req: Mutex::new(false),
             external_failed: Mutex::new(false),
+            web_done: Mutex::new(false),
         }
     }
 
@@ -184,7 +188,7 @@ fn float_default_pos(app: &tauri::AppHandle) -> (f64, f64) {
 /// 开一个题面浮窗
 fn build_float_window(app: &tauri::AppHandle, script: &str) -> Result<(), String> {
     let (x, y) = float_default_pos(app);
-    let win = WebviewWindowBuilder::new(app, "float", WebviewUrl::App("index.html".into()))
+    let win = WebviewWindowBuilder::new(app, "float", web_url(app))
         .title("题面")
         .inner_size(FLOAT_W, FLOAT_H)
         .min_inner_size(320.0, 160.0)
@@ -368,7 +372,7 @@ fn hint_center(app: &tauri::AppHandle) -> (f64, f64) {
 /// 开一个操作提示窗
 fn build_hint_window(app: &tauri::AppHandle, script: &str) -> Result<(), String> {
     let (x, y) = hint_center(app);
-    let win = WebviewWindowBuilder::new(app, "hint", WebviewUrl::App("index.html".into()))
+    let win = WebviewWindowBuilder::new(app, "hint", web_url(app))
         .title("操作提示")
         .inner_size(HINT_W, HINT_H)
         .min_inner_size(360.0, 220.0)
@@ -547,7 +551,7 @@ async fn teach_open(app: tauri::AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    let win = WebviewWindowBuilder::new(&app, "teach", WebviewUrl::App("index.html".into()))
+    let win = WebviewWindowBuilder::new(&app, "teach", web_url(&app))
         .title("信考讲练教师端 · 讲题")
         .inner_size(1180.0, 820.0)
         .min_inner_size(900.0, 640.0)
@@ -689,7 +693,7 @@ async fn notice_show(app: tauri::AppHandle) -> bool {
     match WebviewWindowBuilder::new(
         &app,
         "notice",
-        WebviewUrl::App("index.html".into()),
+        web_url(&app),
     )
     .title("老师的消息")
     .inner_size(NOTICE_W, NOTICE_H)
@@ -1344,6 +1348,77 @@ fn resolve_external_kernel() -> Option<(std::path::PathBuf, String)> {
     Some((canon, if ver.is_empty() { "unknown".into() } else { ver }))
 }
 
+/// 外置界面目录（M4）：`%LOCALAPPDATA%\<entry>\kernel\web`
+///
+/// 为什么和内核放同一个 kernel 目录下：两者是同一份更新包解出来的，
+/// 更换版本时一起进退，只留一个"当前版本"指针（current.json）。
+fn external_web_dir() -> Option<std::path::PathBuf> {
+    Some(kernel_dir()?.join("web"))
+}
+
+/// 外置界面是否可用（有 index.html 才算）
+fn external_web_ready() -> bool {
+    external_web_dir()
+        .map(|d| d.join("index.html").is_file())
+        .unwrap_or(false)
+}
+
+/// 窗口加载哪个 URL：
+/// 外置界面存在 **且** 内核已就绪 → 本机 `http://127.0.0.1:<port>/ui/`；
+/// 否则一律走打包进安装包的资源（默认路径，行为与 6.4.0 完全一致）。
+fn web_url(app: &tauri::AppHandle) -> WebviewUrl {
+    if external_web_ready() {
+        if let Some(st) = app.try_state::<ShellState>() {
+            let base = st.boot.lock().unwrap().base_url.clone();
+            if let Some(b) = base {
+                if let Ok(u) = tauri::Url::parse(&format!("{b}/ui/index.html")) {
+                    return WebviewUrl::External(u);
+                }
+            }
+        }
+    }
+    WebviewUrl::App("index.html".into())
+}
+
+/// 主窗口是建在"内核还没起来"之前的，只能先用打包资源；
+/// 内核就绪后如果发现外置界面，切过去一次（每个进程只切一次）。
+///
+/// ★ 切完必须重新注入：navigate 会换文档，之前 eval 进去的 __XK__ 全丢。
+/// ★ 也不做"白屏自动回退"：判不准是真的坏了还是只是慢（课堂上 15 秒白屏比
+///   旧界面更糟），运维侧留 `xk-core --apply-update --drop-web` 一键退回。
+fn switch_main_web(app: &tauri::AppHandle, base: &str) {
+    if !external_web_ready() {
+        return;
+    }
+    let Some(st) = app.try_state::<ShellState>() else {
+        return;
+    };
+    {
+        let mut done = st.web_done.lock().unwrap();
+        if *done {
+            return;
+        }
+        *done = true;
+    }
+    let url_text = format!("{base}/ui/index.html");
+    let Ok(u) = tauri::Url::parse(&url_text) else {
+        log("[shell] 外置界面 URL 非法，继续用内置界面");
+        return;
+    };
+    if let Some(win) = app.get_webview_window("main") {
+        match win.navigate(u) {
+            Ok(_) => {
+                log(&format!("[shell] 主窗口已切到外置界面：{url_text}"));
+                let a = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    inject_for(&a, 40).await;
+                });
+            }
+            Err(e) => log(&format!("[shell] 主窗口切外置界面失败（继续用内置）：{e}")),
+        }
+    }
+}
+
 /// 内核事件：内置/外置两条来源统一成这一种，等待循环只写一遍。
 enum Ev {
     Out(Vec<u8>),
@@ -1615,6 +1690,8 @@ async fn run_kernel(app: &tauri::AppHandle, src: KernelSource) -> Result<String,
                             tauri::async_runtime::spawn(async move {
                                 inject_for(&a2, 12).await;
                             });
+                            // ★ 6.4.1：外置界面存在就切过去（内部自带"只切一次"）
+                            switch_main_web(app, &format!("http://127.0.0.1:{port}"));
                         }
                         Err(e) => log(&format!("[shell] XKREADY 解析失败：{e}")),
                     }

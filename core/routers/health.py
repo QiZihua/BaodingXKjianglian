@@ -40,6 +40,7 @@ def health() -> dict:
         drive=DriveInfo(**kstate.drive_info()),
         rules=_rules_status(),
         kernel_source=os.environ.get("XK_KERNEL_SOURCE", ""),
+        update=_update_status(),
     )
     return {"ok": True, "data": data.model_dump()}
 
@@ -72,3 +73,39 @@ def reload_bank() -> dict:
         "load_ms": s.bank_load_ms,
         "at": datetime.now().isoformat(timespec="seconds"),
     }}
+
+def _update_status() -> dict:
+    """程序热更状态（6.4.1）：已装外置内核 / 是否待重启 / 界面是否外置 / 同步进度。
+
+    ★ 同样**永远不能抛**：这里任何异常都只让界面少显示一行，不能让 /health 挂。
+    """
+    out = {"external": "", "running": "", "pending": False, "web": False,
+           "sync": {}}
+    try:
+        out["running"] = kstate.STATE.kernel_version
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from core.update import kernel_dir
+        entry = os.environ.get("XK_ENTRY", "") or (
+            "teacher" if kstate.STATE.mode == "teacher" else
+            ("teach" if kstate.STATE.mode == "teach" else "student"))
+        kd = kernel_dir(entry)
+        meta = kd / "current.json"
+        if meta.is_file():
+            import json as _json
+            out["external"] = str(_json.loads(meta.read_text(encoding="utf-8"))
+                                   .get("version") or "")
+        out["web"] = (kd / "web" / "index.html").is_file()
+    except Exception:  # noqa: BLE001
+        pass
+    out["pending"] = bool(out["external"] and out["external"] != out["running"])
+    try:
+        ups = getattr(kstate.STATE, "app_update", None)
+        if ups is not None:
+            st = ups.status()
+            out["sync"] = {k: st.get(k) for k in
+                            ("phase", "message", "remote", "local", "applied")}
+    except Exception:  # noqa: BLE001
+        pass
+    return out

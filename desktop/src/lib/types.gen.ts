@@ -62,6 +62,7 @@ export type HealthData = {
   drive: DriveInfo;
   rules?: Record<string, unknown>;
   kernel_source?: string;
+  update?: Record<string, unknown>;
 };
 
 export type QuestionBrief = {

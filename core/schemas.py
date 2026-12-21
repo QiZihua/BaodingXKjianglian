@@ -77,6 +77,8 @@ class HealthData(BaseModel):
     rules: dict[str, Any] = Field(default_factory=dict)
     # ★ 620：本内核是"内置"还是"外置更新目录"拉起来的，供热更验收一眼确认。
     kernel_source: str = ""
+    # ★ 6.4.1：程序热更状态（external/running/pending/web/sync），宽松 dict 同上。
+    update: dict[str, Any] = Field(default_factory=dict)
 
 
 # ---------------------------------------------------------------- 题库
