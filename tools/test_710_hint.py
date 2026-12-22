@@ -294,7 +294,7 @@ def test_hint_wording_2010(qs: dict) -> None:
     """
     if not qs:
         return
-    bad_merge, bad_tab, bad_dir, bad_row = [], [], [], []
+    bad_merge, bad_tab, bad_dir, bad_row, bad_btn = [], [], [], [], []
     for code, block in qs.items():
         for i, pt in enumerate((block or {}).get("points") or [], 1):
             h = str(pt.get("path_hint") or "")
@@ -305,6 +305,9 @@ def test_hint_wording_2010(qs: dict) -> None:
                 bad_tab.append(tag)
             if "设置方向" in h:
                 bad_dir.append(tag)
+            # 7.0.3 人工校验结论：按钮名后不再跟快捷键字母（加粗（B）/倾斜（I）…）
+            if re.search(r"（[BIUA]）", h):
+                bad_btn.append(tag)
             t = str(pt.get("target") or "")
             if ("文件夹" in t and ("新建" in t or "创建" in t)) or ("文件夹" in t and "移动" in t):
                 if "Delete" in h and "移动" not in t and "删除" not in t:
@@ -313,10 +316,16 @@ def test_hint_wording_2010(qs: dict) -> None:
     check("没有把「切换」「版式」当幻灯片选项卡", not bad_tab, str(bad_tab[:5]))
     check("动画方向走「效果选项」", not bad_dir, str(bad_dir[:5]))
     check("新建文件夹没有错配删除路径", not bad_row, str(bad_row[:5]))
+    check("按钮名不带快捷键字母（B/I/U/A）", not bad_btn, str(bad_btn[:5]))
 
     # 校订脚本要能复算：重跑一遍不产生新变化，说明文件与脚本一致
     fixer = ROOT / "tools" / "fix_hints_2010.py"
     check("术语校订脚本在（可复算）", fixer.exists(), str(fixer))
+    review = ROOT / "tools" / "hints_review.json"
+    check("人工校验结论留档在", review.exists(), str(review))
+    if review.exists():
+        keys = (json.loads(review.read_text(encoding="utf-8")).get("by_point") or {})
+        check("校验结论覆盖到点（>=140 条）", len(keys) >= 140, str(len(keys)))
 
 
 # ------------------------------------------ ⑧ 重置本题要清 usedHint（7.0.3）
