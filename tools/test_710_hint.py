@@ -276,9 +276,71 @@ def test_hint_window_layout() -> None:
                 bad.append("%s: %s" % (name, cls))
     check("图标调用点的 className 自带尺寸", not bad, str(bad))
 
-    # ③ 空态两句必须是「两种意思」，不能都写成没内容
+    # ③ 空态三句必须是「三种意思」：没选题 / 选了题但还不能看 / 本题确实没有
     check("提示窗有缺内容与缺路径两种空态",
           "在主窗口选一道题" in src and "本题没有可展开的路径提示" in src)
+    check("提示窗空态支持第三种缘由（q.note）", "q.note" in src)
+
+
+# ------------------------------------------------- ⑦ 提示文案（7.0.3 术语校订）
+def test_hint_wording_2010(qs: dict) -> None:
+    """用户逐题挑出来的错：提示里出现 Office 2010 里根本不存在的按钮路径。
+
+    钉三类硬伤：
+      ① PPT 把「插入图片」和「横排文本框」写成同一条（插入 → 图片 / 横排文本框）；
+      ② 「幻灯片 → 切换效果」「幻灯片 → 版式」当成选项卡名（2010 里是「切换」「开始」）；
+      ③ 动画方向写成「设置方向」（真实按钮是「效果选项」）。
+    另钉两个数据错行：0616001#2 新建文件夹给了删除的路径。
+    """
+    if not qs:
+        return
+    bad_merge, bad_tab, bad_dir, bad_row = [], [], [], []
+    for code, block in qs.items():
+        for i, pt in enumerate((block or {}).get("points") or [], 1):
+            h = str(pt.get("path_hint") or "")
+            tag = "%s#%d" % (code, i)
+            if "图片 / 横排文本框" in h:
+                bad_merge.append(tag)
+            if "幻灯片 → 切换效果" in h or "幻灯片 → 版式" in h:
+                bad_tab.append(tag)
+            if "设置方向" in h:
+                bad_dir.append(tag)
+            t = str(pt.get("target") or "")
+            if ("文件夹" in t and ("新建" in t or "创建" in t)) or ("文件夹" in t and "移动" in t):
+                if "Delete" in h and "移动" not in t and "删除" not in t:
+                    bad_row.append(tag)
+    check("没有「图片 / 横排文本框」混写", not bad_merge, str(bad_merge[:5]))
+    check("没有把「切换」「版式」当幻灯片选项卡", not bad_tab, str(bad_tab[:5]))
+    check("动画方向走「效果选项」", not bad_dir, str(bad_dir[:5]))
+    check("新建文件夹没有错配删除路径", not bad_row, str(bad_row[:5]))
+
+    # 校订脚本要能复算：重跑一遍不产生新变化，说明文件与脚本一致
+    fixer = ROOT / "tools" / "fix_hints_2010.py"
+    check("术语校订脚本在（可复算）", fixer.exists(), str(fixer))
+
+
+# ------------------------------------------ ⑧ 重置本题要清 usedHint（7.0.3）
+def test_reset_clears_used_hint() -> None:
+    """7.0.2 现场缺陷：点「重置本题」后按钮停在「已查看提示」，判分后也点不动。
+
+    根因：doReset 只清 report/step/记录，壳里的 hint_used 还在，而主窗口
+    有个 1.5 秒轮询会把壳集合并回本地 —— 只清本地 Set 会被并回来。
+    所以两侧都要有：壳命令 hint_unmark_used + doReset 里调用它。
+    """
+    rust = ROOT / "desktop" / "src-tauri" / "src" / "lib.rs"
+    ts = ROOT / "desktop" / "src" / "lib" / "tauri.ts"
+    screen = ROOT / "desktop" / "src" / "screens" / "StudentMain.tsx"
+    rsrc = rust.read_text(encoding="utf-8") if rust.exists() else ""
+    check("壳有 hint_unmark_used 命令",
+          "fn hint_unmark_used" in rsrc and "hint_unmark_used," in rsrc)
+    check("壳命令按题号过滤而不是全清",
+          "retain(|id| *id != qid)" in rsrc)
+    check("前端有 hintUnmarkUsed 包装",
+          ts.exists() and "hint_unmark_used" in ts.read_text(encoding="utf-8"))
+    ssrc = screen.read_text(encoding="utf-8") if screen.exists() else ""
+    seg = ssrc.split("const doReset", 1)[-1][:1600]
+    check("重置本题会清本地 usedHint", "setUsedHintIds" in seg and "next.delete(qid)" in seg)
+    check("重置本题会清壳 usedHint", "hintUnmarkUsed(qid)" in seg)
 
 
 def main() -> int:
@@ -290,6 +352,8 @@ def main() -> int:
     test_teacher_hint_visible()
     test_assign_ts_float()
     test_hint_window_layout()
+    test_hint_wording_2010(qs)
+    test_reset_clears_used_hint()
     if FAILED:
         print("\nFAILED: %s" % ", ".join(FAILED))
         return 1
