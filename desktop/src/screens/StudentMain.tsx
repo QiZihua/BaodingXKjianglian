@@ -57,6 +57,7 @@ import {
   hintMarkUsed,
   hintUsedList,
   hintClearUsed,
+  hintUnmarkUsed,
 } from "@/lib/tauri";
 import { teachApi } from "@/lib/api";
 import { fmtClock } from "@/components/Countdown";
@@ -646,6 +647,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
 
   const doReset = async () => {
     if (!detail || !live) return;
+    const qid = detail.id;
     setBusy("reset");
     try {
       const r = await A.resetExam(detail.id);
@@ -656,6 +658,16 @@ export default function StudentMain({ mode = "student", offline = false, progres
       setChoiceResult(null);
       setAnswer("");
       setLastTimeText("");
+      /* 重置等于回炉重做：本题的「看过提示」标记要一起清掉，
+         否则判分后按钮还停在「已查看提示」、无法正常再开提示。
+         只清本地不行——轮询会把壳里的记录并回来，壳里也要抹掉。 */
+      setUsedHintIds((prev) => {
+        if (!prev.has(qid)) return prev;
+        const next = new Set(prev);
+        next.delete(qid);
+        return next;
+      });
+      if (isShell()) void hintUnmarkUsed(qid).catch(() => {});
       flash(r.message);
       loadRecords();
       void loadWrongBook();     // 重置后这道题的成绩清了，错题本要跟着重算
@@ -784,6 +796,8 @@ export default function StudentMain({ mode = "student", offline = false, progres
   /* 操作提示窗（独立置顶原生窗；逻辑在 features/student/useQuestionHint.ts） */
   const { hintOn, toggleHint } = useQuestionHint({
     detail,
+    graded: !!report,
+    allCorrect,
     markUsed: markUsedHint,
     flash,
   });

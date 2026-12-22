@@ -495,6 +495,17 @@ fn hint_clear_used(app: tauri::AppHandle) {
     }
 }
 
+/// 抹掉单题的「用过提示卡」记录（学生点「重置本题」后调用）。
+///
+/// 只清本地 Set 是不够的：主窗口有个轮询会把壳里 hint_used_list() 的题号并回本地，
+/// 不同步清壳，重置后按钮会立刻又变回「已查看提示」。
+#[tauri::command]
+fn hint_unmark_used(app: tauri::AppHandle, qid: i64) {
+    if let Some(st) = app.try_state::<ShellState>() {
+        st.hint_used.lock().unwrap().retain(|id| *id != qid);
+    }
+}
+
 /* ==========================================================================
    讲题窗口（B01）
 
@@ -783,7 +794,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             float_toggle, float_set, float_hide, float_show, float_visible,
             hint_toggle, hint_set, hint_hide, hint_show, hint_visible,
-            hint_mark_used, hint_used_list, hint_clear_used,
+            hint_mark_used, hint_used_list, hint_clear_used, hint_unmark_used,
             notice_show, notice_hide, open_url,
             teach_open, pick_file, pick_folder, reveal_path, restart_core
         ])

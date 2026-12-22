@@ -239,8 +239,13 @@ export default function HintWindow() {
 
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
         {!q || hints.length === 0 ? (
-          <div className="py-8 text-center text-[13px] text-ink-faint">
-            {q ? "本题没有可展开的路径提示" : "在主窗口选一道题，操作提示会显示在这里"}
+          <div className="px-2 py-8 text-center text-[13px] leading-6 text-ink-faint">
+            {/* 三支文案：没选题 / 选了题但还不能看 / 本题确实没有提示 */}
+            {!q
+              ? "在主窗口选一道题，操作提示会显示在这里"
+              : q.note
+                ? q.note
+                : "本题没有可展开的路径提示"}
           </div>
         ) : (
           <>

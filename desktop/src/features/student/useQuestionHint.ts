@@ -24,26 +24,37 @@ import {
 
 export function useQuestionHint(opts: {
   detail: QuestionDetail | null;
+  /** 本题是否已判分（未判分不把提示内容发给提示窗，只发一句缘由） */
+  graded: boolean;
+  /** 本题是否已满分（满分也锁提示） */
+  allCorrect: boolean;
   /** 打开提示窗时记下本题已用过提示（跨 webview 经壳回传主窗口） */
   markUsed: (qid: number) => void;
   flash: (msg: string, tip?: string) => void;
 }) {
-  const { detail, markUsed, flash } = opts;
+  const { detail, graded, allCorrect, markUsed, flash } = opts;
   const [hintOn, setHintOn] = useState(false);
 
-  const hintPayload: HintQuestion | null = useMemo(
-    () =>
-      detail
-        ? {
-            id: detail.id,
-            kind: detail.kind,
-            title: detail.title,
-            type: detail.type,
-            hints: detail.hints ?? [],
-          }
-        : null,
-    [detail],
-  );
+  const hintPayload: HintQuestion | null = useMemo(() => {
+    if (!detail) return null;
+    const base = {
+      id: detail.id,
+      kind: detail.kind,
+      title: detail.title,
+      type: detail.type,
+    };
+    /* 未判分时提示内容不下发（判分后才解锁），窗里说明为什么是空的 */
+    if (!graded) {
+      return { ...base, hints: [], note: "先完成本题并提交判分，判分后就能查看操作提示" };
+    }
+    /* 已经满分：提示也锁着，免得学生对着满分题翻路径 */
+    if (allCorrect) {
+      return { ...base, hints: [], note: "本题已经满分，不用提示也能做对" };
+    }
+    const hints = detail.hints ?? [];
+    if (!hints.length) return { ...base, hints: [] };
+    return { ...base, hints };
+  }, [detail, graded, allCorrect]);
 
   /** 显示/收起提示窗。主界面入口直接开（确认只在浮窗入口做）；打开即记 usedHint。 */
   const showHint = async (show: boolean) => {

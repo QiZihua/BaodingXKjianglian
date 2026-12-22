@@ -31,6 +31,8 @@ export type HintQuestion = {
   /** 科目 key：word/excel/ppt/win/net，用于学科色 */
   type: string;
   hints: HintItem[];
+  /** 有题但还不能看提示时的一句话说明（未判分 / 已满分），优先于空态文案 */
+  note?: string;
 };
 
 declare global {
@@ -139,4 +141,9 @@ export function hintUsedList(): Promise<number[]> {
 /** 清空本轮用过提示卡的记录（新一轮下发时调用）。 */
 export function hintClearUsed(): Promise<void> {
   return invoke<void>("hint_clear_used");
+}
+
+/** 抹掉单题的「用过提示卡」记录（重置本题时调用，否则重启判分后按钮仍是「已查看提示」）。 */
+export function hintUnmarkUsed(qid: number): Promise<void> {
+  return invoke<void>("hint_unmark_used", { qid });
 }
