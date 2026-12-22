@@ -74,6 +74,9 @@ P1 把 `StudentMain.tsx` 从 2,452 行拆到 1,177 行：仪式层（彩蛋+本�
 **离线版 2.0（独立版本线）**：补齐「基础闭环」——题库自带 + 本机判分 + 题目树进度 +
 本轮记录 + **错题本**（`/api/records/wrong`，口径是「历史最高得分率 < 100%」，做到满分
 自动移出，按最近作答时间倒序）。不含宠物、学情、局域网与上报。
+安装包：`发布\离线版-2.0.0\信考练习离线版_2.0.0_x64-setup.exe`（325 MiB，内嵌 WebView2
+离线安装器，断网也能装；成绩库在 `%LOCALAPPDATA%\XKPracticeOffline`，与联网学生端互不干扰）。
+出包脚本 `desktop\build-offline.ps1`（独立版本线，不改 `package.json`）。
 
 **5.10 题库热更新**（6.4.x 形态，7.0.0 已删除，留作历史）：学生端每次开机从教师端**整包**同步题库
 （`src/content_sync.py` ↔ `src/teacher/content_service.py`，HTTP 19101，被占用顺延到
