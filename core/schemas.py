@@ -71,14 +71,8 @@ class HealthData(BaseModel):
     started_at: str
     bank: BankInfo
     drive: DriveInfo
-    # ★ 620：规则包状态（题库自带 .rules/ 时由它热更口径与参数）。
-    #   故意用宽松 dict 而不是严格模型：包的元信息会演进，
-    #   前端只读 present/ready/version/engine 四个键，多出来的不影响契约。
-    rules: dict[str, Any] = Field(default_factory=dict)
-    # ★ 620：本内核是"内置"还是"外置更新目录"拉起来的，供热更验收一眼确认。
-    kernel_source: str = ""
-    # ★ 6.4.1：程序热更状态（external/running/pending/web/sync），宽松 dict 同上。
-    update: dict[str, Any] = Field(default_factory=dict)
+    # ★ 7.0：rules / kernel_source / update 三个字段已删 —— 规则、内核、界面
+    #   都随安装包自带，运行期没有外置规则包与待生效更新。
 
 
 # ---------------------------------------------------------------- 题库
@@ -201,7 +195,7 @@ class AboutData(BaseModel):
     bank_total: int = 0
     content_label: str = Field(
         default="",
-        description="本机这份题库的版本名（12-17 17:03）；空表示还没同步过或老数据")
+        description="保留字段：7.0 起题库随包自带、无同步版本，恒为空串")
 
 
 # ---------------------------------------------------------------- 教室呼叫

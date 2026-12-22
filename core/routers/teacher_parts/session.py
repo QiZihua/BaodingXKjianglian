@@ -327,18 +327,9 @@ def session_action(model: SessionActionBody) -> dict:
         except Exception:                      # noqa: BLE001
             mixed_snaps = []
 
-    # ★ 5.10：下课自动放开内容版本锁。
-    #   5.4.0 内容服务下线时这里留了空壳（switched = ""），5.10 冷启动整包同步
-    #   回来之后必须接上：不接的话，改完题库不重启教师端，学生永远拿旧版。
-    #   放开的时机只影响**下一次开机同步**，本堂已经开机的机器不受影响。
+    # ★ 7.0：题库随安装包自带，课中不再有"内容版本锁"要放开。
+    #   换题库的方式变成盖装新安装包（见 docs/7.0.0-回落自带内容与离线版方案.md）。
     switched = ""
-    try:
-        from ... import state as kstate
-        svc = kstate.STATE.content_service
-        if svc is not None:
-            switched = svc.unpin()
-    except Exception:  # noqa: BLE001  解锁失败不影响下课流程
-        switched = ""
     ts = int(time.time())
     started = int(info.get("started_at") or ts)
     session_klass = str(info.get("klass") or "").strip() or (
@@ -481,5 +472,4 @@ def session_action(model: SessionActionBody) -> dict:
     return {"ok": True, "data": {"on": False, "count": len(arr),
                                  "files": files, "archive": archived,
                                  "folder": str(folder), "stamp": stamp,
-                                 "content_switched": switched,
                                  "message": msg}}

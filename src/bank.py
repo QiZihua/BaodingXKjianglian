@@ -563,9 +563,10 @@ def _load_current(b):
         return "error", "读取题库失败：%s: %s" % (type(e).__name__, e), {}
 
     bd = bankdata.BankData(path, dump)
-    # ★ 620：题库自带 .rules/ 时用规则包里的补丁（可热更），否则用内置 rule_patch。
-    from . import rules_pkg
-    rules_pkg.patch_bankdata(bd, bank_root=path)   # 评分规则修正（0502023/026/11042/11047/011）
+    # ★ 7.0：评分规则修正固定走内置 rule_patch（5.11/6.4 的题库 `.rules/`
+    #   热更已下线）—— 题库换了也要重装，规则必须和程序同批。
+    from . import rule_patch as _rp
+    _rp.patch_bankdata(bd)     # 评分规则修正（0502023/026/11042/11047/011）
     _BD = bd
     _load_hints(path)                      # 操作提示卡（hints.json，可缺省）
     _CACHE = _translate(bd)

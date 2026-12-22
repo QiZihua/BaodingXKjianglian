@@ -15,7 +15,7 @@ import type { TeacherCall, TeacherStudent } from "@/lib/apiTeacher";
 /** 5.10：卡片上额外带一个"题库版本与本堂课不一致"的标记。
  *  不改契约类型（那是后端生成的），只在视图层加可选字段 —— 数据由
  *  StudentsPage 从 /api/teacher/content 取回来后合并。 */
-export type StuView = TeacherStudent & { stale?: boolean };
+export type StuView = TeacherStudent;
 
 /** 机号 = IP **最后一段的后两位**（172.16.15.101 → "01"）。
  *  机房按座位分配静态 IP，机器名（pc-114）跟座位对不上，老师按座位找人还得换算。
@@ -172,9 +172,6 @@ export function StuCard({
   const state = callStateOf(call);
   const helping = state === "help";
   const calling = state === "calling";
-  /* ★ 5.10：这台机器的题库版本和本堂课不一致（还跑着上一次同步下来的题）。
-     只在真不一致时出现；教师端版本还没算出来时不标（免得全班虚警）。 */
-  const stale = !!s.stale;
   const hasScore = s.lastQid !== null && s.lastQid !== undefined;
   const lastFull = s.lastTotal > 0 && s.lastScore >= s.lastTotal;
   const pct =
@@ -267,20 +264,16 @@ export function StuCard({
         </span>
         <span
           title={
-            stale
-              ? `${seat.text ? seat.text + " 号机 · " : ""}题库和本堂课不是同一份（还跑着上次同步的题）。让学生端重启一次即可重新拉取。`
-              : seat.text
-                ? `${seat.text} 号机（${seat.source === "roster" ? "名单座位" : "IP 推导"}） · ${s.ip || "未知 IP"}`
-                : `未知机号（${s.ip || "—"}）`
+            seat.text
+              ? `${seat.text} 号机（${seat.source === "roster" ? "名单座位" : "IP 推导"}） · ${s.ip || "未知 IP"}`
+              : `未知机号（${s.ip || "—"}）`
           }
           className={cn(
             "tnum ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium",
-            stale
-              ? "bg-warn-soft text-warn ring-1 ring-inset ring-warn/40"
-              : cn("bg-card-alt", seat.text ? "text-brand-dark" : "text-ink-faint"),
+            cn("bg-card-alt", seat.text ? "text-brand-dark" : "text-ink-faint"),
           )}
         >
-          {stale ? "未同步" : seat.text ? `${seat.text} 号` : "—"}
+          {seat.text ? `${seat.text} 号` : "—"}
         </span>
         {helping ? (
           <span title="正在求指教" className="shrink-0 text-danger">
@@ -536,7 +529,6 @@ export function GroupMemberCard({
                 : "text-ink-faint";
   const title =
     `${seat.text ? `${seat.text} 号机` : "未知机号"} ${s.student} · ${s.online ? "在线" : "离线"}` +
-    (s.stale ? " · 题库与本堂课不同步，重启学生端可重新拉取" : "") +
     (total > 0 ? ` · 已交 ${answered}/${total} · 全对 ${full}/${total}` : "") +
     (points > 0 ? ` · 积分 ${points}` : "") +
     (manual ? " · 手动调整" : "");
@@ -559,7 +551,7 @@ export function GroupMemberCard({
       {variant === "tile" ? (
         <>
           <div className="flex min-w-0 items-center gap-1">
-            <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[8px] text-[11px] font-bold", s.stale ? "bg-warn-soft text-warn ring-1 ring-inset ring-warn/40" : cn("bg-card-alt", seat.text ? "text-ink-sub" : "text-ink-faint"))}>
+            <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[8px] text-[11px] font-bold", cn("bg-card-alt", seat.text ? "text-ink-sub" : "text-ink-faint"))}>
               {seat.text ? seat.text : "—"}
             </span>
             <span className="min-w-0 truncate text-[11px] font-semibold">{s.student}</span>
@@ -571,7 +563,7 @@ export function GroupMemberCard({
         </>
       ) : (
         <div className="flex min-w-0 items-center gap-1">
-          <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[8px] text-[11px] font-bold", s.stale ? "bg-warn-soft text-warn ring-1 ring-inset ring-warn/40" : cn("bg-card-alt", seat.text ? "text-ink-sub" : "text-ink-faint"))}>
+          <span className={cn("tnum grid h-[18px] w-[22px] shrink-0 place-items-center whitespace-nowrap rounded-[8px] text-[11px] font-bold", cn("bg-card-alt", seat.text ? "text-ink-sub" : "text-ink-faint"))}>
             {seat.text ? seat.text : "—"}
           </span>
           <span className="min-w-0 truncate text-[12px] font-semibold">{s.student}</span>

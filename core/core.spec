@@ -42,7 +42,6 @@ hidden += [
     "src.bank", "src.bankdata", "src.mdbload", "src.ruleengine", "src.rule_patch",
     "src.deploy", "src.vdrive", "src.store", "src.reporter", "src.netproto",
     "src.config", "src.util", "src.report_view", "src.validate", "src.version",
-    "src.rules_pkg",
     "core.app", "core.state", "core.tasks", "core.services.exam",
     "core.services.report",
     "core.routers.health", "core.routers.bank", "core.routers.exam",

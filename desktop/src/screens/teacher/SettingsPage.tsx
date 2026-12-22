@@ -1,12 +1,15 @@
-/* 设置页（5.2.1 重排为 5 组）
+/* 设置页（7.0 重排为 6 组）
  *
  * 分组依据是「老师要干什么」，不是技术模块：
- *   内容与更新   —— 本机题库状态 / 重新读取题库（最常用，放第一）/ 程序更新（最下面）
+ *   课堂偏好     —— 上课相关的默认行为
  *   网络与连接   —— 端口、本机 IP、收发统计、连不上怎么查
  *   数据与归档   —— 成绩库、导入成绩包、归档与清空
  *   帮助与诊断   —— 使用方法 + 日志路径（出问题时要发给谁）
+ *   清理与备份   —— 清理旧数据、备份成绩库
  *   关于         —— 版本、运行环境、致谢、免责
  *
+ * ★ 7.0：题库随安装包自带，「内容与更新」「程序更新」两个页签已删除 ——
+ *   换题库 / 换内核都改成盖装新安装包（见 docs/7.0.0-回落自带内容与离线版方案.md）。
  * ★ 正文仍由内核 /api/teacher/settings 下发，前端不复制一份文案。
  */
 
@@ -22,13 +25,11 @@ import { invoke, isShell } from "@/lib/tauri";
 import type { DiagInfo, TeacherNet, TeacherSettings } from "@/lib/apiTeacher";
 import UsagePanel from "./settings/UsagePanel";
 import ClassroomPrefPanel from "./settings/ClassroomPrefPanel";
-import ContentPanel from "./settings/ContentPanel";
 import DataMaintenancePanel from "./settings/DataMaintenancePanel";
 import type { PageKey } from "@/screens/TeacherMain";
 
 const TABS = [
   { key: "classroom", label: "课堂偏好" },
-  { key: "content", label: "内容与更新" },
   { key: "net", label: "网络与连接" },
   { key: "data", label: "数据与归档" },
   { key: "maintenance", label: "清理与备份" },
@@ -47,9 +48,8 @@ export default function SettingsPage({
   const [tab, setTab] = useState("classroom");
   const [info, setInfo] = useState<TeacherSettings | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  /* ★ 5.10 课堂锁定：上课期间「题库与判分」「清理与备份」置灰。
-     理由不是权限，是数据一致 —— 学生端开机整包同步，中途换题会让先开机的
-     机器拿旧题、后开机的拿新题，同一堂课两套题两套判分规则。
+  /* ★ 7.0 课堂锁定：上课期间「清理与备份」置灰。
+     理由不是权限，是数据一致 —— 课中清库/换数据源会把正在上的这堂课搅乱。
      每 15 秒问一次内核：上课/下课是另一个页面的动作，这里得跟上。 */
   const [live, setLive] = useState<{ on: boolean; klass: string } | null>(null);
 
@@ -75,7 +75,7 @@ export default function SettingsPage({
 
   /* 正停在被锁的那一页时上课了 → 退回到课堂偏好，不留一个已经进不去的页面 */
   useEffect(() => {
-    if (locked && (tab === "content" || tab === "maintenance")) setTab("classroom");
+    if (locked && tab === "maintenance") setTab("classroom");
   }, [locked, tab]);
 
   useEffect(() => {
@@ -96,8 +96,8 @@ export default function SettingsPage({
   }
 
   const tabs = TABS.map((t) =>
-    locked && (t.key === "content" || t.key === "maintenance")
-      ? { ...t, disabled: true, hint: "本堂已锁定：下课后可修改题库与数据源" }
+    locked && t.key === "maintenance"
+      ? { ...t, disabled: true, hint: "本堂已锁定：下课后可清理与备份" }
       : t,
   );
 
@@ -107,7 +107,7 @@ export default function SettingsPage({
         <div className="mb-3 flex shrink-0 items-center gap-2 rounded-[10px] border border-warn/35 bg-warn-soft px-3 py-2 text-[12px] text-warn">
           <span className="shrink-0 font-semibold">本堂已锁定</span>
           <span className="min-w-0 truncate">
-            题库与数据源修改下课后开放 —— 课中换题会让不同机器拿到不同的题。
+            清理与备份下课后开放 —— 课中清库会让这堂课的成绩与归档错位。
           </span>
         </div>
       ) : null}
@@ -116,7 +116,6 @@ export default function SettingsPage({
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-4">
         {tab === "classroom" ? <ClassroomPrefPanel /> : null}
-        {tab === "content" ? <ContentPanel /> : null}
         {tab === "net" ? <NetPanel info={info} net={net} /> : null}
         {tab === "data" ? <DataPanel info={info} /> : null}
         {tab === "maintenance" ? <DataMaintenancePanel /> : null}
@@ -145,29 +144,6 @@ function KV({ k, children }: { k: string; children: React.ReactNode }) {
 function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null }) {
   const ips = net?.ips ?? [];
   const used = net?.port ?? 19100;
-  /* ★ 5.10：学生端开机要整包拉题库，走独立的内容服务（19101 起顺延）。
-     这行以前写的是"不需要额外端口"—— 5.10 之后是错的，老师排障会漏掉它，
-     所以这里读真实端口，读不到就退回"19101 起"的说法。 */
-  const [content, setContent] = useState<{ port: number; running: boolean } | null>(null);
-
-  useEffect(() => {
-    let stop = false;
-    const tick = async () => {
-      try {
-        const r = await teacherApi.contentState();
-        if (!stop) setContent({ port: r.pkg?.port ?? 0, running: !!r.pkg?.running });
-      } catch {
-        if (!stop) setContent(null);
-      }
-      if (!stop) window.setTimeout(tick, 15000);
-    };
-    tick();
-    return () => {
-      stop = true;
-    };
-  }, []);
-
-  const contentPort = content?.port || 19101;
 
   return (
     <div className="space-y-2.5">
@@ -187,12 +163,9 @@ function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null
               关掉冲突的软件再启动。
             </span>
           </KV>
-          <KV k="题库分发">
-            <code className="rounded bg-card-alt px-1.5 py-0.5 text-[12px]">{contentPort}</code>
-            <span className="ml-2 text-[12px] text-ink-faint">
-              {content?.running === false
-                ? "内容服务没启动，学生端开机会一直等 —— 到「题库与判分」刷新一次"
-                : "学生端每次开机从这里整包取题库；这个号被占会自动往后找（最多到 19110）"}
+          <KV k="题库">
+            <span className="text-[12px] text-ink-faint">
+              随安装包自带，不再通过网络分发 —— 换题库请盖装同批的新安装包。
             </span>
           </KV>
           <KV k="本机 IP">
@@ -239,11 +212,11 @@ function NetPanel({ info, net }: { info: TeacherSettings; net: TeacherNet | null
         {(net?.stats?.discover ?? 0) === 0 ? (
           <div className="mt-2.5 rounded-[8px] border border-warn/25 bg-warn-soft px-3 py-2 text-[12px] leading-[1.7] text-warn">
             还没有学生机的广播探测到达。<b>学生机连不上时：</b>先确认与教师机同网段，
-            再查教师机防火墙是否放行 {used} 和 {contentPort} 两个端口。
+            再查教师机防火墙是否放行 {used} 端口。
           </div>
         ) : (
           <div className="mt-2.5 rounded-[8px] border border-brand/25 bg-brand-soft px-3 py-2 text-[12px] leading-[1.7] text-brand-dark">
-            学生机连不上时：先确认与教师机同网段，再查教师机防火墙是否放行 {used} 和 {contentPort} 两个端口。
+            学生机连不上时：先确认与教师机同网段，再查教师机防火墙是否放行 {used} 端口。
           </div>
         )}
       </Card>
@@ -742,12 +715,12 @@ function HelpPanel({
           <KV k="判分异常">
             <span className="text-[12px] text-ink-sub">
               判分在每台学生机本机完成。学生报「判分失败」时，先在那台机器上看
-              「设置 → 题库与判分」题库是否加载，再检查 Office 是否已保存关闭文档。
+              「关于」页的题库是否加载，再检查 Office 是否已保存关闭文档。
             </span>
           </KV>
           <KV k="学生连不上">
             <span className="text-[12px] text-ink-sub">
-              先看本机 IP 与收发统计，再查防火墙是否放行成绩端口与学生端取题库的内容端口。
+              先看本机 IP 与收发统计，再查防火墙是否放行成绩端口。
               <button type="button" className="ml-1 text-brand-dark underline" onClick={onGoNet}>
                 去网络设置
               </button>

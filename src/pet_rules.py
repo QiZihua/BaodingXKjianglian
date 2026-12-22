@@ -130,12 +130,36 @@ def apply_builtin(db) -> dict:
     只覆盖"定义"：商品价格/限购、羁绊条件与效果、经济参数。
     运行态数据（钱包、库存流水、限购计数）一律不动。
 
-    ★ 620：真正的执行体搬到 ``src/rules_pkg.py``——题库若自带 ``.rules/``，
-      规则包里那套值优先（热更不重装）。本函数保留为**向后兼容入口**：
-      老的调用点、老的回归脚本照旧调它，行为不变。
+    ★ 7.0：``src/rules_pkg.py`` 随规则包热更一起删掉了 —— 本文件里的常量
+      重新成为**唯一真源**，直接执行内置值，不再有"规则包优先"这一层。
     """
-    from . import rules_pkg
-    return rules_pkg.apply(db)
+    from .teacher.db_parts import features as F
+    from .teacher.db_parts import pets as P
+
+    try:
+        if db.get_flag("pet_rules_version") == PET_RULES_VERSION:
+            return {"ok": True, "applied": False}
+    except Exception:  # noqa: BLE001
+        pass
+    vals = dict(defaults())
+    vals.setdefault("access_enabled", P.DEFAULTS.get("access_enabled", True))
+    try:
+        db.pet_set_config(vals, "builtin")
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        F.shop_set(db, SHOP)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        F.bond_set(db, BONDS)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        db.set_flag("pet_rules_version", PET_RULES_VERSION)
+    except Exception:  # noqa: BLE001
+        pass
+    return {"ok": True, "applied": True, "version": PET_RULES_VERSION}
 
 
 def _apply_builtin_legacy(db) -> dict:

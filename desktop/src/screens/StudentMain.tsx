@@ -12,6 +12,7 @@ import AssignDialog from "@/components/student/AssignDialog";
 import StatusBar from "@/components/student/StatusBar";
 import QuestionTree from "@/components/student/QuestionTree";
 import RecentRecords from "@/components/student/RecentRecords";
+import WrongBookCard from "@/components/student/WrongBookCard";
 import QuestionCard from "@/components/student/QuestionCard";
 import ActionBar from "@/components/student/ActionBar";
 import { subjColor } from "@/lib/subject";
@@ -47,6 +48,7 @@ import {
   type SubjectGroup,
   type RacePanel,
   type Records,
+  type WrongBook,
 } from "@/lib/api";
 import {
   invoke,
@@ -182,6 +184,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
   } = useCeremony({ offline: isOffline, demoEgg: demoEgg ? EGG_DEMO_REPORT : null });
   /** 上一次判分的用时文案（底部步骤条要显示，关掉报告窗后也还在） */
   const [lastTimeText, setLastTimeText] = useState("");  const [records, setRecords] = useState<Records | null>(null);
+  const [wrongBook, setWrongBook] = useState<WrongBook | null>(null);
 
   /* ---------------- 身份（班级 / 姓名）----------------
      3.x：启动必弹「登记班级和姓名」（同机位每节课换人，不沿用上一位），
@@ -332,8 +335,19 @@ export default function StudentMain({ mode = "student", offline = false, progres
     }
   };
 
+  /* 错题本只给离线版（联网学生端在看板/教师端有错题页，这里不重复占地方）。 */
+  const loadWrongBook = async () => {
+    if (!live || !isOffline) return;
+    try {
+      setWrongBook(await A.wrongBook(200));
+    } catch {
+      /* 错题本读不到不影响做题，别用 toast 打扰 */
+    }
+  };
+
   useEffect(() => {
     loadRecords();
+    void loadWrongBook();
   }, [live]);
 
   /* 启动时读身份并弹登记框：3.x 是**每次启动都问**（机房同一机位每节课换人，
@@ -623,7 +637,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
     setCelebrate,
     setEggStar,
     setStep,
-    loadRecords: () => { void loadRecords(); },
+    loadRecords: () => { void loadRecords(); void loadWrongBook(); },
     reloadTree: () => kernel.reload(),
     isHintUsed: (qid: number) => usedHintIds.has(qid),
     toastApi,
@@ -644,6 +658,7 @@ export default function StudentMain({ mode = "student", offline = false, progres
       setLastTimeText("");
       flash(r.message);
       loadRecords();
+      void loadWrongBook();     // 重置后这道题的成绩清了，错题本要跟着重算
       kernel.reload();          // 成绩列要跟着更新（这道题的成绩被清了）
     } catch (e) {
       flash(e instanceof ApiError ? e.message : "重置失败");
@@ -1126,6 +1141,11 @@ export default function StudentMain({ mode = "student", offline = false, progres
 
           {/* 最近记录（本机成绩库）：components/student/RecentRecords.tsx */}
           <RecentRecords records={records} live={live} onSelect={setSel} />
+
+          {/* 错题本（7.0 离线版）：components/student/WrongBookCard.tsx */}
+          {isOffline ? (
+            <WrongBookCard book={wrongBook} live={live} onSelect={setSel} />
+          ) : null}
         </div>
 
         {/* 右：小组竞赛（老师开启时才出现） */}

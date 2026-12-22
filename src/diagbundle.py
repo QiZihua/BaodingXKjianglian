@@ -78,21 +78,8 @@ def _port_open(port: int, host="127.0.0.1") -> str:
 
 
 def _content_label_now() -> str:
-    """本机这份题库的版本名。两端取法不同，取不到就空串。"""
-    try:
-        from core import state as kstate
-        svc = getattr(kstate.STATE, "content_service", None)
-        if svc is not None:
-            lab = str(svc.info().get("label") or "")
-            if lab:
-                return lab
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        from . import content_sync
-        return content_sync.local_label()
-    except Exception:  # noqa: BLE001
-        return ""
+    """保留接口：7.0 起无内容同步，题库版本名恒为空。"""
+    return ""
 
 
 def collect(role: str) -> dict:
@@ -162,14 +149,8 @@ def collect(role: str) -> dict:
 
 
 def _sync_state() -> str:
-    try:
-        from . import content_sync
-        s = content_sync.status()
-        if isinstance(s, dict):
-            return ", ".join("%s=%s" % (k, v) for k, v in s.items())
-        return str(s)
-    except Exception as e:  # noqa: BLE001
-        return "读取失败 %s: %s" % (type(e).__name__, e)
+    """7.0 起没有内容同步，保留键位只为老包的格式兼容。"""
+    return "无（题库随安装包自带）"
 
 
 def _read_text(p: Path, limit: int = 400 * 1024) -> str:

@@ -115,13 +115,6 @@ def start_server(port: int = 0) -> dict:
                 pass
 
         _SERVER.on_report = _on_report
-        # ★ 5.10：把"本堂课钉住的题库版本"接到 TCP 服务上。
-        #   惰性取值：内容服务在 lifespan 里比 TCP 服务晚起，直接用实例会拿到 None。
-        def _cver():
-            from .. import state as kstate
-            s = kstate.STATE.content_service
-            return s.version_cached() if s is not None else ""
-        _SERVER.content_version_fn = _cver
         _SERVER.start()
         _SERVER_ERROR = ""
         return {"ok": True, "port": _SERVER.port}
@@ -176,124 +169,6 @@ def _local_ips() -> list:
         return netproto.local_ips_v4()
     except Exception:
         return []
-
-
-@router.get("/content")
-def teacher_content() -> dict:
-    """本堂课的内容版本 + 各机同步情况（5.10 开机整包同步的看板数据）。
-
-    ``expected`` = 本堂课钉住的版本；``mismatch`` = 还跑着旧题库的机号数。
-    这两个数对不上，就说明有学生机的题和老师不是同一份 —— 判分会莫名其妙。
-    ``pkg`` 是「内容分发」卡片用的包信息（大小 / 文件数 / 生成时间 / 混淆状态）。
-    """
-    from .. import state as kstate
-    out = {"expected": "", "items": [], "mismatch": 0, "unknown": 0,
-           "synced": 0, "pinned": False, "service": False, "error": "",
-           "pkg": {"version": "", "name": "", "size": 0, "count": 0, "at": 0,
-                   "enc": "", "pinned": False, "port": 0, "running": False,
-                   "error": ""}}
-    svc = kstate.STATE.content_service
-    if svc is not None:
-        out["service"] = True
-        try:
-            out["expected"] = svc.version_cached()
-            out["pkg"] = svc.info()
-        except Exception as e:  # noqa: BLE001
-            out["error"] = "%s: %s" % (type(e).__name__, e)
-    srv = _SERVER
-    if srv is not None:
-        try:
-            data = srv.content_versions()
-            out.update({k: data[k] for k in
-                        ("items", "mismatch", "unknown", "synced", "pinned")})
-            out["expected"] = data.get("expected") or out["expected"]
-        except Exception as e:  # noqa: BLE001
-            out["error"] = "%s: %s" % (type(e).__name__, e)
-    return {"ok": True, "data": out}
-
-
-@router.post("/content/unlock")
-def teacher_content_unlock() -> dict:
-    """下课放开版本锁：题库改动从下一台开机同步的学生机开始生效。"""
-    from .. import state as kstate
-    svc = kstate.STATE.content_service
-    if svc is None:
-        return {"ok": False, "error": "当前不是教师端"}
-    try:
-        return {"ok": True, "data": {"version": svc.unpin()}}
-    except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}
-
-
-@router.post("/content/rebuild")
-def teacher_content_rebuild() -> dict:
-    """改完题库点「重新生成内容包」：重算指纹、重打包，新内容立刻可发。
-
-    只影响**还没开机**的学生机；已经在课上的机器本堂仍用旧题（版本锁的意义）。
-    课中不让点 —— 设置页整页已置灰，这里再兜一道。
-    """
-    from .. import state as kstate
-    svc = kstate.STATE.content_service
-    if svc is None:
-        return {"ok": False, "error": "当前不是教师端"}
-    try:
-        db_obj = db()
-        flag = db_obj.get_flag("session") if db_obj else None
-        if flag:
-            return {"ok": False, "error": "正在上课，下课后才能重新生成内容包"}
-    except Exception:  # noqa: BLE001  读不到上课状态就不拦
-        pass
-    try:
-        r = svc.rebuild()
-        if not r.get("ok"):
-            return {"ok": False, "error": str(r.get("reason") or "打包失败")}
-        return {"ok": True, "data": {"info": r.get("info") or svc.info(),
-                                     "diff": r.get("diff") or {}}}
-    except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}
-
-
-@router.get("/content/bank/backups")
-def teacher_bank_backups() -> dict:
-    """换题库时留档的旧版（老师想退回去就从这里挑）。"""
-    from src.teacher import bank_import
-    try:
-        return _ok_data({"items": bank_import.backups()})
-    except Exception as e:  # noqa: BLE001
-        return _fail("BANK_BACKUP_FAILED", "读取留档失败：%s" % e)
-
-
-@router.post("/content/bank/precheck")
-def teacher_bank_precheck(body: dict = Body(...)):
-    """导入新内容包之前先看清楚：题数、题型、评分模块能不能用，都不动正式位置。"""
-    from src.teacher import bank_import
-    path = str((body or {}).get("path") or "").strip()
-    if not path:
-        return _fail("BAD_PATH", "请先选择要导入的包（zip 或文件夹）。")
-    try:
-        r = bank_import.precheck(path)
-    except Exception as e:  # noqa: BLE001
-        return _fail("BANK_PRECHECK_FAILED", "预检失败：%s" % e)
-    if not r.get("ok"):
-        return _fail("BANK_PRECHECK_FAILED", str(r.get("error") or "预检没通过"))
-    return _ok_data(r["data"])
-
-
-@router.post("/content/bank/import")
-def teacher_bank_import(body: dict = Body(...)):
-    """真导入：旧题库留档 → 新题库补位 → 重载题目与评分 → 重出内容包。"""
-    from src.teacher import bank_import
-    d = body or {}
-    path = str(d.get("path") or "").strip()
-    if not path:
-        return _fail("BAD_PATH", "请先选择要导入的包（zip 或文件夹）。")
-    try:
-        r = bank_import.apply(path, str(d.get("name") or "").strip())
-    except Exception as e:  # noqa: BLE001
-        return _fail("BANK_IMPORT_FAILED", "导入失败：%s" % e)
-    if not r.get("ok"):
-        return _fail("BANK_IMPORT_FAILED", str(r.get("error") or "导入没成功"))
-    return _ok_data(r["data"])
 
 
 @router.get("/diag")

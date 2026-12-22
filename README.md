@@ -1,4 +1,4 @@
-# 信考讲练 6.4.4（当前版本）
+# 信考讲练 7.0.0（当前版本）
 
 面向中学信息技术**操作题**的练习 + 自动判分 + 课堂讲评软件。
 机房环境：Windows + Microsoft Office 2010（32 位），不用 WPS。
@@ -39,10 +39,10 @@ cd desktop
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
 # 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.4.4" -Python ".\.venv\Scripts\python.exe"
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\7.0.0" -Python ".\.venv\Scripts\python.exe"
 ```
 
-产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.4.4_x64-setup.exe`。
+产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_7.0.0_x64-setup.exe`。
 **改过 `core/` 或 `src/` 下任何 .py，打壳之前必须先重打 sidecar**，否则装出来是旧内核。
 
 **5.8 沿革**：5.8.0 版本基线（产物见 `发布/5.8.0/`）；5.8.1 碎片商店改为
@@ -63,13 +63,25 @@ P1 把 `StudentMain.tsx` 从 2,452 行拆到 1,177 行：仪式层（彩蛋+本�
 `--check` 进门禁查契约漂移。门禁从 5 步扩到 7 步（版本 / 依赖边界 / 契约 / 前端类型 /
 后端回归 21 套 / 宠物端到端 / 文档），结论只有「可以出包 / 不能出包」。
 
-**5.10 题库热更新**：学生端每次开机从教师端**整包**同步题库
+**7.0 内容回退「各自自带」**：6.4.x 的三层分发（19101 内容服务 / 5.10-5.11 题库·评分·规则热更 /
+6.4.x 内核与 `/ui` 外置更新包）**整条删除**（ADR-015）。现在双端安装包各自带题库
+（安装目录 `题库\` + `data/bankcache` 转储）、判分算子、宠物经济常量与前端 dist：
+断网、没教师机也能出题判分；换题库/换内核 = 双端装同批安装包。接口随之瘦身
+（路由 157 → 148，`/health` 只留 bank 一块，`/api/boot/progress` 的 `ready` 只看题库），
+设置页从 7 个页签收成 6 个（课堂偏好 / 网络与连接 / 数据与归档 / 清理与备份 / 帮助与诊断 / 关于）。
+回归 30 套（删 7 套分发专用、新增 `test_700_selfcontained.py` 与 `test_700_offline.py`）。
+
+**离线版 2.0（独立版本线）**：补齐「基础闭环」——题库自带 + 本机判分 + 题目树进度 +
+本轮记录 + **错题本**（`/api/records/wrong`，口径是「历史最高得分率 < 100%」，做到满分
+自动移出，按最近作答时间倒序）。不含宠物、学情、局域网与上报。
+
+**5.10 题库热更新**（6.4.x 形态，7.0.0 已删除，留作历史）：学生端每次开机从教师端**整包**同步题库
 （`src/content_sync.py` ↔ `src/teacher/content_service.py`，HTTP 19101，被占用顺延到
 19110）。同步是原子替换——先给旧目录改名再 rename 新目录，失败不留半个题库；
 包体经 XKE1 混淆、密钥随清单下发；版本锁保证一堂课只认一套题，下课自动解锁。
 设置页「题库与判分」因此多了「内容分发」卡，改完题点「重新生成内容包」即出更新总结。
 
-**5.11 题库 + 评分综合热更新**：题库目录可以再带一份 `.judge/`（`ruleengine.py` +
+**5.11 题库 + 评分综合热更新**（7.0.0 已删除，留作历史）：题库目录可以再带一份 `.judge/`（`ruleengine.py` +
 `checker/` 全套），于是判分**算法**也跟着走热更新，不再只有"评分点/分值"能换。
 加载在 `src/judge_pkg.py`：先逐文件编译查语法，再用当前题库的真实样题与内置引擎
 对拍自检，运行期任何异常回退内置——最坏是「用旧算法判」，不会是「判不了分」。

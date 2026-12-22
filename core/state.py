@@ -48,13 +48,8 @@ class KernelState:
     bank_total: int = 0
     bank_stats: dict = field(default_factory=dict)
     bank_load_ms: int = 0
-    # ★ 5.10：内容同步句柄。学生端是 ContentSync（开机整包拉题库），
-    #   教师端是 ContentService（把题库发给学生）。两者都为 None 时
-    #   表示这个模式不参与同步（讲题 / 离线版）。
-    content_sync: object = None
-    content_service: object = None
-    # ★ 6.4.1：学生端程序自更新（向教师端问更新包）。仅学生模式有值。
-    app_update: object = None
+    # ★ 7.0：题库与评分随安装包自带，运行期不再分发 —— 5.10 的
+    #   content_sync / content_service 与 6.4.1 的 app_update 句柄已下线。
     # 启动耗时（供 /health 观察）
     boot_ms: int = 0
     _t0: float = field(default_factory=time.time)

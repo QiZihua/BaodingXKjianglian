@@ -100,29 +100,9 @@ async def _lifespan(app: FastAPI):
             profile_router.start_watch()
         except Exception:                       # noqa: BLE001
             log.warning("教室呼叫轮询启动失败，求指教将不可用")
-        # ★ 5.4.0：题库回到学生端本机（安装目录的「题库」），
-        #   不再向教师端拉远程索引 —— 见 core/routers/bank.py 顶部说明。
-        # ★ 5.10：开机从教师端整包同步题库（后台线程，不阻塞内核启动）。
-        #   只在"正常学生模式"起：讲题模式不上报也不需要跟教师端对齐，
-        #   离线版没有局域网。同步失败只影响版本，不影响做题与判分
-        #   （判分全程本机，见 docs/5.10-学生端瘦壳重启设计（草案）.md）。
-        try:
-            from src.content_sync import ContentSync
-            sync = ContentSync(on_reload=kstate.load_bank)
-            kstate.STATE.content_sync = sync
-            sync.start()
-        except Exception:                       # noqa: BLE001
-            log.warning("内容同步启动失败，按本地题库继续（不影响做题）")
-        # ★ 6.4.1：程序自更新 —— 学生端只留壳，内核/规则/界面都从教师端拉。
-        #   只"落盘 + 标待生效"，不动正在跑的东西；下次启动才是新版本。
-        #   拉不到、包坏了都不影响本堂课（这正是 6.4.0 回退链留的后路）。
-        try:
-            from src.app_update_sync import AppUpdateSync
-            ups = AppUpdateSync()
-            kstate.STATE.app_update = ups
-            ups.start()
-        except Exception:                       # noqa: BLE001
-            log.warning("程序自更新启动失败（不影响做题，只是不会自动跟版）")
+        # ★ 7.0：题库随安装包自带，学生端不再向教师端同步任何内容
+        #   （5.10 内容同步 / 6.4.1 程序自更新已下线）。学生端开机只读本机
+        #   「题库\\」，判分与做题全程不经过网络，这也是断网能用的前提。
     try:
         from .routers import call as call_router
         call_router.start()
@@ -143,65 +123,11 @@ async def _lifespan(app: FastAPI):
                             r.get("error"))
         except Exception:                   # noqa: BLE001
             log.warning("教师端服务启动异常（界面照常可用）")
-        # ★ 5.10：起内容服务，把题库整包发给学生（HTTP，19101 起顺延）。
-        #   ★ 与 5.4.0 删掉那个"19101 内容服务"**不是一回事**：
-        #     那次是"集中判分的配套"，学生端上课时逐题依赖它，它 accept 一断
-        #     全班评分就全失败（2026-12-10 事故）。现在它只在学生**开机那一刻**
-        #     被用到，上课后学生端不再碰它 —— 它挂了最多是这次开机没拉成，
-        #     判分与上报完全不受影响。独立性也做了：它在自己的线程里，
-        #     与 19100 上报通道互不影响。
-        try:
-            from src.teacher.content_service import ContentService
-            # ★ 6.4.3：发给学生的那份题，必须是**正在判分用的那份**。
-            #   原先只问 config.current_bank()，忽略了 --bank-root 指定的题库
-            #   （壳带自定义题库根目录启动时，内容服务会答"还没有题库"）。
-            #   bank_path 每次 load_bank 都刷新，换库 / 同步后自然跟着变。
-            def _bank_provider():
-                p = getattr(kstate.STATE, "bank_path", "") or ""
-                if p:
-                    from pathlib import Path as _P
-                    d = _P(p)
-                    if d.is_dir():
-                        return d
-                from src import config as _cfg
-                return _cfg.current_bank()
-
-            svc = ContentService(bank_dir_provider=_bank_provider)
-            port = svc.start()
-            kstate.STATE.content_service = svc
-            # 立刻在后台算一次版本并打包：老师还没上课、还没学生来拉的时候，
-            # 看板上就能显示"本堂课版本 xxxx"。以后整堂课都钉在这个版本上。
-            svc.warm_up()
-            log.info("内容服务已监听：%d（学生端开机从这里取题库）", port)
-        except Exception as e:              # noqa: BLE001
-            log.warning("内容服务启动失败：%s（学生端将用安装时的题库）", e)
-
-        # ★ 5.11：预热题库自带的评分模块（.judge/）。
-        #   首次加载要编译十来个文件、再跑几道题自检，几百毫秒到一两秒 ——
-        #   放在这里，别落在学生点「评分」的那一刻（全班会同时点）。
-        #   预热的结论不拦启动：自检不过就是回退内置评分，照常能判分。
-        try:
-            from src import judge_pkg
-            js = judge_pkg.warm_up()
-            if js.get("present"):
-                log.info("评分模块：%s — %s", js.get("engine"), js.get("msg"))
-        except Exception as e:              # noqa: BLE001
-            log.warning("评分模块预热失败（用内置评分）：%s", e)
-    # 说明：5.4.0 曾在此处注明"不再启动 19101 内容服务"，理由是它作为集中判分
-    # 的配套会让学生端上课时依赖它。5.10 重新引入的是一个**只服务开机同步**的
-    # 独立服务，学生上课后不再访问，判分与上报不经过它 —— 见上面那段注释。
+        # ★ 7.0：教师端不再起内容服务（19101）。题库与评分都在各自安装包里，
+        #   双端之间只剩 19100 的小信令（上报 / 签到 / 呼叫 / 下发）。
     try:
         yield
     finally:
-        # ★ 5.10：先停内容同步/内容服务，避免退出时线程还在写题库目录。
-        for _name in ("content_sync", "content_service"):
-            _obj = getattr(kstate.STATE, _name, None)
-            if _obj is not None:
-                try:
-                    _obj.stop()
-                except Exception:              # noqa: BLE001
-                    pass
-                setattr(kstate.STATE, _name, None)
         # ★ 先告诉教师端"我下线了"（学生端才发）：否则卡片要再挂 15 分钟在线。
         if mode == "student" and not offline:
             try:
@@ -362,7 +288,6 @@ def create_app(token: str = "", dev: bool = False) -> FastAPI:
     from .routers import health as health_router
     from .routers import profile as profile_router
     from .routers import pets as pets_router
-    from .routers import system_update as system_router
     from .routers import teacher as teacher_router
 
     app.include_router(health_router.router)
@@ -374,21 +299,8 @@ def create_app(token: str = "", dev: bool = False) -> FastAPI:
     app.include_router(call_router.router)
     app.include_router(teacher_router.router)
     app.include_router(pets_router.router)
-    app.include_router(system_router.router)
 
-    # --------------------------------------------------- 前端热更（6.4.1 M4）
-    # 存在外置界面目录时，把 dist 挂到 /ui：壳据此把窗口导航到本机端口，
-    # 前端就从"打进安装包的资源"变成"可随更新包替换的内容"。
-    # ★ 不改默认路径：目录不存在就什么都不挂，窗口照旧走打包资源（零风险）。
-    # ★ 只在本机回环上服务（内核只绑 127.0.0.1），且 /ui 是静态文件、不碰鉴权。
-    try:
-        from src import config as kconfig
-        web_dir = kconfig.user_dir() / "kernel" / "web"
-        if (web_dir / "index.html").is_file():
-            from fastapi.staticfiles import StaticFiles
-            app.mount("/ui", StaticFiles(directory=str(web_dir), html=True), name="ui")
-            log.info("外置界面已挂载：%s → /ui", web_dir)
-    except Exception as e:  # 挂载失败不能拖死内核：回退打包资源
-        log.warning("外置界面挂载失败（忽略，走内置）：%s", e)
+    # ★ 7.0：不再挂外置界面（6.4.1 M4 的 /ui 热更已下线）。
+    #   前端 dist 一律打进安装包，由壳从内置资源加载 —— 换界面 = 装新包。
 
     return app

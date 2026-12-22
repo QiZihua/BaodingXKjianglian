@@ -67,13 +67,6 @@ def _parse_args(argv=None):
                     help="教师端模式：学生端往这里上报的端口（0=协议默认 19100）")
     ap.add_argument("--offline", action="store_true",
                     help="离线版：关掉教师机发现/教室呼叫轮询/成绩上报，数据目录独立")
-    # ---------------- 6.4.1 更新包（不进 FastAPI，起服务之前就处理完退出） ----------------
-    ap.add_argument("--apply-update", default="", metavar="PKG",
-                    help="应用一个 .xkupd 更新包（内核+规则+前端），成功即退出")
-    ap.add_argument("--check", action="store_true", help="配合 --apply-update：只校验不落盘")
-    ap.add_argument("--entry", default="", help="配合 --apply-update：指定入口 teacher/student/teach/offline")
-    ap.add_argument("--drop-web", action="store_true",
-                    help="删掉外置界面（热更后白屏的自救），下次启动回内置界面")
     return ap.parse_args(argv)
 
 
@@ -190,20 +183,6 @@ def _watch_parent_stdin() -> None:
 
 def main(argv=None) -> int:
     args = _parse_args(argv)
-
-    # ★ 6.4.1：更新包 / 撤外置界面是**离线动作**，在起服务、挂练习盘之前就结束，
-    #   跑完直接 return —— 绝不能让"应用更新"顺手起一个内核、抢走 19100/19101。
-    if args.apply_update or args.drop_web:
-        from core import update as kupd
-        if args.drop_web:
-            print(kupd.drop_web(args.entry))
-            return 0
-        return kupd.cli(
-            [args.apply_update]
-            + (["--entry", args.entry] if args.entry else [])
-            + (["--bank-root", args.bank_root] if args.bank_root else [])
-            + (["--check"] if args.check else [])
-        )
 
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print("拒绝启动：内核只允许绑定本机回环地址（当前 %s）" % args.host,

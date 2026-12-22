@@ -214,12 +214,11 @@ conf.version = version;
 //   题库有 100 多个文件，这里直接扫目录生成映射，结构原样保留。
 // ★ 路径基准是 **src-tauri/**（tauri.conf.json 所在目录），
 //   题库在项目根 → 要上两级：../../题库（写 ../题库 会去找 desktop/题库）。
-// ★ 6.4.2：学生端**不再带题库**（"只留壳"）。
-//   学生端开机后从教师机 19101 整包取题库与规则（5.10 内容同步 + 6.4.1 更新包），
-//   身上带一份题库等于带一份永远过期的副本，还会掩盖"拉包失败"这种真故障 ——
-//   老师看到有题可做，其实是随包那份旧的。
-//   教师端 / 讲题端仍然带（教师机自己就是题库的家）。
-const NEEDS_BANK = mode !== "student";
+// ★ 7.0：**三个入口都带题库**（学生端也带）。
+//   6.4.2 起学生端"只留壳"、开机从教师机 19101 取题库；7.0 回退成
+//   "各自自带所有分发内容"，于是学生端安装包里必须有题库与转储，
+//   断网、没教师机也能出题 —— 这是 7.0 的核心承诺。
+//   代价：换题库要重装双端（同批安装包），换来的是没有常驻分发链路。
 const BANK_SRC = path.join(HERE, "..", "题库");   // 项目根的「题库」
 const BANK_REL = "题库";                            // 装到 $INSTDIR\题库（3.x 的位置）
 const resources = {};
@@ -235,8 +234,8 @@ function addBankFiles(dir, rel) {
     }
   }
 }
-if (NEEDS_BANK && fs.existsSync(BANK_SRC)) addBankFiles(BANK_SRC, "");
-else if (!NEEDS_BANK) console.log("      学生端：不打包题库 / 题库转储（远程内容服务）");
+if (fs.existsSync(BANK_SRC)) addBankFiles(BANK_SRC, "");
+else console.log("      ⚠ 项目根没有「题库」—— 打出来的包会「题库未加载」");
 
 // ---- 资源：随包题库转储（4.0 机房版必需）----
 // ★ 为什么单独加：机房只装 32 位 Office 2010，没有 64 位 Access 驱动，
@@ -247,7 +246,7 @@ else if (!NEEDS_BANK) console.log("      学生端：不打包题库 / 题库转
 //      里那条映射是**没用的** —— 打完一次就被 pack-conf 还原掉了。
 //   换题库后要重新生成：python tools/make_bank_cache.py
 const CACHE_SRC = path.join(HERE, "..", "data", "bankcache");
-if (NEEDS_BANK && fs.existsSync(CACHE_SRC)) {
+if (fs.existsSync(CACHE_SRC)) {
   for (const e of fs.readdirSync(CACHE_SRC, { withFileTypes: true })) {
     if (!e.isFile()) continue;
     const abs = path.join(CACHE_SRC, e.name);
@@ -258,7 +257,7 @@ if (NEEDS_BANK && fs.existsSync(CACHE_SRC)) {
     resources[src] = `data/bankcache/${e.name}`;
   }
   console.log("      题库转储：data/bankcache（免 Access 驱动）");
-} else if (NEEDS_BANK) {
+} else {
   console.log("      ⚠ 缺少 data/bankcache/question.cache.json —— 机房机器会「题库未加载」");
 }
 

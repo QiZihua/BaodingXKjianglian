@@ -102,6 +102,33 @@ def best_scores():
     return {qid: r for qid, r in rows}
 
 
+def wrong_book(limit=200):
+    """错题本：**历史最高得分率 < 1** 的题，按最近一次作答时间倒序。
+
+    离线版 2.0「基础闭环」需要它：学生在家自查"哪些题还没拿下"。
+    ★ 口径：不是"错一次记一辈子"——只要后来做到过满分，就自动离开错题本；
+      每道题只出现一行，带作答次数、最近一次得分、历史最高得分率。
+    """
+    with _lock:
+        con = _db()
+        rows = con.execute(
+            "WITH agg AS ("
+            "  SELECT qid, MAX(ts) AS last_ts, MAX(id) AS last_id, COUNT(*) AS tries,"
+            "         MAX(CASE WHEN total>0 THEN score*1.0/total ELSE 0 END) AS best"
+            "  FROM records GROUP BY qid)"
+            " SELECT a.qid, a.last_ts, a.tries, a.best,"
+            "        (SELECT subject FROM records r WHERE r.qid=a.qid"
+            "           ORDER BY r.ts DESC, r.id DESC LIMIT 1),"
+            "        (SELECT score FROM records r WHERE r.qid=a.qid"
+            "           ORDER BY r.ts DESC, r.id DESC LIMIT 1),"
+            "        (SELECT total FROM records r WHERE r.qid=a.qid"
+            "           ORDER BY r.ts DESC, r.id DESC LIMIT 1)"
+            " FROM agg a WHERE a.best < 1"
+            " ORDER BY a.last_ts DESC, a.last_id DESC LIMIT ?",
+            (int(limit),)).fetchall()
+    return rows
+
+
 def weak_points():
     """返回错误次数最多的判分算子（班级薄弱点）。"""
     with _lock:

@@ -304,3 +304,29 @@ def recent_records(limit: int = 8) -> dict:
         "items": items,
         "best": {str(k): round(float(v) * 100) for k, v in (best or {}).items()},
     }
+
+
+def wrong_book(limit: int = 200) -> dict:
+    """离线版 2.0：错题本（历史最高得分率 < 100% 的题）。
+
+    数据层在 `src/store.py:wrong_book`，这里只把元组翻译成前端字段，
+    口径与「最近记录」一致：score/total 是**最近一次**，best 是历史最高得分率。
+    """
+    from src import store
+    rows = store.wrong_book(limit=limit)
+    items = []
+    for r in rows or []:
+        try:
+            qid, last_ts, tries, best, subject, score, total = r[0], r[1], r[2], r[3], r[4], r[5], r[6]
+        except Exception:
+            continue
+        items.append({
+            "qid": int(qid or 0),
+            "subject": subject or "",
+            "tries": int(tries or 0),
+            "best": round(float(best or 0) * 100),
+            "score": float(score or 0),
+            "total": float(total or 0),
+            "ts": int(last_ts or 0),
+        })
+    return {"count": len(items), "items": items}

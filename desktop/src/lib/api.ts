@@ -350,6 +350,8 @@ export const api = {
     post<TaskInfo>("/api/exam/grade", { qid, answer, used_hint: !!usedHint }),
   task: (id: string) => request<TaskInfo>(`/api/tasks/${id}`),
   records: (limit = 8) => request<Records>("/api/records?limit=" + limit),
+  /** 7.0 离线版「错题本」：历史最高得分率 < 100% 的题（做到满分就自动离开）。 */
+  wrongBook: (limit = 200) => request<WrongBook>("/api/records/wrong?limit=" + limit),
   /** 离线版「导出本机成绩」：返回成绩包 JSON（与教师端导入接口互认）。 */
   exportRecords: () => post<{ records: unknown[] }>("/api/exam/export", {}),
   /** 5.0.1 授课进度 */
@@ -441,6 +443,8 @@ export const teachApi: typeof api = {
     teachPost<TaskInfo>("/api/exam/grade", { qid, answer, used_hint: !!usedHint }),
   task: (id: string) => teachReq<TaskInfo>(`/api/tasks/${id}`),
   records: (limit = 8) => teachReq<Records>("/api/records?limit=" + limit),
+  // 只为满足 typeof api 的类型契约；讲题端不显示错题本。
+  wrongBook: (limit = 200) => teachReq<WrongBook>("/api/records/wrong?limit=" + limit),
   // 只为满足 typeof api 的类型契约；讲题端不会调用导出。
   exportRecords: () => teachPost<{ records: unknown[] }>("/api/exam/export", {}),
   teachProgress: (klass: string) => teachReq<TeachProgress | null>(
@@ -580,6 +584,19 @@ export type Records = {
   items: RecordItem[];
   best: Record<string, number>;
 };
+
+/** 错题本一行（7.0 离线版）：score/total 是最近一次，best 是历史最高得分率（整数 %） */
+export type WrongItem = {
+  qid: number;
+  subject: string;
+  tries: number;
+  best: number;
+  score: number;
+  total: number;
+  ts: number;
+};
+
+export type WrongBook = { count: number; items: WrongItem[] };
 
 /* ----------------------------- 身份 / 求指教 / 关于 ----------------------------- */
 

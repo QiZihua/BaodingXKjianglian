@@ -157,10 +157,6 @@ export default function StudentsPage({
     return "grid";
   });
   const [sort, setSort] = useState<SortKey>("seat");
-  /* ★ 5.10：题库版本与本堂课不一致的机位（键 = 班级\0姓名）。
-     只在真不一致时进这个集合；教师端版本还没算出来时内核返回空集，
-     绝不在老师面前虚报一排"未同步"。 */
-  const [staleKeys, setStaleKeys] = useState<Set<string>>(() => new Set());
   /* 名单抽屉（5.5.0：原「名单」一级页签降级为工具条上的一个按钮） */
   const [rosterOpen, setRosterOpen] = useState(false);
   const [onlyOnline, setOnlyOnline] = useState(false);
@@ -254,30 +250,6 @@ export default function StudentsPage({
         setGroupMode(false);
       }
     })();
-  }, []);
-
-  /* ★ 5.10：每 15 秒问一次"哪些机器的题库版本和本堂课不一样"。
-     版本几乎只在开机那一刻变，没必要跟着 5 秒的成绩轮询一起跑。 */
-  useEffect(() => {
-    let stop = false;
-    const tick = async () => {
-      try {
-        const r = await teacherApi.contentState();
-        if (stop) return;
-        const set = new Set<string>();
-        for (const it of r.items || []) {
-          if (it.state === "old") set.add(`${it.klass}\u0000${it.student}`);
-        }
-        setStaleKeys(set);
-      } catch {
-        /* 老内核没有这个接口 → 全部按已同步处理，不标角标 */
-      }
-      if (!stop) window.setTimeout(tick, 15000);
-    };
-    void tick();
-    return () => {
-      stop = true;
-    };
   }, []);
 
   /* WS 实时同步：别的端改了开关，本端立刻跟上（自己的操作会经内核广播回来，幂等） */
@@ -536,12 +508,8 @@ export default function StudentsPage({
     return arr;
   }, [students, onlyOnline, onlyBelow, goal, sort, assignFilter]);
 
-  /* ★ 5.10：只给"要渲染的那一份"打「未同步」标记，不动 students 本体 ——
-     过滤/排序/分组都还用原来那份，避免把标记混进业务计算里。 */
-  const listView = useMemo(
-    () => list.map((s) => (staleKeys.has(keyOf(s)) ? { ...s, stale: true } : s)),
-    [list, staleKeys],
-  );
+  /* ★ 7.0：题库随安装包自带，不再有「未同步」机位标记，渲染直接吃 list。 */
+  const listView = list;
 
   /* ---------------------------------------------------------------
      新提交高亮（定稿：浅蓝底 1.6s 回到白色）

@@ -367,7 +367,7 @@ function MainApp() {
     return (
       <BootIntro
         exiting={intro.exiting && ready && !blocked}
-        percent={boot?.content ? boot.content.percent : null}
+        percent={null}
         stage={waitStage}
         detail={waitDetail}
       />
@@ -433,72 +433,26 @@ function useBootGate(enabled: boolean, holdMs: number, endMs: number) {
 }
 
 /* ------------------------------------------------------------------
-   5.10 启动同步进度
+   开机进度（7.0）
 
-   内核在后台线程里找教师端、拉整包题库；前端只读它的状态，不改写。
-   状态字段与 src/content_sync.py 的 status() 一一对应。
+   题库随安装包自带，开机没有"找教师端 / 拉整包"这一步：只等内核把本机
+   `题库\` 读出来。字段与 core/routers/boot.py 一一对应。
    ------------------------------------------------------------------ */
 type BootProgress = {
   ok: boolean;
   mode: string;
   offline: boolean;
-  bank: { loaded: boolean; status?: string; name?: string; total?: number };
-  content: null | {
-    phase: string;
-    percent: number;
-    done: boolean;
-    degraded?: boolean;
-    message?: string;
-    teacher?: string;
-    port_ok?: boolean;
-    attempts?: number;
-    waited_ms?: number;
-    remote?: string;
-  };
+  bank: { loaded: boolean; status?: string; name?: string; total?: number; message?: string };
   ready: boolean;
 };
 
-/* 只报"用户能判断的信息"：在找谁、找没找到、等了多久、试了几次。
-   刻意不给「跳过/先用旧题库」入口 —— 用过期题库上课比多等一会儿更糟。 */
 function bootStageText(b: BootProgress): string {
-  const c = b.content;
-  if (!c) return b.bank.loaded ? "正在进入课堂…" : "正在载入题目…";
-  switch (c.phase) {
-    case "idle":
-      return "正在准备课堂内容…";
-    case "discover":
-      return "正在查找教师端…";
-    case "waiting":
-      return "正在等待教师端上线…";
-    case "manifest":
-      return "正在检查题目版本…";
-    case "download":
-      return `正在下载题目 ${c.percent ?? 0}%`;
-    case "unpack":
-      return "正在更新题目…";
-    case "reload":
-      return "正在载入题目…";
-    case "error":
-      return "更新没成功，稍后自动重试…";
-    default:
-      return c.message || "正在准备题目…";
-  }
+  return b.bank.loaded ? "正在进入课堂…" : "正在载入题目…";
 }
 
 function bootDetailText(b: BootProgress): string {
-  const c = b.content;
-  if (!c) return "";
-  const bits: string[] = [];
-  if (c.teacher) {
-    bits.push("教师机 " + c.teacher);
-    bits.push(c.port_ok ? "已连上" : "连上了，但内容服务没响应");
-  } else {
-    bits.push("暂未连上教师端");
-  }
-  bits.push("已等 " + Math.max(0, Math.round((c.waited_ms ?? 0) / 1000)) + " 秒");
-  if (c.attempts) bits.push("第 " + c.attempts + " 次尝试");
-  bits.push("请联系老师确认教师端已开课");
-  return bits.join(" · ");
+  if (b.bank.loaded) return "";
+  return b.bank.message || "库里没读到题目：请确认安装目录下的「题库」文件夹完整，或联系老师重新安装。";
 }
 
 /* ------------------------------------------------------------------

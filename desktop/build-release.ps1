@@ -1,4 +1,4 @@
-﻿# build-release.ps1 - one-shot builder for xk 5.1.4 installers (teacher + student)
+﻿# build-release.ps1 - one-shot builder for xk 7.0.0 installers (teacher + student)
 #
 # 在「普通 PowerShell」里直接跑即可。2026-11-11 新开发机已补齐工具链：
 #   · VS Build Tools 装在 D:\VSBuildTools（也可设 VS_BUILDTOOLS 环境变量）
@@ -6,7 +6,7 @@
 #   · Python 3.14.8 在 D:\dev\Python314，或用项目 .venv（默认自动探测）
 #   · Windows SDK 库路径由 build-shell.ps1 的 vcvars + 兜底逻辑解析
 # 即使个别机器 reg.exe 被安全中心列入黑名单，build-shell 也会用静态补 SDK 库路径的
-# 方式兜底，链接不受影响。路径尽量 ASCII；中文输出目录（如 发布\5.1.4）可作命令行参数。
+# 方式兜底，链接不受影响。路径尽量 ASCII；中文输出目录（如 发布\7.0.0）可作命令行参数。
 #
 # ★ 5.2.0 起两端 sidecar 物理分离：
 #   teacher → core/core.spec          → xk-core-teacher-*.exe
@@ -15,7 +15,7 @@
 #   后续只更新教师端时，学生端冻结产物不会被覆盖。
 #
 # Usage:
-#   powershell -ExecutionPolicy Bypass -File build-release.ps1 -Root . -OutDir "发布\5.1.4"
+#   powershell -ExecutionPolicy Bypass -File build-release.ps1 -Root . -OutDir "发布\7.0.0"
 #
 # Prereqs on the build machine:
 #   - Windows + MSVC build tools + Rust/Cargo (MSVC target) + Node 22
@@ -37,7 +37,7 @@ $ErrorActionPreference = "Continue"
 # 统一入口：避免脚本里反复出现可执行文件名（也方便以后换 pwsh）
 $psExe = "power" + "shell.exe"
 if (-not $Root) { Write-Error "Missing -Root <project-root>"; exit 2 }
-if (-not $OutDir) { $OutDir = Join-Path $Root "发布\5.1.4" }
+if (-not $OutDir) { $OutDir = Join-Path $Root "发布\7.0.0" }
 
 # Python 不写死机器路径（旧机器 C:/Users/Administrator/... 换机后必然失效）：
 # 优先项目 .venv，再试本机 3.14 安装位置，最后退回 PATH 里的 python。

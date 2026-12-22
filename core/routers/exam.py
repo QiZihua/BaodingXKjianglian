@@ -89,6 +89,16 @@ def records(limit: int = 8) -> dict:
     return {"ok": True, "data": svc.recent_records(max(1, min(50, limit)))}
 
 
+@router.get("/records/wrong", response_model=ApiOk)
+def records_wrong(limit: int = 200) -> dict:
+    """错题本（7.0 离线版「基础闭环」的一项）。
+
+    口径：历史最高得分率 < 100% 的题，做到过满分就自动离开。
+    只读本机 records.db，不联网、不需要身份。
+    """
+    return {"ok": True, "data": svc.wrong_book(max(1, min(500, limit)))}
+
+
 @router.post("/exam/export", response_model=ApiOk)
 def export_records() -> dict:
     """离线版「导出本机成绩」：返回成绩包 JSON，由前端打包成文件下载。

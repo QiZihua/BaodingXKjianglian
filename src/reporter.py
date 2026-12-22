@@ -612,18 +612,12 @@ def ping():
 # 教室呼叫（学生端）
 # ==========================================================================
 def content_version() -> str:
-    """本机开机同步到的题库版本（30 秒缓存；没同步过返回空串）。"""
-    global _cver, _cver_ts
-    now = time.time()
-    if _cver_ts and now - _cver_ts < 30:
-        return _cver
-    try:
-        from src import content_sync
-        _cver = content_sync.local_version()
-    except Exception:            # noqa: BLE001
-        _cver = ""
-    _cver_ts = now
-    return _cver
+    """保留接口：7.0 起题库随包自带、无开机同步版本，恒返回空串。
+
+    上报信封里仍带这个键（教师端老代码会读），只是永远为空 —— 换了签名
+    会让 3.x/6.x 的学生端与 7.0 教师端混跑时字段错位。
+    """
+    return ""
 
 
 def _me(kind):
