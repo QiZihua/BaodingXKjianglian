@@ -5,6 +5,10 @@
   2. 术语用 Office 2010 中文版真实按钮名（如「填充颜色」「自动换行」「效果选项」「分隔线」）；
   3. 一个评分点只给一条可照做的路径，不再出现「图片 / 横排文本框」这种两条路混写。
 
+优先级：``hints_review.json``（2026-12-22 人工逐条校验结论，key = ``<题号>#<第几点>``）
+> ``OVERRIDE``（脚本内个别硬骨头）> 各学科术语表 / 关键词规则。
+题库 ``hints.json`` 不入 git，这两个文件才是提示口径的唯一真源；改动后重跑 ``--write`` 复算。
+
 用法：
   python tools/fix_hints_2010.py            # 预演，打印未覆盖项与变更统计
   python tools/fix_hints_2010.py --write    # 写回 hints.json
@@ -17,6 +21,24 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 HINTS = ROOT / "题库" / "2026保定信息技术全抽题库" / "hints.json"
+REVIEW_FILE = Path(__file__).with_name("hints_review.json")
+
+
+def _load_review() -> dict:
+    """读人工校验结论；缺文件 / 损坏时退化为只用术语表，不阻断。"""
+    try:
+        data = json.loads(REVIEW_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    out: dict[str, str] = {}
+    for key, txt in (data.get("by_point") or {}).items():
+        txt = str(txt or "").strip()
+        if txt:
+            out[str(key).strip()] = txt
+    return out
+
+
+REVIEW = _load_review()
 
 # ---------------------------------------------------------------- Word（03）
 WORD = {
@@ -215,6 +237,9 @@ OVERRIDE = {
 
 
 def pick(qid: str, idx: int, target: str) -> str | None:
+    hit = REVIEW.get(f"{qid}#{idx}")          # 人工校验结论最优先
+    if hit:
+        return hit
     if (qid, idx) in OVERRIDE:
         return OVERRIDE[(qid, idx)]
     if qid.startswith("03"):
@@ -240,8 +265,11 @@ def main() -> int:
     missing: list[tuple[str, int, str]] = []
     changed = 0
     rows: list[tuple[str, int, str, str, str]] = []
+    used_review: set[str] = set()
     for qid in sorted(qs):
         for i, p in enumerate(qs[qid]["points"], 1):
+            if f"{qid}#{i}" in REVIEW:
+                used_review.add(f"{qid}#{i}")
             new = pick(qid, i, p["target"])
             if new is None:
                 missing.append((qid, i, p["target"]))
@@ -258,6 +286,8 @@ def main() -> int:
             print(f"  {qid} #{i}  {t}")
         return 1
     print(f"共 {sum(len(v['points']) for v in qs.values())} 条，变化 {changed} 条")
+    dead = sorted(set(REVIEW) - used_review)
+    print(f"人工校验结论命中 {len(used_review)}/{len(REVIEW)} 条" + (f"，未命中 {dead}" if dead else ""))
     for qid, i, t, old, new in rows:
         print(f"{qid}#{i} [{t}]\n  旧: {old}\n  新: {new}")
     if write:
