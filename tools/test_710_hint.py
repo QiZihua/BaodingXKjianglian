@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import tempfile
 import time
@@ -243,6 +244,43 @@ def test_assign_ts_float() -> None:
         check("题号原样返回", ok.data.ids == [6101, 6102], str(ok.data.ids))
 
 
+# --------------------------------------------- ⑥ 提示窗版式（7.0.2 现场缺陷）
+def test_hint_window_layout() -> None:
+    """7.0.1 学生装完报告「提示打开还是占位图」，根因是**图标漏写尺寸类**：
+
+    ``HintRow`` 里 ``<ChevIcon className="shrink-0 text-ink-faint" />`` 把组件内
+    默认的 ``h-3.5 w-3.5`` 整段覆盖掉了，svg 没有 width/height 属性就按 300×150
+    撑满整行 —— 屏幕上就是一张巨大的灰箭头，目标文字被挤成竖排，看着像"没内容"。
+
+    这条守卫盯两件事：组件里的 svg 必须有 width/height 兜底；调用点一旦传
+    className 就必须自带 h-/w- 尺寸类。以后再抄一个漏尺寸的图标进来会红。
+    """
+    p = ROOT / "desktop" / "src" / "components" / "HintWindow.tsx"
+    check("提示窗组件在", p.exists(), str(p))
+    if not p.exists():
+        return
+    src = p.read_text(encoding="utf-8")
+
+    # ① 每个 <svg ...> 都要有 width= 与 height= 兜底
+    svgs = re.findall(r"<svg[\s\S]*?>", src)
+    naked = [s.splitlines()[0] for s in svgs
+             if "width=" not in s or "height=" not in s]
+    check("图标 svg 都有 width/height 兜底", not naked,
+          "%d 个 svg，缺兜底 %d" % (len(svgs), len(naked)))
+
+    # ② 图标调用点传了 className 就必须带 h-/w-
+    bad = []
+    for name in ("ChevIcon", "BulbIcon"):
+        for cls in re.findall(r"<%s[^>]*className=\"([^\"]*)\"" % name, src):
+            if not (re.search(r"\bh-\S", cls) and re.search(r"\bw-\S", cls)):
+                bad.append("%s: %s" % (name, cls))
+    check("图标调用点的 className 自带尺寸", not bad, str(bad))
+
+    # ③ 空态两句必须是「两种意思」，不能都写成没内容
+    check("提示窗有缺内容与缺路径两种空态",
+          "在主窗口选一道题" in src and "本题没有可展开的路径提示" in src)
+
+
 def main() -> int:
     print("7.0.1 操作提示 / 诊断包相关口径")
     qs = test_hints_file()
@@ -251,6 +289,7 @@ def main() -> int:
     test_hint_no_egg()
     test_teacher_hint_visible()
     test_assign_ts_float()
+    test_hint_window_layout()
     if FAILED:
         print("\nFAILED: %s" % ", ".join(FAILED))
         return 1

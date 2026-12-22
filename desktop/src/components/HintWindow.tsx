@@ -19,10 +19,39 @@ import { subjColor } from "@/lib/subject";
 
 const POLL_MS = 250;
 
+/* 设计稿评审 / 浏览器自检钩子：?hint=1&demo=1 时用这份示例卡渲染。
+   Tauri 壳开的提示窗 URL 不带参数，所以真实链路永远走不到这里；
+   加它的理由与 App.tsx 的 ?egg=mock、?report=mock 一样 —— 改版式时要能在
+   浏览器里直接看提示卡长什么样，不必每次装包到机房里点一遍。 */
+const DEMO_Q: HintQuestion = {
+  id: 502004,
+  kind: "Excel",
+  title: "Excel 第 502004 题",
+  type: "excel",
+  hints: [
+    { target: "1月销量列填充红色", pnt: 2, path_hint: "选中 C3:C10 → 开始选项卡 → 填充颜色 → 红色" },
+    { target: "总计列用 SUM 求和", pnt: 4, path_hint: "选中 F2 → 输入 =SUM(C2:E2) → 回车 → 拖填充柄到 F10" },
+  ],
+};
+
+/** 是否要渲染评审示例卡（仅浏览器 URL 钩子，壳内恒为 false） */
+function demoWanted(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return new URLSearchParams(window.location.search).get("demo") === "1";
+  } catch {
+    return false;
+  }
+}
+
 function BulbIcon({ className }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"
+      /* width/height 是兜底：调用方传了 className 就整段替换默认类，
+         漏写尺寸会让 svg 按 300×150 撑满整行（7.0.1 提示窗的「大箭头」事故）。 */
+      width={16}
+      height={16}
       className={className ?? "h-4 w-4"}
       fill="none"
       stroke="currentColor"
@@ -42,6 +71,9 @@ function ChevIcon({ open, className }: { open: boolean; className?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"
+      /* 同上：属性兜底 14×14，漏写尺寸类也不会撑成一张「占位图」 */
+      width={14}
+      height={14}
       className={className ?? "h-3.5 w-3.5"}
       fill="none"
       stroke="currentColor"
@@ -106,7 +138,7 @@ function HintRow({
             {hint.pnt} 分
           </span>
         ) : null}
-        <ChevIcon open={open} className="shrink-0 text-ink-faint" />
+        <ChevIcon open={open} className="h-3.5 w-3.5 shrink-0 text-ink-faint" />
       </button>
       {open ? (
         <div className="px-2.5 pb-2.5 pl-[42px]">
@@ -127,7 +159,7 @@ function HintRow({
 }
 
 export default function HintWindow() {
-  const [q, setQ] = useState<HintQuestion | null>(
+  const [rawQ, setQ] = useState<HintQuestion | null>(
     typeof window !== "undefined" ? (window.__XK_HINT_Q__ ?? null) : null,
   );
   const [open, setOpen] = useState<Set<number>>(new Set());
@@ -143,6 +175,9 @@ export default function HintWindow() {
     }, POLL_MS);
     return () => window.clearInterval(t);
   }, []);
+
+  /* 壳没推内容时才用评审示例卡（真实链路里 rawQ 一定有值） */
+  const q = rawQ ?? (demoWanted() ? DEMO_Q : null);
 
   /* 换题 → 折叠状态重置 */
   useEffect(() => {
