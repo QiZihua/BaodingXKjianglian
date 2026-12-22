@@ -311,6 +311,37 @@ def pet_award_points(_db, klass, student, amount, ref_id, detail=None) -> int:
     return amount
 
 
+def _replay(_db, kind, ref):
+    """幂等回放：同一个 ref 已经入过账，就把上次的结果原样取回来。
+
+    ★ 7.0.5：Student→教师机走 TCP，教师机写库持一把锁时 6 秒也可能不够，
+      回包一丢学生就会再点一次。draw / buy 早就有 reqId，train / upgrade /
+      open_egg / inherit / grant 原来用随机 uuid 当 ref_id，等于没有幂等键 ——
+      重试一次就多扣一次星、多开一颗蛋。现在这些操作都把 reqId 带进来，
+      命中已有流水就返回 ``duplicate``（detail 里存着上次的成功/失败与属性），
+      前端照旧渲染"这一次的结果"，学生看到的是同一次操作。
+    """
+    try:
+        row = _db.q.execute(
+            "SELECT detail FROM pet_ledger WHERE kind=? AND ref_id=?",
+            (kind, ref)).fetchone()
+    except Exception:                    # noqa: BLE001  回放只是补救，不能挡主流程
+        return None
+    if not row:
+        return None
+    try:
+        out = json.loads(row[0] or "{}")
+    except Exception:                    # noqa: BLE001
+        out = {}
+    if not isinstance(out, dict):
+        out = {}
+    out["ok"] = True
+    # 注意键名：别用 duplicate —— open_egg 的 detail 里 duplicate 表示
+    # "抽到已有的宠物、转成碎片"，跟"重复请求"是两件事，覆盖会让前端误报。
+    out["replay"] = True
+    return out
+
+
 def _roll_rarity(rates: dict) -> str:
     r = random.random()
     acc = 0.0
@@ -457,14 +488,24 @@ def pet_draw_free(_db, klass, student, ref="") -> dict:
     return out
 
 
-def pet_open_egg(_db, klass, student, seat_no=0) -> dict:
-    """开蛋：必出宠物；稀有度 roll 后档内均匀。重复转碎片。"""
+def pet_open_egg(_db, klass, student, seat_no=0, ref="") -> dict:
+    """开蛋：必出宠物；稀有度 roll 后档内均匀。重复转碎片。
+
+    ★ 7.0.5：``ref`` 幂等（以前每次随机 uuid，6 秒超时重试会再开一颗蛋）。
+    """
     student = str(student or "").strip()
     if not student:
         return {"ok": False, "error": "EMPTY"}
-    ref = "egg:%s" % uuid.uuid4().hex
+    ref = "egg:%s:%s" % (ref or uuid.uuid4().hex, student)
     cfg = pet_config(_db)
     with _db._lock:
+        again = _replay(_db, "open_egg", ref)
+        if again:
+            pet_id = str(again.get("petId") or "")
+            again["name"] = name_of(pet_id) if pet_id else ""
+            again["celebrate"] = None      # 祝贺只弹一次
+            again["wallet"] = pet_wallet(_db, klass, student)
+            return again
         _ensure_wallet(_db, klass, student)
         row = _db.con.execute(
             "SELECT eggs FROM pet_wallet WHERE klass=? AND student=?",
@@ -517,14 +558,23 @@ def _pet_row(_db, klass, student, pet_id):
         (klass or "", student, pet_id)).fetchone()
 
 
-def pet_train(_db, klass, student, pet_id, mode="specific", attr="attr_int") -> dict:
-    """培养：5 积分指定必成 / 1 积分随机 20%。"""
+def pet_train(_db, klass, student, pet_id, mode="specific", attr="attr_int",
+              ref="") -> dict:
+    """培养：指定 2★ 必成 / 随机 1★·20%。
+
+    ★ 7.0.5：``ref`` 是学生端一次点击的请求号，重试不会重复扣星。
+    """
     student = str(student or "").strip()
     pet_id = str(pet_id or "").strip()
     cfg = pet_config(_db)
     cost = int(cfg["train_cost_specific"] if mode == "specific" else cfg["train_cost_random"])
-    ref = "train:%s" % uuid.uuid4().hex
+    ref = "train:%s:%s" % (ref or uuid.uuid4().hex, student)
     with _db._lock:
+        again = _replay(_db, "train", ref)
+        if again:
+            again["pet"] = _pet_info(_db, klass, student, pet_id)
+            again["wallet"] = pet_wallet(_db, klass, student)
+            return again
         row = _pet_row(_db, klass, student, pet_id)
         if not row:
             return {"ok": False, "error": "NO_PET"}
@@ -577,14 +627,23 @@ def _pet_info(_db, klass, student, pet_id):
             "attrAgi": int(row[3] or 1), "attrCap": 10 + (lv - 1) * cap_step}
 
 
-def pet_upgrade(_db, klass, student, pet_id, mode="sure", seat_no=0) -> dict:
-    """升级：三属性满值开放；10 必成 / 5 概率 30%。"""
+def pet_upgrade(_db, klass, student, pet_id, mode="sure", seat_no=0, ref="") -> dict:
+    """升级：三属性满值开放；10 必成 / 5 概率 30%。
+
+    ★ 7.0.5：``ref`` 同上，超时重试只会回放上一次的结果，不重复扣星。
+    """
     student = str(student or "").strip()
     pet_id = str(pet_id or "").strip()
     cfg = pet_config(_db)
     cost = int(cfg["upgrade_cost_sure"] if mode == "sure" else cfg["upgrade_cost_chance"])
-    ref = "upgrade:%s" % uuid.uuid4().hex
+    ref = "upgrade:%s:%s" % (ref or uuid.uuid4().hex, student)
     with _db._lock:
+        again = _replay(_db, "upgrade", ref)
+        if again:
+            again["pet"] = _pet_info(_db, klass, student, pet_id)
+            again["wallet"] = pet_wallet(_db, klass, student)
+            again["celebrate"] = None      # 祝贺只弹一次，回放不再弹
+            return again
         row = _pet_row(_db, klass, student, pet_id)
         if not row:
             return {"ok": False, "error": "NO_PET"}
@@ -647,7 +706,12 @@ def pet_equip(_db, klass, student, pet_id) -> dict:
 # 避免已投入的培养白费；源 A 属性回退 1/1/1、等级保留，防一份投入养两只。
 # 不扣星、不触发全班祝贺，只写 pet_ledger(kind="inherit") 留痕。
 # ---------------------------------------------------------------------------
-def pet_inherit(_db, klass, student, from_pet_id, to_pet_id) -> dict:
+def pet_inherit(_db, klass, student, from_pet_id, to_pet_id, ref="") -> dict:
+    """培养继承：源属性归 1、目标按 80% 取高。
+
+    ★ 7.0.5：``ref`` 幂等。重复继承本来就会被 ``NO_PROGRESS`` 挡住（源已归 1），
+      但那条兜底依赖"源属性真的归 1"；有幂等键后语义直白，也不再白写一条流水。
+    """
     student = str(student or "").strip()
     src = str(from_pet_id or "").strip()
     dst = str(to_pet_id or "").strip()
@@ -657,8 +721,13 @@ def pet_inherit(_db, klass, student, from_pet_id, to_pet_id) -> dict:
         return {"ok": False, "error": "SAME_PET"}
     cfg = pet_config(_db)
     step = int(cfg["attr_cap_step"])
-    ref = "inherit:%s" % uuid.uuid4().hex
+    ref = "inherit:%s:%s" % (ref or uuid.uuid4().hex, student)
     with _db._lock:
+        again = _replay(_db, "inherit", ref)
+        if again:
+            again["pet"] = _pet_info(_db, klass, student, dst)
+            again["wallet"] = pet_wallet(_db, klass, student)
+            return again
         a = _pet_row(_db, klass, student, src)
         b = _pet_row(_db, klass, student, dst)
         if not a or not b:
@@ -697,8 +766,12 @@ def pet_inherit(_db, klass, student, from_pet_id, to_pet_id) -> dict:
 
 
 def pet_grant(_db, klass, student, kind, amount=0, pet_id="", operator="teacher",
-              reason="") -> dict:
-    """教师补偿：积分 / 碎片 / 蛋 / 指定宠物。"""
+              reason="", ref="") -> dict:
+    """教师补偿：积分 / 碎片 / 蛋 / 指定宠物。
+
+    ★ 7.0.5：``ref`` 是教师端点「发放」那一次的批次号。以前每次随机 uuid，
+      重复提交（网络重发、绕过前端防抖）会重复入账。
+    """
     student = str(student or "").strip()
     if not student:
         return {"ok": False, "error": "EMPTY"}
@@ -709,8 +782,12 @@ def pet_grant(_db, klass, student, kind, amount=0, pet_id="", operator="teacher"
         return {"ok": False, "error": "BAD_AMOUNT"}
     if amount < 0 or amount > 100000:
         return {"ok": False, "error": "BAD_AMOUNT"}
-    ref = "grant:%s" % uuid.uuid4().hex
+    ref = "grant:%s:%s" % (ref or uuid.uuid4().hex, student)
     with _db._lock:
+        again = _replay(_db, "grant", ref)
+        if again:
+            again["wallet"] = pet_wallet(_db, klass, student)
+            return again
         _ensure_wallet(_db, klass, student)
         dpts = dshards = deggs = 0
         if kind == "points":

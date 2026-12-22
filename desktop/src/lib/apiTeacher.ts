@@ -296,6 +296,8 @@ export type TeacherRewardSendBody = {
   petId?: string;
   /** 发送记录按班级筛选用；课中后端会强制本堂班级 */
   klass?: string;
+  /** ★ 7.0.5：本次发送的请求号。同一 reqId 重发只入账一次（后端据它派生批次号）。 */
+  reqId?: string;
 };
 
 export type TeacherRewardSendResult = {
@@ -308,6 +310,8 @@ export type TeacherRewardSendResult = {
   walletOk?: number;
   /** 钱包失败的逐条原因 —— 后端不再静默吞异常 */
   walletFailed?: { student: string; reason: string }[];
+  /** ★ 7.0.5：同一 reqId 重复提交，后端未再发放（sent=0） */
+  duplicate?: boolean;
 };
 
 /** 按批次聚合的一条发送记录（已拆开来自学生回执 done=true） */

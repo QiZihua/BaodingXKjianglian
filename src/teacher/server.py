@@ -80,7 +80,9 @@ class TeacherServer:
                       "report_errors": 0, "report_duplicates": 0,
                       # P0-3：鉴权计数。unsigned = 旧版学生端无票据灰度放行，
                       # auth_reject = 伪造/错票据被拒，auth_ok = 校验通过
-                      "unsigned": 0, "auth_ok": 0, "auth_reject": 0}
+                      "unsigned": 0, "auth_ok": 0, "auth_reject": 0,
+                      # ★ 7.0.5：老学生端（摘要不含用时/提示标志）通过计数
+                      "legacy_sig": 0}
         # 19100 会话票据的私有密钥（只存教师机，不下发）。密钥文件持久化，
         # 教师端重启后学生端待发队列里的旧报文仍能验签补发。
         self.auth_secret = auth_session.load_or_create_secret(
@@ -279,13 +281,26 @@ class TeacherServer:
         # 摘要覆盖报文字段：改分 / 改操作会被发现
         fields = (auth_session.report_fields(msg) if kind == "report"
                   else auth_session.pet_fields(msg))
-        if not auth_session.verify(info.get("salt"), fields, msg.get("sig")):
-            self.stats["auth_reject"] += 1
-            diaglog.log("auth_reject",
-                        "reason=signature kind=%s ip=%s rid=%s" % (kind, ip, rid))
-            return False
-        self.stats["auth_ok"] += 1
-        return True
+        if auth_session.verify(info.get("salt"), fields, msg.get("sig")):
+            self.stats["auth_ok"] += 1
+            return True
+        # ★ 7.0.5：老学生端（≤7.0.4）的摘要不含「用时 / 是否用过提示」。
+        #   成绩照收 —— 老师只升教师端时全班不能因此交不上卷；但那道题的
+        #   用时与提示标志不可信，标记后 db.add 不给彩蛋星（宁可不给，也不
+        #   让"改两个字段白拿星"继续成立）。
+        if kind == "report" and auth_session.verify(
+                info.get("salt"), auth_session.report_fields_legacy(msg),
+                msg.get("sig")):
+            msg["_sig_legacy"] = True
+            self.stats["legacy_sig"] += 1
+            diaglog.log("legacy_sig", "ip=%s rid=%s qid=%s" %
+                        (ip, msg.get("rid"), msg.get("qid")))
+            self.stats["auth_ok"] += 1
+            return True
+        self.stats["auth_reject"] += 1
+        diaglog.log("auth_reject",
+                    "reason=signature kind=%s ip=%s rid=%s" % (kind, ip, rid))
+        return False
 
     @staticmethod
     def _reasonable_report(msg):
@@ -903,19 +918,23 @@ class TeacherServer:
                     str(msg.get("pay") or "stars"),
                     str(msg.get("reqId") or ""))
             elif action == "open_egg":
+                # ★ 7.0.5：带 reqId 幂等，超时重试不会多开一颗蛋
                 result = await asyncio.to_thread(
-                    self.db.pet_open_egg, klass, student, seat_no)
+                    self.db.pet_open_egg, klass, student, seat_no,
+                    str(msg.get("reqId") or ""))
             elif action == "train":
                 result = await asyncio.to_thread(
                     self.db.pet_train, klass, student,
                     str(msg.get("petId") or ""),
                     str(msg.get("mode") or "specific"),
-                    str(msg.get("attr") or "attr_int"))
+                    str(msg.get("attr") or "attr_int"),
+                    str(msg.get("reqId") or ""))
             elif action == "upgrade":
                 result = await asyncio.to_thread(
                     self.db.pet_upgrade, klass, student,
                     str(msg.get("petId") or ""),
-                    str(msg.get("mode") or "sure"), seat_no)
+                    str(msg.get("mode") or "sure"), seat_no,
+                    str(msg.get("reqId") or ""))
             elif action == "equip":
                 result = await asyncio.to_thread(
                     self.db.pet_equip, klass, student,
@@ -924,7 +943,8 @@ class TeacherServer:
                 result = await asyncio.to_thread(
                     self.db.pet_inherit, klass, student,
                     str(msg.get("fromPetId") or ""),
-                    str(msg.get("toPetId") or ""))
+                    str(msg.get("toPetId") or ""),
+                    str(msg.get("reqId") or ""))
             elif action == "claim_task":
                 # ★ 5.6.0 课堂任务领奖（幂等：重复领取返回 duplicate，不重复发）
                 result = await asyncio.to_thread(

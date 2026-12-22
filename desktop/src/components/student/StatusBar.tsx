@@ -4,9 +4,7 @@
  * 题库与内核版本。单独成组件的原因不是它复杂，而是它读的东西很杂
  * （身份 / 连接 / 积分 / 下发 / 内核），留在主组件里每加一个字段都要动主渲染树。
  */
-import { PointsBadge } from "@/components/ui/kit";
-import type { AssignState, Profile } from "@/lib/api";
-import { klassLabel } from "@/lib/format";
+import type { AssignState, Profile } from "@/lib/api";import { klassLabel } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
 export default function StatusBar({
@@ -57,11 +55,19 @@ export default function StatusBar({
         <span className={cn("h-1.5 w-1.5 rounded-full", live ? "bg-ok" : "bg-warn")} />
         {live ? (isTeach ? "讲题演示中" : "成绩已保存本机") : "演示数据"}
       </span>
-      {/* 本堂积分：每轮下发题全部满分 +1，下课后自动清零 */}
+      {/* ★ 7.0.5：这里原本也是一颗粉色五角星，与宠物钱包的"星"长得一模一样，
+          学生会以为"本堂攒的星"能直接拿去抽盲盒（实际下课后清零、且与钱包分开）。
+          改成"满分 N 轮"的文字，一眼能看出它是**轮数**不是可花的星。 */}
       {!isTeach && !isOffline && points > 0 ? (
         <>
           <span className="text-line-strong">|</span>
-          <PointsBadge n={points} title={`我的本堂积分：${points} 轮下发题全部满分（每轮全对 +1）`} />
+          <span
+            className="cursor-help text-ink-sub"
+            title={`本堂积分：${points} 轮下发题全部满分（每轮全对 +1，下课后清零）。
+要花的是宠物钱包里的星，两者不是同一个余额。`}
+          >
+            本堂满分 <b className="text-ink">{points}</b> 轮
+          </span>
         </>
       ) : null}
       {/* ★ 老师下发了题 → 说清"只剩这几道"和"做对几道"（3.x 同一口径）。

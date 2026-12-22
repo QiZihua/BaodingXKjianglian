@@ -100,7 +100,10 @@ export default function PetRulesDrawer({
         </Section>
 
         <Section title="二、抽盲盒" hint="每抽的期望出蛋约 60.6%">
-          <Row k="单抽消耗" v={`${cost} ★`} note="新号首抽免费" />
+          {/* ★ 7.0.5：原来这里写「新号首抽免费」，但代码里从没实现过首抽免费
+              （FIRST_DRAW_FREE 是个没人读的常量）—— 老师照着跟学生说，学生
+              抽一次发现扣了星。文案改成事实，别对课堂做没兑现的承诺。 */}
+          <Row k="单抽消耗" v={`${cost} ★`} note="用星或 16 碎片付，新号也一样" />
           <Row k="出蛋概率" v={`${eggRate}%`} />
           <Row k="保底" v={`${pity} 抽必出`} note="连续空手到第 N 抽强制出蛋" />
           <Row k="没出蛋补偿" v={`${petNum(config, "box_shard_min")}–${petNum(config, "box_shard_max")} 碎片`} />

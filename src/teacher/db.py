@@ -17,11 +17,13 @@ from pathlib import Path
 
 from .db_parts.base import (CALL_KEEP, INDEXES, SCHEMA, UNSORTED_SUB, _DAY,
                             _STU_SQL, _day_range)
+# ★ 7.0.5：彩蛋门槛只有一处真源（src/timer.py 的 EGG_LIMIT），不再手抄 120.0
+from ..timer import EGG_LIMIT as _EGG_LIMIT
 
-# ★ 5.8.7：单题加星的彩蛋门槛（秒）。必须与 src/timer.py 的 EGG_LIMIT 一致：
-#   学生端"出彩蛋"和教师端"给星"是同一条线，差一秒就会出现
+# ★ 5.8.7：单题加星的彩蛋门槛（秒）。口径只有一处真源 —— src/timer.py 的
+#   EGG_LIMIT：学生端"出彩蛋"和教师端"给星"是同一条线，差一秒就会出现
 #   "彩蛋弹了但没加星"或"没彩蛋却悄悄加星"。回归里有对拍用例守着这一条。
-_EGG_LIMIT = 120.0
+#   （7.0.5 起直接 import；pet_rules 里那个没人读的同名常量已删。）
 
 
 class _Conn(sqlite3.Connection):
@@ -428,6 +430,10 @@ class TeacherDB:
             try:
                 fast = float(msg.get("seconds")) <= _EGG_LIMIT
             except (TypeError, ValueError):
+                fast = False
+            # ★ 7.0.5：老学生端（≤7.0.4）的摘要不含 seconds/used_hint，
+            #   这两个值可被改包伪造 → 一律不给彩蛋星。成绩照常入库。
+            if msg.get("_sig_legacy"):
                 fast = False
             if total > 0 and score >= total and fast and not msg.get("demo") \
                     and not msg.get("used_hint"):

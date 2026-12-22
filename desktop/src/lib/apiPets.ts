@@ -400,15 +400,17 @@ export const petApi = {
   catalog: () => request<{ items: PetCatalogItem[] }>("/api/student/pet/catalog"),
   draw: (pay: "stars" | "shards" = "stars") =>
     post<PetResult>("/api/student/pet/draw", { pay, reqId: rid() }),
-  openEgg: () => post<PetResult>("/api/student/pet/open-egg", {}),
+  /** ★ 7.0.5：扣费类操作一律带 reqId —— 教师机写库卡住时 6 秒超时会重试，
+   *  没有请求号就会多开一颗蛋 / 多扣一次星。 */
+  openEgg: () => post<PetResult>("/api/student/pet/open-egg", { reqId: rid() }),
   train: (petId: string, mode: "specific" | "random", attr = "attr_int") =>
-    post<PetResult>("/api/student/pet/train", { petId, mode, attr }),
+    post<PetResult>("/api/student/pet/train", { petId, mode, attr, reqId: rid() }),
   upgrade: (petId: string, mode: "sure" | "chance") =>
-    post<PetResult>("/api/student/pet/upgrade", { petId, mode }),
+    post<PetResult>("/api/student/pet/upgrade", { petId, mode, reqId: rid() }),
   equip: (petId: string) => post<PetResult>("/api/student/pet/equip", { petId }),
   /** 5.3.2：把当前培养值按 80% 继承给另一只宠物 */
   inherit: (fromPetId: string, toPetId: string) =>
-    post<PetResult>("/api/student/pet/inherit", { fromPetId, toPetId }),
+    post<PetResult>("/api/student/pet/inherit", { fromPetId, toPetId, reqId: rid() }),
 
   /* 5.6.0：三新功能。GET 由内核按当前学生身份返回；写操作统一走 pet/op。 */
   tasks: async () => normalizeTaskList(await request<unknown>("/api/student/tasks")),

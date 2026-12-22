@@ -82,21 +82,25 @@ def student_pet_draw(body: dict):
 
 
 @router.post("/student/pet/open-egg")
-def student_pet_open_egg():
-    return _op("open_egg")
+def student_pet_open_egg(body: dict | None = None):
+    # ★ 7.0.5：带 reqId 幂等（body 可以不带 —— 老学生端 POST {} 不能 422）
+    b = body or {}
+    return _op("open_egg", reqId=str(b.get("reqId") or ""))
 
 
 @router.post("/student/pet/train")
 def student_pet_train(body: dict):
     return _op("train", petId=str(body.get("petId") or ""),
                mode=str(body.get("mode") or "specific"),
-               attr=str(body.get("attr") or "attr_int"))
+               attr=str(body.get("attr") or "attr_int"),
+               reqId=str(body.get("reqId") or ""))
 
 
 @router.post("/student/pet/upgrade")
 def student_pet_upgrade(body: dict):
     return _op("upgrade", petId=str(body.get("petId") or ""),
-               mode=str(body.get("mode") or "sure"))
+               mode=str(body.get("mode") or "sure"),
+               reqId=str(body.get("reqId") or ""))
 
 
 @router.post("/student/pet/equip")
@@ -108,7 +112,8 @@ def student_pet_equip(body: dict):
 def student_pet_inherit(body: dict):
     """把当前培养值按 80% 继承给另一只宠物（源属性回退 1/1/1）。"""
     return _op("inherit", fromPetId=str(body.get("fromPetId") or ""),
-               toPetId=str(body.get("toPetId") or ""))
+               toPetId=str(body.get("toPetId") or ""),
+               reqId=str(body.get("reqId") or ""))
 
 
 # --------------------------------------------------------------------------
@@ -198,14 +203,15 @@ def student_task_claim(body: dict):
 
 @router.post("/student/shop/buy")
 def student_shop_buy(body: dict):
-    """花碎片兑换商品；价格护栏与余额校验都在教师机。"""
+    """花碎片兑换商品；价格护栏与余额校验都在教师机。
+
+    ★ 7.0.5：删掉 ``qty`` —— 以前这里算出来再透传，但教师机 buy 分支与
+      ``shop_buy`` 都不接这个参数，HTTP 暴露了一个被静默丢弃的入参。
+      商店每种商品都是"一次一份"（数量由 payload 决定），要买多份就多点几次。
+    """
     d = body or {}
-    try:
-        qty = max(1, min(99, int(d.get("qty") or 1)))
-    except (TypeError, ValueError):
-        qty = 1
     sku = str(d.get("sku") or d.get("itemId") or "")
-    return _op("buy", sku=sku, qty=qty)
+    return _op("buy", sku=sku, reqId=str(d.get("reqId") or ""))
 
 
 @router.post("/student/pet/op")
@@ -326,11 +332,17 @@ def teacher_pet_config_put(body: dict):
 
 @router.post("/teacher/pet/grant")
 def teacher_pet_grant(body: dict):
+    """教师补偿（积分/碎片/蛋/宠物）。
+
+    ★ 7.0.5：``batch`` 可选，同一批次重复提交只入账一次；不给就沿用
+      "每次一份"的老行为（前端发礼包时一定会带批次号）。
+    """
     d = body or {}
     result = teacher_db().pet_grant(
         str(d.get("klass") or ""), str(d.get("student") or ""),
         str(d.get("kind") or ""), d.get("amount") or 0,
-        str(d.get("petId") or ""), "teacher", str(d.get("reason") or ""))
+        str(d.get("petId") or ""), "teacher", str(d.get("reason") or ""),
+        str(d.get("batch") or d.get("reqId") or ""))
     if not result.get("ok"):
         return _fail(str(result.get("error") or "GRANT_FAILED"), "补偿失败")
     return {"ok": True, "data": result}

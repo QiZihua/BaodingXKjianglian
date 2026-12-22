@@ -130,7 +130,13 @@ def _reward_candidates(klass: str | None) -> dict:
     return out
 
 
-def _reward_batch_id() -> str:
+def _reward_batch_id(req: str = "") -> str:
+    """批次号。★ 7.0.5：带 reqId 时**由 reqId 派生**，同一请求重发得到同一批次，
+    服务端据此判重（以前纯时间戳，毫秒尾数一变就是新批次，重复提交就重复发）。"""
+    if req:
+        keep = re.sub(r"[^0-9A-Za-z]", "", req)[:24]
+        if keep:
+            return "R" + keep
     return "R%s%05d" % (time.strftime("%Y%m%d%H%M%S", time.localtime()),
                         int(time.time() * 1000) % 100000)
 
@@ -221,7 +227,24 @@ def reward_send(body: dict) -> dict:
         except Exception:                            # noqa: BLE001
             pet_name = ""
 
-    batch = _reward_batch_id()
+    # ★ 7.0.5：``reqId`` 是前端点「发送」那一次的请求号。带上它，同一批次
+    #   重发（网络重发、页面没关又点一次）不会重复入账；不带则沿用老行为。
+    req = str(body.get("reqId") or "").strip()
+    batch = _reward_batch_id(req)
+    d = db()
+    if req:
+        try:
+            got = d.q.execute(
+                "SELECT 1 FROM calls WHERE kind='reward' AND qid=? LIMIT 1",
+                (batch,)).fetchone()
+        except Exception:                            # noqa: BLE001
+            got = None
+        if got:
+            return {"ok": True, "data": {
+                "batch": batch, "sent": 0, "title": title, "kind": kind,
+                "walletOk": 0, "walletFailed": [], "duplicate": True,
+                "message": "这份礼包已经发过了（重复提交被忽略），学生端不会重复收到。",
+            }}
     reward = RewardPayloadData(
         kind=kind, title=title, content=content,
         scope=scope, scopeLabel=scope_label or {
@@ -232,7 +255,6 @@ def reward_send(body: dict) -> dict:
     )
     payload = json.dumps(reward.model_dump(), ensure_ascii=False,
                          separators=(",", ":"))
-    d = db()
     wallet_ok = 0
     wallet_failed = []
     delivered = 0
@@ -244,8 +266,11 @@ def reward_send(body: dict) -> dict:
         if kind in ("points", "pet", "petEgg", "shard"):
             try:
                 wallet_kind = {"petEgg": "eggs", "shard": "shards"}.get(kind, kind)
+                # ★ 7.0.5：ref 用批次号 —— 同一批次对同一个学生只入账一次
+                #   （pet_grant 内部会再拼学号，所以同批不同人互不影响）。
                 r = d.pet_grant(who["klass"], who["student"], wallet_kind,
-                                amount, pet_id if kind == "pet" else "", "teacher")
+                                amount, pet_id if kind == "pet" else "", "teacher",
+                                ref=batch)
                 if isinstance(r, dict) and r.get("ok") is False:
                     wallet_failed.append({
                         "student": who["student"],

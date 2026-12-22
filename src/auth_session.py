@@ -133,7 +133,23 @@ def verify(salt, fields, sig) -> bool:
 
 
 def report_fields(msg) -> list:
-    """``report`` 的签名覆盖字段：身份 + 题目 + 分数 + 客户端时间。"""
+    """``report`` 的签名覆盖字段（v2）：身份 + 题目 + 分数 + 客户端时间 +
+    防伪字段（用时 / 是否用过提示）。
+
+    ★ 7.0.5：7.0.4 及以前只签前六个字段，``seconds`` 与 ``used_hint``
+      **不在摘要里** —— 持有票据的学生改这两个值就能每题领一颗彩蛋星
+      （成绩不受影响，被薅的是宠物星）。现在纳入签名。
+      老学生端用 :func:`report_fields_legacy` 仍能过（成绩不能因此丢），
+      但教师端不再采信它的用时（见 ``server._authorize``）。
+    """
+    return report_fields_legacy(msg) + [
+        str(msg.get("seconds") or ""),
+        "1" if msg.get("used_hint") else "0",
+    ]
+
+
+def report_fields_legacy(msg) -> list:
+    """7.0.4 及以前的 ``report`` 摘要字段（**只用于兼容老学生端**）。"""
     return [str(msg.get("klass") or "").strip(),
             str(msg.get("student") or "").strip(),
             str(msg.get("qid") or "").strip(),

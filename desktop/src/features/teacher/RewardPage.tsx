@@ -123,6 +123,8 @@ export default function RewardPage({
 
   /* 预选（5.5.3）：从"给学生发奖励"进来时直接勾好，少点两次 */
   const presetApplied = useRef(false);
+  /** ★ 7.0.5：本次发送的请求号（失败保留 → 重试复用，避免重复发放） */
+  const sendRef = useRef("");
   useEffect(() => {
     if (presetApplied.current || !initialStudents?.length || !students.length) return;
     presetApplied.current = true;
@@ -288,6 +290,12 @@ export default function RewardPage({
     }
     setSending(true);
     setError("");
+    /* ★ 7.0.5：一次"发送"对应一个请求号。发送失败时**保留**它，老师点重试
+       还是同一次请求 —— 后端按它派生批次号，钱包不会重复入账、卡片不会重投。
+       成功后才换新的，下一次发送才是新批次。 */
+    if (!sendRef.current) {
+      sendRef.current = `rw-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    }
     try {
       const r = await teacherApi.rewardSend({
         scope, scopeLabel, targets, kind,
@@ -296,10 +304,14 @@ export default function RewardPage({
         amount: AMOUNT_KINDS.includes(kind) ? Number(amount) : undefined,
         petId: kind === "pet" ? petId : undefined,
         klass: klass || undefined,
+        reqId: sendRef.current,
       });
+      sendRef.current = "";
       /* 钱包失败必须让老师看见：以前后端 except 掉，界面上永远显示"已发 N 份" */
       const failed = r.walletFailed || [];
-      if (failed.length) {
+      if (r.duplicate) {
+        toast.push({ message: r.message || "这份礼包已经发过了，没有重复发放", tone: "ok" });
+      } else if (failed.length) {
         toast.push({
           message: `礼包已发 ${r.sent} 份，但 ${failed.length} 份钱包没到账`,
           detail: failed.slice(0, 3).map((x) => `${x.student}：${x.reason}`).join("；"),

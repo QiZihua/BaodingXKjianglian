@@ -19,8 +19,9 @@
 PET_RULES_VERSION = "5.8.9"
 
 # ---------------- 加星 ----------------
-POINTS_PER_QUESTION = 1      # 单题星：满分 + 用时 ≤ EGG_LIMIT 秒
-EGG_LIMIT_SECONDS = 120      # 必须与 src/timer.py 的 EGG_LIMIT 同口径
+POINTS_PER_QUESTION = 1      # 单题星：满分 + 用时 ≤ src/timer.py 的 EGG_LIMIT 秒
+# 注：彩蛋门槛只在 src/timer.py 的 EGG_LIMIT 一处定义（7.0.5 删掉了这里
+#     同名但从未被读取的 EGG_LIMIT_SECONDS，教师端改用 import，避免两处漂移）。
 TASK_STARS_PER_QUESTION = 1  # 下发任务默认总星 = 题数 × 这个数
 
 # ---------------- 抽奖 ----------------
@@ -30,7 +31,9 @@ DRAW_PITY = 5
 RARITY_RATES = {"normal": 0.55, "rare": 0.33, "shine": 0.12}
 DUPLICATE_SHARDS = {"normal": 8, "rare": 16, "shine": 32}
 NO_EGG_SHARDS = (4, 8)       # 没出蛋的补偿碎片区间
-FIRST_DRAW_FREE = True       # 新号首抽免费
+# ★ 7.0.5：原 FIRST_DRAW_FREE 常量已删 —— 它从未被任何代码读取，教师端配置抽屉
+#   却照着它写了「新号首抽免费」，等于对老师承诺了一个不存在的功能。
+#   要真做首抽免费，得在 pet_draw 里按 draw_count==0 置 cost=0 并同步改经济账。
 
 # ---------------- 培养 ----------------
 TRAIN_COST_SPECIFIC = 2
