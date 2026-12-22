@@ -110,15 +110,24 @@ export function useQuestionHint(opts: {
     };
   }, [hintOn]);
 
-  /* 换题时把新提示卡推进提示窗（窗开着才推）。 */
+  /* ★ 7.0.6：提示卡**始终**同步给壳，不再"窗开着才推"。
+     题面浮窗的那个「提示」按钮走 `hintShow()` 不带参数 —— 浮窗是另一个 webview，
+     拿不到主窗口内存里的 QuestionDetail，只能靠壳缓存的这一份。7.0.5 及以前这里
+     先判"窗没开着就直接返回"，而那个开关只有从主界面开过提示才为真，
+     于是壳里绝大多数时候什么都没有：从浮窗点提示，拉到的是空卡。
+     hintSet 会把"窗是否可见"带回来，按钮状态顺手对齐。 */
   useEffect(() => {
-    if (!hintOn) return;
+    if (!isShell()) return;
+    let alive = true;
     hintSet(hintPayload)
       .then((visible) => {
-        if (!visible) setHintOn(false);
+        if (alive && visible) setHintOn(true);
       })
       .catch(() => {});
-  }, [hintOn, hintPayload]);
+    return () => {
+      alive = false;
+    };
+  }, [hintPayload]);
 
   return { hintOn, showHint, toggleHint };
 }

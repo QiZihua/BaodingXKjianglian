@@ -326,9 +326,8 @@ async fn float_show(app: tauri::AppHandle, payload: Option<serde_json::Value>) -
    提示窗页面轮询 window.__XK_HINT_Q__ 读预置内容，不再回连内核。
    ========================================================================== */
 
-/// 提示窗尺寸（路径卡片，可拖动可调大小）
+/// 提示窗宽度（路径卡片，可拖动可调大小）。高度由 `hint_size()` 按屏高算。
 const HINT_W: f64 = 480.0;
-const HINT_H: f64 = 420.0;
 
 /// 提示窗页面标记 + 内核配置（页面脚本之前跑）
 fn hint_script(app: &tauri::AppHandle, payload: Option<&serde_json::Value>) -> String {
@@ -343,8 +342,24 @@ fn hint_script(app: &tauri::AppHandle, payload: Option<&serde_json::Value>) -> S
     )
 }
 
+/// 提示窗尺寸：宽度固定 480；高度按主屏可用高度给。
+///
+/// 7.0.6 之前写死 420 —— 一题 9 个评分点「全部展开」内容高 900+ px，
+/// 学生只看到半截、滚轮又不显眼，反馈是"展开后内容溢出了"。
+/// 420 只够放 3~4 条，按屏高 72% 给（460~880）才是"一屏能看完整题"的量。
+fn hint_size(app: &tauri::AppHandle) -> (f64, f64) {
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let scale = m.scale_factor();
+        let sh = m.size().height as f64 / scale;
+        let h = (sh * 0.72).clamp(460.0, 880.0);
+        return (HINT_W, h);
+    }
+    (HINT_W, 620.0)
+}
+
 /// 屏幕正中坐标（按主屏逻辑像素算，与通知窗同口径）
 fn hint_center(app: &tauri::AppHandle) -> (f64, f64) {
+    let (w, h) = hint_size(app);
     if let Ok(Some(m)) = app.primary_monitor() {
         let scale = m.scale_factor();
         let size = m.size();
@@ -354,20 +369,43 @@ fn hint_center(app: &tauri::AppHandle) -> (f64, f64) {
         let sx = pos.x as f64 / scale;
         let sy = pos.y as f64 / scale;
         return (
-            sx + (sw - HINT_W) / 2.0,
-            sy + (sh - HINT_H) / 2.0,
+            sx + (sw - w) / 2.0,
+            sy + (sh - h) / 2.0,
         );
     }
     (200.0, 200.0)
 }
 
+/// 取本次要推进提示窗的提示卡。
+///
+/// **7.0.6 修的真实 bug**：题面浮窗上的「提示」按钮调 `hint_show()` 不带 payload
+/// （浮窗只是另一个 webview，拿不到主窗口内存里的 QuestionDetail）。旧代码却直接
+/// 用"传进来的 None"生成注入脚本，把 `window.__XK_HINT_Q__` 写成 null —— 注释写着
+/// "不传时保留壳里已预置的本题提示卡"，实现却是把它清空。结果：从浮窗点提示，
+/// 永远是一张空卡（"在主窗口选一道题…"），学生以为提示坏了。
+/// 现在没传 payload 就回落到 `ShellState.hint` 里缓存的那份。
+fn take_hint_payload(
+    app: &tauri::AppHandle,
+    payload: Option<serde_json::Value>,
+) -> Option<serde_json::Value> {
+    if let Some(st) = app.try_state::<ShellState>() {
+        if payload.is_some() {
+            *st.hint.lock().unwrap() = payload.clone();
+            return payload;
+        }
+        return st.hint.lock().unwrap().clone();
+    }
+    payload
+}
+
 /// 开一个操作提示窗
 fn build_hint_window(app: &tauri::AppHandle, script: &str) -> Result<(), String> {
     let (x, y) = hint_center(app);
+    let (w, h) = hint_size(app);
     let win = WebviewWindowBuilder::new(app, "hint", web_url(app))
         .title("操作提示")
-        .inner_size(HINT_W, HINT_H)
-        .min_inner_size(360.0, 220.0)
+        .inner_size(w, h)
+        .min_inner_size(360.0, 260.0)
         .position(x, y)
         .always_on_top(true)
         .skip_taskbar(true)
@@ -417,13 +455,8 @@ fn hint_hide(app: tauri::AppHandle) -> bool {
 /// 显示提示窗（不切换）。async 理由同 float_show：build() 要等 event loop。
 #[tauri::command]
 async fn hint_show(app: tauri::AppHandle, payload: Option<serde_json::Value>) -> bool {
-    let script = hint_script(&app, payload.as_ref());
-    if let Some(st) = app.try_state::<ShellState>() {
-        // 不传 payload 时保留壳里已预置的本题提示卡（浮窗入口只负责拉起窗口）
-        if let Some(p) = payload {
-            *st.hint.lock().unwrap() = Some(p);
-        }
-    }
+    let effective = take_hint_payload(&app, payload);
+    let script = hint_script(&app, effective.as_ref());
     if let Some(win) = app.get_webview_window("hint") {
         let _ = win.eval(script.clone());
         let _ = win.show();
@@ -442,12 +475,8 @@ async fn hint_show(app: tauri::AppHandle, payload: Option<serde_json::Value>) ->
 /// 开/关提示窗。返回 true = 现在是"开着"。
 #[tauri::command]
 async fn hint_toggle(app: tauri::AppHandle, payload: Option<serde_json::Value>) -> bool {
-    let script = hint_script(&app, payload.as_ref());
-    if let Some(st) = app.try_state::<ShellState>() {
-        if let Some(p) = payload {
-            *st.hint.lock().unwrap() = Some(p);
-        }
-    }
+    let effective = take_hint_payload(&app, payload);
+    let script = hint_script(&app, effective.as_ref());
     if let Some(win) = app.get_webview_window("hint") {
         if win.is_visible().unwrap_or(false) {
             let _ = win.hide();

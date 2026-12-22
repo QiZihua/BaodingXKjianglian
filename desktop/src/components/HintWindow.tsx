@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   hintHide,
   type HintQuestion,
@@ -22,15 +22,26 @@ const POLL_MS = 250;
 /* 设计稿评审 / 浏览器自检钩子：?hint=1&demo=1 时用这份示例卡渲染。
    Tauri 壳开的提示窗 URL 不带参数，所以真实链路永远走不到这里；
    加它的理由与 App.tsx 的 ?egg=mock、?report=mock 一样 —— 改版式时要能在
-   浏览器里直接看提示卡长什么样，不必每次装包到机房里点一遍。 */
+   浏览器里直接看提示卡长什么样，不必每次装包到机房里点一遍。
+
+   ★ 7.0.6：示例卡换成**真实题库里点数最多的一题**（0421001，PPT 9 个评分点，
+   路径也够长）。7.0.5 那份只有 2 条短路径，撑不满窗口，「全部展开后溢出」
+   这种问题在评审页根本复现不出来 —— 示例数据要挑最坏情况，不能挑最好情况。 */
 const DEMO_Q: HintQuestion = {
-  id: 502004,
-  kind: "Excel",
-  title: "Excel 第 502004 题",
-  type: "excel",
+  id: 421001,
+  kind: "PPT",
+  title: "PPT 第 0421001 题",
+  type: "ppt",
   hints: [
-    { target: "1月销量列填充红色", pnt: 2, path_hint: "选中 C3:C10 → 开始选项卡 → 填充颜色 → 红色" },
-    { target: "总计列用 SUM 求和", pnt: 4, path_hint: "选中 F2 → 输入 =SUM(C2:E2) → 回车 → 拖填充柄到 F10" },
+    { target: "插入文本框", pnt: 2, path_hint: "插入 → 文本组 → 文本框 → 横排文本框 → 在幻灯片上拖出框 → 输入文字" },
+    { target: "插入文本框", pnt: 2, path_hint: "（与上一点是同一操作）文本框已在且框中文字匹配即得分，不用再插一个" },
+    { target: "输入文字", pnt: 2, path_hint: "单击文本框内部 → 输入文字" },
+    { target: "字体名称", pnt: 1, path_hint: "选中文字 → 开始 → 字体组 → 字体框选字体" },
+    { target: "字号", pnt: 1, path_hint: "选中文字 → 开始 → 字体组 → 字号框填数值" },
+    { target: "加粗", pnt: 1, path_hint: "选中文字 → 开始 → 字体组 → 加粗" },
+    { target: "倾斜", pnt: 1, path_hint: "选中文字 → 开始 → 字体组 → 倾斜" },
+    { target: "幻灯片背景颜色", pnt: 1, path_hint: "右击幻灯片空白处 → 设置背景格式 → 填充 → 纯色填充 → 选颜色" },
+    { target: "删除第一张幻灯片", pnt: 1, path_hint: "选中左侧第 1 张缩略图 → 右击 → 删除幻灯片" },
   ],
 };
 
@@ -144,9 +155,12 @@ function HintRow({
         <div className="px-2.5 pb-2.5 pl-[42px]">
           <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2.5">
             {nodes.map((n, j) => (
-              <span key={j} className="flex items-center gap-1.5">
-                {j > 0 ? <span className="text-[12px] text-ink-faint">→</span> : null}
-                <span className="rounded-[4px] border border-line bg-card px-1.5 py-0.5 text-[12px] text-ink-sub">
+              <span key={j} className="flex min-w-0 max-w-full items-center gap-1.5">
+                {j > 0 ? <span className="shrink-0 text-[12px] text-ink-faint">→</span> : null}
+                {/* break-all：路径里混着英文字号、单元格区间、文件后缀（如
+                    F2:F10、=AVERAGE(C2:F2)、*.mhtml），中文能断行、英文不会，
+                    窄窗里会把这一行顶出容器（被 overflow-hidden 裁掉，看起来像"溢出"）。 */}
+                <span className="min-w-0 break-all rounded-[4px] border border-line bg-card px-1.5 py-0.5 text-[12px] leading-5 text-ink-sub">
                   {n}
                 </span>
               </span>
@@ -178,15 +192,21 @@ export default function HintWindow() {
 
   /* 壳没推内容时才用评审示例卡（真实链路里 rawQ 一定有值） */
   const q = rawQ ?? (demoWanted() ? DEMO_Q : null);
+  const hints = q?.hints ?? [];
 
-  /* 换题 → 折叠状态重置 */
+  /* 换题 → 折叠状态重置。评审页（demo）反过来：默认**全部展开**，
+     否则「全部展开后溢出」这类问题在浏览器里看不见。 */
   useEffect(() => {
-    setOpen(new Set());
+    if (demoWanted() && hints.length) setOpen(new Set(hints.map((_, i) => i)));
+    else setOpen(new Set());
   }, [q?.id]);
 
-  const hints = q?.hints ?? [];
   const color = subjColor(q?.type || "word");
   const allOpen = hints.length > 0 && open.size === hints.length;
+
+  /* 内容区引用：全部展开 / 全部收起后回到顶部。
+     否则学生在列表中间点"全部展开"，新展开的内容全在视野外，看着还是"没变化"。 */
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   const toggle = (i: number) =>
     setOpen((prev) => {
@@ -196,8 +216,10 @@ export default function HintWindow() {
       return next;
     });
 
-  const toggleAll = () =>
+  const toggleAll = () => {
     setOpen(allOpen ? new Set() : new Set(hints.map((_, i) => i)));
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  };
 
   const close = () => {
     void hintHide().catch(() => {});
@@ -213,17 +235,22 @@ export default function HintWindow() {
         className="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-card-alt px-3"
       >
         <BulbIcon className="h-4 w-4 shrink-0" />
-        <span data-tauri-drag-region className="truncate text-[13px] font-semibold text-ink">
+        <span
+          data-tauri-drag-region
+          className="shrink-0 whitespace-nowrap text-[13px] font-semibold text-ink"
+        >
           操作提示
         </span>
         <span className="shrink-0 rounded border border-brand/30 bg-brand-soft px-1 py-px text-[10px] font-medium leading-4 text-brand-dark">
           Beta
         </span>
-        <span className="tnum truncate text-[11px] text-ink-faint">{title}</span>
+        {/* min-w-0 是 truncate 在 flex 里生效的前提：少了它，题名不收缩，
+            把右侧的「全部展开」和 ✕ 顶出窗外（窄窗里就是"标题条溢出"）。 */}
+        <span className="tnum min-w-0 flex-1 truncate text-[11px] text-ink-faint">{title}</span>
         <button
           type="button"
           onClick={toggleAll}
-          className="ml-auto h-7 shrink-0 rounded-[8px] px-2 text-[12px] text-ink-sub hover:bg-card-alt"
+          className="h-7 shrink-0 rounded-[8px] px-2 text-[12px] text-ink-sub hover:bg-card-alt"
         >
           {allOpen ? "全部收起" : "全部展开"}
         </button>
@@ -237,7 +264,10 @@ export default function HintWindow() {
         </button>
       </div>
 
-      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
+      <div
+        ref={bodyRef}
+        className="thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2.5"
+      >
         {!q || hints.length === 0 ? (
           <div className="px-2 py-8 text-center text-[13px] leading-6 text-ink-faint">
             {/* 三支文案：没选题 / 选了题但还不能看 / 本题确实没有提示 */}
