@@ -8,6 +8,12 @@
  *   而"换软件"一学期一两次；同一页、常用在上不常用在下，少一次点击、少一次走错。
  * ★ 内容那段的实现一行没删：5.11 的导入预检、旧库留档、课中锁定都还在这条链上。
  *
+ * ★ 删掉「换一套内容只要三步 1/2/3」那张叙事卡（老师反馈"读完三步才知道点哪儿"）：
+ *   第 1 步的「导入内容包…」提成一张动作卡的主按钮，第 3 步的「下课解锁版本」
+ *   并进同一张卡（仅在锁定时出现）；第 2 步「重新生成内容包」本来就是导入时
+ *   自动做一次、只有手工换题库文件夹才需要 —— 和「重新读取题库」一起挪进
+ *   「细节与排障」折叠区。**功能一个没删**：导入预检、旧库留档、课中锁定、解锁都在。
+ *
  * 6.0 之前这页是三张卡并排：内容分发 / 本机题库 / 判分在哪台机器上做。
  * 问题不在样式，在于它是按"模块"切的，而老师脑子里的顺序是
  * 「换内容 → 让它生效 → 学生拿到」。所以同一套题库的名字和题量在两处重复，
@@ -15,9 +21,9 @@
  * 占了一整张卡，每次进来都要占掉一屏。
  *
  * 现在按动作顺序排：
- *   一条状态条（这一份是什么）+ 三步（换 / 生效 / 发下去）
+ *   一条状态条（这一份是什么）+ 一张动作卡（换内容 / 下课解锁）
  *   + 一张小卡（判分在谁那儿算）+ 一个折叠区（题型、路径、端口、手工换库）。
- * 主按钮从五个收到三个 —— 其余不是藏起来，是不跟主流程抢位置。
+ * 主按钮收到一个 —— 其余不是藏起来，是不跟主流程抢位置。
  *
  * ★ 架构口径没变：判分在每台学生机本机做，开机时从教师机整包取题库与评分，
  *   课上零网络依赖。6.0 新增的是"评分模块也能随包换"，换题不再需要重装学生端。
@@ -213,49 +219,30 @@ export default function ContentPanel() {
         </div>
       </Card>
 
-      {/* ── 三步 ─────────────────────────────────────────── */}
-      <Card className="px-5 py-4">
-        <div className="mb-3 text-[12px] text-ink-faint">
-          换一套内容只要三步，学生端不用重装。
-        </div>
-
-        <Step n={1} title="换内容" last={false}
-          desc="导入一个内容包：题库本体，可以再带上评分模块。导入前会先给你看题数、题型和评分自检结果。">
+      {/* ── 动作：换内容 / 下课解锁 ───────────────────────────
+          删掉了「换一套内容只要三步」的叙事卡：老师反馈读完三步才知道点哪儿，
+          而第 2 步「让它生效」在导入时本来就会自动做一次，只有手工替换了题库文件夹
+          才需要 —— 那条路径挪进「细节与排障」。这里只留"现在真的会点"的按钮。 */}
+      <Card className="px-5 py-3.5">
+        <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="primary" disabled={busyAll} onClick={() => setImportOpen(true)}>
             导入内容包…
           </Button>
-          <span className="text-[11px] text-ink-faint">
-            支持 .zip 或解压好的文件夹
+          <span className="text-[11px] leading-[1.6] text-ink-faint">
+            支持 .zip 或解压好的文件夹；导入前先看题数、题型和评分自检，确认后才替换，
+            旧题库整份留档。导入后自动生成并生效，学生端下次开机自动取这一份。
           </span>
-        </Step>
-
-        <Step n={2} title="让它生效" last={false}
-          desc="导入时已经自动生成过一次。只有你手工替换了题库文件夹，才需要在这里重做。">
-          <Button size="sm" variant="secondary" disabled={busyAll} onClick={() => void rebuild()}>
-            {rebuilding ? "生成中…" : "重新生成内容包"}
-          </Button>
-          <span className="text-[11px] text-ink-faint tnum">
-            {pkg?.at ? `上次生成 ${hhmm(pkg.at)}` : "还没生成过"}
-          </span>
-        </Step>
-
-        <Step n={3} title="发给学生" last
-          desc="学生端下次开机自动取这一份；本堂已经开机的机器仍用旧题，下课自动解锁。">
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={busyAll || !pkg?.pinned}
-            title={pkg?.pinned ? "" : "现在没有锁住的版本，不需要解锁"}
-            onClick={() => void unlock()}
-          >
-            下课解锁版本
-          </Button>
-          <span className="text-[11px] text-ink-faint">
-            {pkg?.pinned
-              ? "本堂已锁：新内容只对下一台开机的机器生效"
-              : "当前没有锁住的版本，不需要解锁"}
-          </span>
-        </Step>
+        </div>
+        {pkg?.pinned ? (
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
+            <Button size="sm" variant="secondary" disabled={busyAll} onClick={() => void unlock()}>
+              下课解锁版本
+            </Button>
+            <span className="text-[11px] text-ink-faint">
+              本堂已锁定：新内容只对下一台开机的机器生效
+            </span>
+          </div>
+        ) : null}
       </Card>
 
       {/* ── 判分在谁那儿算 ───────────────────────────────── */}
@@ -351,13 +338,20 @@ export default function ContentPanel() {
             <div className="rounded-[8px] border border-line bg-card px-3 py-2.5">
               <div className="text-[12px] font-medium text-ink">我是手工把题库文件夹换掉的</div>
               <div className="mt-1 text-[11px] leading-[1.65] text-ink-faint">
-                换好文件夹后点这里重新读一遍，再回上面第 2 步生成内容包。
-                换下来的旧题库仍在安装目录「题库\_备份」里，随时能拿回来。
+                换好文件夹后先「重新读取题库」，再「重新生成内容包」。正常换题走上面的
+                「导入内容包」就够了，不用管这一步。换下来的旧题库仍在安装目录
+                「题库\_备份」里，随时能拿回来。
               </div>
-              <div className="mt-2">
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <Button size="sm" variant="ghost" disabled={busyAll} onClick={() => void reload()}>
                   {busy ? "读取中…" : "重新读取题库"}
                 </Button>
+                <Button size="sm" variant="ghost" disabled={busyAll} onClick={() => void rebuild()}>
+                  {rebuilding ? "生成中…" : "重新生成内容包"}
+                </Button>
+                <span className="text-[11px] text-ink-faint tnum">
+                  {pkg?.at ? `上次生成 ${hhmm(pkg.at)}` : "还没生成过"}
+                </span>
               </div>
             </div>
           </div>
@@ -378,31 +372,6 @@ export default function ContentPanel() {
           if (diff) setSummary(diff);
         }}
       />
-    </div>
-  );
-}
-
-/* ── 步骤行（左侧编号 + 竖线，最后一步不画线）────────────── */
-function Step({ n, title, desc, last, children }: {
-  n: number;
-  title: string;
-  desc: string;
-  last?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex gap-3">
-      <div className="flex w-6 shrink-0 flex-col items-center">
-        <span className="flex h-6 w-6 items-center justify-center rounded-full border border-line-strong bg-card-alt text-[11px] font-semibold text-ink-sub tnum">
-          {n}
-        </span>
-        {last ? null : <span className="mt-1 w-px flex-1 bg-line" />}
-      </div>
-      <div className={last ? "min-w-0 flex-1" : "min-w-0 flex-1 pb-3.5"}>
-        <div className="text-[13px] font-medium leading-6 text-ink">{title}</div>
-        <div className="mt-0.5 text-[12px] leading-[1.65] text-ink-faint">{desc}</div>
-        <div className="mt-2 flex flex-wrap items-center gap-2">{children}</div>
-      </div>
     </div>
   );
 }
@@ -706,7 +675,7 @@ function ImportDrawer({ open, onClose, onDone }: {
               {res.content?.ok
                 ? "内容包已经重新生成好了。"
                 : res.content?.error
-                  ? `内容包没生成成功（${res.content.error}），回上一页点一次「重新生成内容包」。`
+                  ? `内容包没生成成功（${res.content.error}），到「细节与排障」里点一次「重新生成内容包」。`
                   : ""}
             </div>
           </>

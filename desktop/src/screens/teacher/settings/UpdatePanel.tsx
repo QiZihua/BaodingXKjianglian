@@ -1,4 +1,4 @@
-/* 设置页 · 程序更新（6.4.2）
+/* 设置页 · 程序更新（6.4.2；装包成功后弹「更新总结」抽屉）
  *
  * 为什么单独一块、还放在「内容与更新」页的最下面
  * ------------------------------------------------
@@ -7,15 +7,20 @@
  *
  * ★ 这里**不自己解压、不自己算哈希**：校验与装包全在内核 core/update.py。
  *   界面只是"选路径 → 看一眼预检 → 确认"的三步壳子，和命令行是同一条路径。
+ *
+ * ★ 装完后不再只丢一行小字：弹一个抽屉，把"这次到底换了什么"摊开给老师看 ——
+ *   内核 / 界面 / 规则 / 清理的旧版本逐项列出，附版本对照与重启入口。
+ *   理由：换程序一学期一两次，装完那几秒是老师唯一会认真看结果的时候，
+ *   一行 msg 看完就忘，出问题时又说不清装了哪一版。
  */
 
 import { useEffect, useState } from "react";
 import { Badge, Button, Card } from "@/components/ui/kit";
-import { Alert } from "@/components/ui/feedback";
+import { Alert, Drawer } from "@/components/ui/feedback";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { ApiError } from "@/lib/api";
 import { teacherApi } from "@/lib/teacherApi";
-import type { UpdateInspect, UpdateStatus } from "@/lib/teacherApi";
+import type { UpdateApplied, UpdateInspect, UpdateStatus } from "@/lib/teacherApi";
 import { invoke, isShell } from "@/lib/tauri";
 
 function mb(n?: number) {
@@ -32,6 +37,8 @@ export default function UpdatePanel() {
   const [msg, setMsg] = useState<string | null>(null);
   const [askApply, setAskApply] = useState(false);
   const [askReset, setAskReset] = useState(false);
+  /** 装包结果：装完即弹抽屉总结（含装之前的版本，用于对照） */
+  const [applied, setApplied] = useState<{ r: UpdateApplied; before: string } | null>(null);
 
   const load = async () => {
     try {
@@ -100,10 +107,11 @@ export default function UpdatePanel() {
     setAskApply(false);
     setBusy("apply");
     setMsg(null);
+    /* 装之前正在跑的版本 — 抽屉里做「旧 → 新」对照用；apply 后 status 会变，先存下来 */
+    const before = st?.running || "";
     try {
       const r = await teacherApi.updateApply(path.trim());
-      setMsg(`已装好 ${r.version}（内核 / 界面 ${r.web_files} 个文件 / 规则）。` +
-        (r.pruned?.length ? `清理旧版本：${r.pruned.join("、")}。` : ""));
+      setApplied({ r, before });
       setPre(null);
       await load();
     } catch (e) {
@@ -310,6 +318,8 @@ export default function UpdatePanel() {
         </div>
       </Card>
 
+      <ApplySummary applied={applied} onClose={() => setApplied(null)} onRestart={() => void restart()} />
+
       {askApply ? (
         <ConfirmDialog
           title={`装这个更新包（v${pre?.version || ""}）？`}
@@ -335,6 +345,115 @@ export default function UpdatePanel() {
           onOk={() => void reset("all")}
         />
       ) : null}
+    </div>
+  );
+}
+
+/* ── 更新总结（装包成功后自动弹出）───────────────────────
+ * 「这次到底换了什么」摊开给老师看：内核 / 界面 / 规则 / 清理的旧版本逐项列出。
+ * 一行 msg 看完就忘；换程序一学期一两次，装完这几秒是老师唯一会认真看结果的时候。
+ */
+function ApplySummary({ applied, onClose, onRestart }: {
+  applied: { r: UpdateApplied; before: string } | null;
+  onClose: () => void;
+  onRestart: () => void;
+}) {
+  const r = applied?.r;
+  const before = applied?.before || "";
+  const changed = before && before !== r?.version;
+  const entryName = r?.entry === "teacher" ? "教师端" : r?.entry === "student" ? "学生端" : r?.entry || "内核";
+
+  return (
+    <Drawer
+      open={!!r}
+      onClose={onClose}
+      title="程序更新完成"
+      subtitle="正在跑的这份没动 · 重启一次才换成新的"
+      width={520}
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-3">
+          <span className="text-[11px] leading-[1.5] text-ink-faint">
+            学生端开机或 15 分钟内自动取新版本
+          </span>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="ghost" onClick={onClose}>稍后重启</Button>
+            <Button size="sm" variant="primary" onClick={() => { onClose(); onRestart(); }}>
+              立即重启生效
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      {!r ? null : (
+        <div className="flex flex-col gap-4 px-4 py-3.5">
+          {/* 版本对照 */}
+          <div className="rounded-[8px] border border-ok/30 bg-ok-soft px-3 py-2.5">
+            <div className="text-[11px] text-ok">已装好 · 重启后生效</div>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-[14px] tnum text-ink">
+              {changed ? (
+                <>
+                  <span className="text-ink-faint">v{before}</span>
+                  <span className="text-ink-faint">→</span>
+                  <span className="font-semibold">v{r.version}</span>
+                </>
+              ) : (
+                <span className="font-semibold">v{r.version}</span>
+              )}
+            </div>
+            <div className="mt-1 text-[11px] text-ink-faint">
+              安装包自带的 v{r.status?.bundled || "—"} 一直留着，热更坏了能回退，不用重装。
+            </div>
+          </div>
+
+          {/* 更新项目清单 */}
+          <div>
+            <div className="mb-1.5 text-[11px] text-ink-faint">这次换掉了什么</div>
+            <div className="flex flex-col gap-1.5">
+              <UpdateItem tone="ok" label="内核" value={`${entryName} · v${r.version}`} />
+              <UpdateItem
+                tone={r.web ? "ok" : "muted"}
+                label="界面"
+                value={r.web ? `${r.web_files} 个文件已更新` : "未更新（沿用内置界面）"}
+              />
+              <UpdateItem
+                tone={r.rules ? "ok" : "muted"}
+                label="判分规则"
+                value={r.rules || "不换（沿用现有规则）"}
+              />
+              <UpdateItem
+                tone={r.pruned?.length ? "warn" : "muted"}
+                label="旧版本"
+                value={r.pruned?.length ? `清理 ${r.pruned.join("、")}` : "没有需要清理的旧版本"}
+              />
+            </div>
+          </div>
+
+          {/* 生效说明 */}
+          <div className="rounded-[8px] border border-line bg-card-alt px-3 py-2.5 text-[12px] leading-[1.75] text-ink-sub">
+            <b className="text-ink">什么时候生效：</b>正在跑的这份不会被动，点「立即重启生效」
+            或下次打开教师端时换成新的。上课中先别重启 —— 学生端会在这段时间断线重连。
+            <br />
+            学生端自动从教师机取新版本：<b className="text-ink">题库、判分规则、内核、界面</b>
+            全部跟着换，不用一台台重装。
+          </div>
+        </div>
+      )}
+    </Drawer>
+  );
+}
+
+/* 更新项目单行：左侧状态点 + 标签 + 结果值 */
+function UpdateItem({ tone, label, value }: {
+  tone: "ok" | "warn" | "muted";
+  label: string;
+  value: string;
+}) {
+  const dot = { ok: "bg-ok", warn: "bg-warn", muted: "bg-line-strong" }[tone];
+  return (
+    <div className="flex items-start gap-2 rounded-[6px] bg-card-alt px-2.5 py-1.5 text-[12px]">
+      <span className={`mt-[6px] h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />
+      <span className="w-[64px] shrink-0 text-ink-faint">{label}</span>
+      <span className="min-w-0 break-words text-ink-sub">{value}</span>
     </div>
   );
 }

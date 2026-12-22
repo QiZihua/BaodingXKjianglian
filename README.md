@@ -1,4 +1,4 @@
-# 信考讲练 6.4.3（当前版本）
+# 信考讲练 6.4.4（当前版本）
 
 面向中学信息技术**操作题**的练习 + 自动判分 + 课堂讲评软件。
 机房环境：Windows + Microsoft Office 2010（32 位），不用 WPS。
@@ -37,10 +37,10 @@ cd desktop
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry student -Bundle
 powershell -ExecutionPolicy Bypass -File .\build-shell.ps1 -Entry teacher -Bundle
 # 或用一键脚本：同时重打 sidecar、双端出包、收集到 发布\<版本>\ 并生成 SHA256SUMS
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.4.3" -Python ".\.venv\Scripts\python.exe"
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Root . -OutDir "..\发布\6.4.4" -Python ".\.venv\Scripts\python.exe"
 ```
 
-产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.4.3_x64-setup.exe`。
+产物：`desktop\src-tauri\target\release\bundle\nsis\信考讲练{学生端,教师端}_6.4.4_x64-setup.exe`。
 **改过 `core/` 或 `src/` 下任何 .py，打壳之前必须先重打 sidecar**，否则装出来是旧内核。
 
 **5.8 沿革**：5.8.0 版本基线（产物见 `发布/5.8.0/`）；5.8.1 碎片商店改为
@@ -101,6 +101,8 @@ P1 把 `StudentMain.tsx` 从 2,452 行拆到 1,177 行：仪式层（彩蛋+本�
 排名页重做成排行榜：科目榜（正确率加权、弱科在前）、题目榜（正确率升序、
 可切用时长）、记录榜（每题满分记录里用时最短），三张榜与一组总览数字由内核新接口
 `GET /api/teacher/board` 一次算全。
+
+**6.4.4 程序更新独立成页签 + 「内容与更新」只留动作**：真机上老师连问两次"怎么更新啊""教师端只支持 zip 吧"——他看到的是那一页第一个大按钮「导入内容包…」（换题库的对话框本来只该收 `.zip`），压在页底的更新卡等于不存在。现在设置页签是 `课堂偏好 / 内容与更新 / 程序更新 / 网络与连接 / …`，`ContentPanel` 不再渲染 `<UpdatePanel />`，只在页脚留一行指路并可一键跳；同时删掉「换一套内容只要三步 1/2/3」那张叙事卡——「导入内容包…」提成紧贴状态条的独立动作卡、「下课解锁版本」并进去（只在真有锁住版本时出现）、「重新读取题库 / 重新生成内容包」挪进「细节与排障」折叠区，**删的只是编号与解释文字，功能一个没删**。课中锁定同步覆盖 `update` 页签（换内核要重启进程，课中做等于把全班踢下线）。后端与 `.xkupd` 链路一行未动，回归仍是 35 套。
 
 **6.4.3 只认 .xkupd + 题库转储随内容包下发**：程序更新三处一起收紧（壳对话框只列 `*.xkupd`、`core.update.verify` 只认 `.xkupd`、`system_update._check_path` 只认 `.xkupd`，界面再本地挡一道），`.zip` 当场报错并把人指去「内容包导入」——后缀不再是"都能收"。修 6.4.2 的真故障：学生端不带题库后，内容包里只有 `question.mdb`，落进只装 32 位 Office 的机房机器就「题库未加载」；现在教师端 `ContentService.manifest()` 先调新增的 `mdbload.ensure_preset()` 生成 `<题库>/question.cache.json`（按 mdb 内容哈希校验），转储进题库目录 → 进内容指纹 → 进包，学生机**零 Access 驱动**读题；教师机没驱动就返回 `None` 并 10 分钟退避，不阻断同步。回归 35 套（新增 `tools/test_643_preset.py`）。
 

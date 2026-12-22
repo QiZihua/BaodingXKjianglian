@@ -67,6 +67,7 @@ desktop.ini
 # ---------------------------------------------------------------------------
 desktop/node_modules/
 desktop/dist/
+desktop/dist.bak.*/
 desktop/.vite/
 desktop/*.tsbuildinfo
 
