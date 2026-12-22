@@ -1,4 +1,4 @@
 {
   "_说明": "版本号唯一真源。改这里，再跑 python tools/sync_version.py 同步到六处。",
-  "version": "7.0.1"
+  "version": "7.0.2"
 }
