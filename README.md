@@ -167,7 +167,7 @@ ules.version/engine）；② 内核 %LOCALAPPDATA%\<入口>\kernel\current.json�
 | --- | --- | --- |
 | Python | `D:\dev\Python314\python.exe` | 3.14.8；**只因它创建了 `.venv\`，冻结/打包一律用 `.venv\Scripts\python.exe`** |
 | Rust | `%USERPROFILE%\.cargo\bin\cargo.exe` | stable-msvc；crates 走 rsproxy 镜像 |
-| Node / npm | `%USERPROFILE%\.workbuddy\binaries\node\versions\22.22.2-6` | WorkBuddy 自带，已加入用户级 PATH |
+| Node / npm | WorkBuddy 自带 Node 22.23.2（`XK_NODE_DIR` 指向其目录） | 已进用户 PATH；`gate.py` 经 `XK_NODE_DIR` 解析 `npx.cmd` |
 | VS Build Tools | `D:\VSBuildTools` | 「使用 C++ 的桌面开发」+ Windows 11 SDK |
 | WebView2 / Edge | 系统自带 | 运行时 149 + Edge 157，设计稿截图也用它 |
 | Git | WorkBuddy PortableGit 2.55 | `git` 可用 |
