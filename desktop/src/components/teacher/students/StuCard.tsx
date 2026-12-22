@@ -183,6 +183,11 @@ export function StuCard({
      老师要先看出"谁还没动"（未开始），再看"做到哪了"（已交），
      最后才是"做对了多少"（全对）。旧版只有全对，0/8 和 5/8 看起来都像没动。 */
   const points = s.points || 0;
+  /* ★ 7.0.1 课堂 Beta：本轮"看过操作提示"的题数。
+     提示卡 6.3 就有，但一直只有学生端自己知道用过没有 —— 老师在网格里看不到，
+     就没法判断"这孩子的满分是自己想的还是点出来的"。0 时不占位：
+     56 张卡一屏，经不起一个恒亮的标签。 */
+  const hintUsed = s.hintUsed || 0;
   const {
     total: assignTotal,
     full: assignFull,
@@ -417,7 +422,8 @@ export function StuCard({
         className="mt-1 flex items-center gap-1.5 text-[11px] font-medium"
         title={
           `${s.online ? "在线" : "离线"} · 交卷 ${s.count} 次` +
-          (s.goal ? ` · 本堂作答 ${s.answered ?? 0}/${s.goal} 题` : "")
+          (s.goal ? ` · 本堂作答 ${s.answered ?? 0}/${s.goal} 题` : "") +
+          (hintUsed > 0 ? ` · 看过操作提示 ${hintUsed} 题（不计彩蛋、不给星）` : "")
         }
       >
         <span
@@ -446,6 +452,14 @@ export function StuCard({
           <span className="shrink-0 text-ink-sub">{s.online ? "在线" : "离线"}</span>
         )}
         {points > 0 ? <PointsBadge n={points} compact /> : null}
+        {hintUsed > 0 ? (
+          <span
+            title={`本轮有 ${hintUsed} 道题点开过操作提示（看过提示不计彩蛋、不给星）`}
+            className="shrink-0 rounded-[6px] bg-warn-soft px-1 text-[10px] font-semibold leading-[14px] text-warn"
+          >
+            提示{hintUsed}
+          </span>
+        ) : null}
         <span className="tnum ml-auto shrink-0 font-normal text-ink-faint">
           {s.count} 次
         </span>
@@ -495,6 +509,7 @@ export function GroupMemberCard({
   const hasScore = s.lastQid !== null && s.lastQid !== undefined;
   const { total, full, answered, state: assignState } = assignProgressOf(s);
   const points = s.points || 0;
+  const hintUsed = s.hintUsed || 0;
   const label =
     state === "help"
       ? "求助"
@@ -531,6 +546,7 @@ export function GroupMemberCard({
     `${seat.text ? `${seat.text} 号机` : "未知机号"} ${s.student} · ${s.online ? "在线" : "离线"}` +
     (total > 0 ? ` · 已交 ${answered}/${total} · 全对 ${full}/${total}` : "") +
     (points > 0 ? ` · 积分 ${points}` : "") +
+    (hintUsed > 0 ? ` · 看过提示 ${hintUsed} 题` : "") +
     (manual ? " · 手动调整" : "");
 
   return (

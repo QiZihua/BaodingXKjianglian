@@ -354,7 +354,9 @@ def student_detail(_db, name, host="", klass=None, day=None):
         # 课中详情抽屉同样只看本堂（别把上节课这人的旧记录混进来）
         klass = sk or klass
         day = None
-    sql = ("SELECT qid, subject, score, total, seconds, ts FROM reports"
+    # ★ 7.0.1 课堂 Beta：带上 used_hint，抽屉里才能标出"这条是看提示做出来的"。
+    sql = ("SELECT qid, subject, score, total, seconds, ts,"
+           " COALESCE(used_hint,0) FROM reports"
            " WHERE student=?")
     args = [name]
     if klass:

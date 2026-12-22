@@ -341,6 +341,9 @@ class TeacherStudentData(BaseModel):
     lastTotal: float = 0.0
     lastSeconds: int = 0
     points: int = 0
+    # ★ 7.0.1：本轮「看过操作提示」的题数（reports.used_hint 聚合，与加星拦截同口径）。
+    #   课堂 Beta 期间老师靠它判断"提示是在帮忙还是在抄答案"。
+    hintUsed: int = 0
     assignDone: Optional[int] = None
     assignFull: Optional[int] = None
     assignAnswered: Optional[int] = None
@@ -377,7 +380,10 @@ class AssignStateData(BaseModel):
     ids: list[int] = Field(default_factory=list)
     done: int = 0
     total: int = 0
-    ts: int = 0
+    # ★ 7.0.1：下发时刻是 time.time() 的浮点秒（同 assign_ts / deadline_ts 口径）。
+    #   7.0.0 这里写的是 int，教师端一有在途下发就每 5 秒 500：
+    #   ResponseValidationError int_from_float（现场诊断包里 301 行全是它）。
+    ts: float = 0.0
     klass: str = ""
     duration_sec: int = 0
     deadline_ts: float = 0.0

@@ -14,7 +14,7 @@ from pathlib import Path
 from .base import CALL_KEEP, INDEXES, SCHEMA, UNSORTED_SUB, _DAY, _day_range
 
 
-__all__ = ("students", "_students_of_day", "goal_state", "set_goal", "seats_spec", "set_seats", "unsigned_seats", "answered_map", "below_goal_list")
+__all__ = ("students", "_students_of_day", "goal_state", "set_goal", "seats_spec", "set_seats", "unsigned_seats", "answered_map", "hint_used_map", "below_goal_list")
 
 
 def students(_db, within=None, include_demo=False, klass=None, day=None):
@@ -220,6 +220,29 @@ def answered_map(_db, sk=None, since=0):
         rows = _db.q.execute(
             "SELECT COALESCE(klass,''), student, COUNT(DISTINCT qid) "
             "FROM reports WHERE " + " AND ".join(parts) +
+            " GROUP BY 1,2", args).fetchall()
+    except Exception:
+        return {}
+    return {(r[0] or "", r[1] or ""): int(r[2] or 0) for r in rows}
+
+
+def hint_used_map(_db, include_demo=False, klass=None, day=None):
+    """``{(班级, 姓名): 本轮看过操作提示的题数}``。
+
+    ★ 单独一条聚合，不塞进 ``_STU_SQL``：students() 的 12 元组被
+      overview / reward / groups / roster 四处按位置解包，加列就要同改四处，
+      而提示用量只有学生卡要用 —— 一条 GROUP BY 的代价远小于改坏四处。
+    口径与 ``reports.used_hint`` 一致（1=看过提示卡），同一题多次提交只算一次
+    （``COUNT(DISTINCT qid)``），排除演示记录。
+    """
+    w, args = _db._cond(include_demo, klass, day)
+    parts = ["COALESCE(used_hint,0)=1"]
+    if w:
+        parts.append(w.replace(" WHERE ", "", 1))
+    try:
+        rows = _db.q.execute(
+            "SELECT COALESCE(klass,''), student, COUNT(DISTINCT qid) "
+            "FROM reports WHERE " + " AND ".join(p for p in parts if p) +
             " GROUP BY 1,2", args).fetchall()
     except Exception:
         return {}

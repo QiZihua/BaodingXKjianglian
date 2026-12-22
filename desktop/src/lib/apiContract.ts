@@ -7,14 +7,16 @@ export type SessionActionBody = {
   label?: string;
   seats?: string;
   force?: boolean;
+  mode?: string;
 };
 
 export type SessionStartBody = {
   action?: "start";
-  klass: string;
+  klass?: string;
   label?: string;
   seats?: string;
   force?: boolean;
+  mode?: string;
 };
 
 export type SessionStartResult = {
@@ -28,6 +30,7 @@ export type TeacherSessionData = {
   started_at?: number;
   klass?: string;
   label?: string;
+  mixed?: boolean;
 };
 
 export type SessionConflictData = {
@@ -89,6 +92,7 @@ export type TeacherStudentData = {
   lastTotal?: number;
   lastSeconds?: number;
   points?: number;
+  hintUsed?: number;
   assignDone?: number | null;
   assignFull?: number | null;
   assignAnswered?: number | null;
@@ -140,6 +144,7 @@ export type AssignSetResult = {
   duration_sec?: number;
   deadline_ts?: number;
   auto_sec?: number;
+  assign_ts?: number;
   server_now?: number;
 };
 

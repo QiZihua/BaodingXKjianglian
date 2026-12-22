@@ -214,6 +214,19 @@ def main(argv=None) -> int:
         # 教师端监听的端口：放在环境变量里给 lifespan 里的路由用
         os.environ["XK_TEACHER_PORT"] = str(args.teacher_port)
 
+    # ★ 7.0.1：stdio 强制 UTF-8。
+    #   现场（7.0.0 教师端诊断包 4-外壳日志.txt）里 `ERROR xk.core 未…异常` 全成了
+    #   `δ�����쳣`：冻结后的窗口程序 stdio 是 GBK，写出去的字节被外壳按 UTF-8
+    #   `String::from_utf8_lossy` 解，中文就变成一串替换字符 —— 日志里最关键的那半句
+    #   反而看不见。壳已经传了 PYTHONUTF8/PYTHONIOENCODING，但窗口模式下并未生效，
+    #   所以在自己这一侧再强制一次（reconfigure 幂等，拿不到就跳过）。
+    #   errors 用 backslashreplace：真出现 GBK 编不出的字符时留转义，不再抛。
+    for _s in (sys.stdout, sys.stderr):
+        try:
+            _s.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except Exception:  # noqa: BLE001
+            pass
+
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",

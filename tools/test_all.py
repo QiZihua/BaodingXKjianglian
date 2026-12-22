@@ -63,6 +63,9 @@ SUITES = [
     ("7.0 自带内容", "tools/test_700_selfcontained.py"),
     # 7.0：离线版基础闭环（题库自带 / 本机判分 / 进度 / 本轮记录 / 错题本）
     ("7.0 离线版闭环", "tools/test_700_offline.py"),
+    # 7.0.1：操作提示（hints.json 覆盖 / bank.hints_of / 用过提示不弹彩蛋 /
+    #        教师端 used_hint 可见）+ /api/assign 浮点 ts 不再 500
+    ("7.0.1 操作提示与下发 ts", "tools/test_710_hint.py"),
 ]
 UI_SUITES = [
     ("上课弹窗 UI", "tmp-ui/test_forms.py"),

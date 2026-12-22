@@ -141,6 +141,12 @@ def students(klass: str | None = None, day: str | None = None,
     f = _filter(klass, day, demo)
     d = db()
     rows = d.students(within, f["demo"], f["klass"], f["day"])
+    # ★ 7.0.1 课堂 Beta：每人本轮"看过操作提示"的题数（与 reports.used_hint 同口径）。
+    #   单独聚合而不是塞进 students() 的 12 元组，理由见 db_parts/students.py。
+    try:
+        hints = d.hint_used_map(f["demo"], f["klass"], f["day"])
+    except Exception:                         # noqa: BLE001
+        hints = {}
     now = time.time()
     online_window = 15 * 60      # 与 3.x 的 ONLINE_WINDOW 一致
     out = []
@@ -209,6 +215,7 @@ def students(klass: str | None = None, day: str | None = None,
         done = int(prog.get((it["klass"], it["student"])) or 0) if a else 0
         attempted = int(ansr.get((it["klass"], it["student"])) or 0) if a else 0
         it["points"] = int(pts.get(key) or 0)
+        it["hintUsed"] = int(hints.get((it["klass"], it["student"]), 0))
         it["assignDone"] = done if a else None
         it["assignFull"] = done if a else None
         it["assignAnswered"] = attempted if a else None
@@ -408,6 +415,8 @@ def student_detail(name: str, klass: str | None = None,
     records = [{
         "qid": r[0], "subject": r[1], "score": r[2] or 0.0,
         "total": r[3] or 0.0, "seconds": r[4] or 0, "ts": r[5] or 0,
+        # ★ 7.0.1：这一条作答是否看过操作提示（抽屉里标「提示」）
+        "hintUsed": bool(r[6]) if len(r) > 6 else False,
     } for r in rows]
     weak = d.student_weak(name, "", f["klass"], f["demo"], f["day"])
     return {"ok": True, "data": {"name": name, "records": records,

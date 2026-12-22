@@ -299,6 +299,7 @@ export type TeacherStudentData = {
   lastTotal?: number;
   lastSeconds?: number;
   points?: number;
+  hintUsed?: number;
   assignDone?: number | null;
   assignFull?: number | null;
   assignAnswered?: number | null;

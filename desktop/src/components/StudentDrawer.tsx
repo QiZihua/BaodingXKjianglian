@@ -372,6 +372,17 @@ export default function StudentDrawer({
                     <span className="w-[52px] shrink-0 text-[12px] text-ink-sub">
                       {r.subject}
                     </span>
+                    {/* ★ 7.0.1 课堂 Beta：这条是看过操作提示做出来的。
+                        只标在记录行上，不去改分数——提示本身不是错，
+                        老师要的是"这道满分是点出来的"这条信息。 */}
+                    {r.hintUsed ? (
+                      <span
+                        title="这次作答打开过操作提示（不计彩蛋、不给星）"
+                        className="shrink-0 rounded-[6px] bg-warn-soft px-1 text-[10px] font-semibold leading-[14px] text-warn"
+                      >
+                        提示
+                      </span>
+                    ) : null}
                     <span
                       className={cn(
                         "tnum ml-auto text-[13px] font-medium",

@@ -178,6 +178,8 @@ export type TeacherStudentDetail = {
     total: number;
     seconds: number;
     ts: number;
+    /** ★ 7.0.1：这条作答是否看过操作提示（课堂 Beta 用来标注"借提示完成"） */
+    hintUsed?: boolean;
   }[];
   /** 薄弱考点（带错误次数）。★ 字段来自 src/teacher/db.py::student_weak：
    *  {qid, sub, op, label, cnt} —— 以前这里写成 {desc,n}，界面读不到就成了空白行。 */

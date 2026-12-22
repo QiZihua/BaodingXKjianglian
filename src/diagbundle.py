@@ -9,10 +9,10 @@
   · 外校老师不知道该发什么、发给谁，一句「把日志发我」往往换来一张截图。
 
 包里装什么（全部是文本，不含数据库）：
-  0-摘要.txt      从日志里抽出来的 WARN / ERROR 行，对方先看这个
+  0-摘要.txt      日志里的 WARN / ERROR，**按错误签名去重**后按次数倒序，附一段栈
   1-环境.txt      版本、系统、Office、路径
-  2-状态.txt      题库、内容版本、端口、成绩库健康、网络
-  3-内核日志.txt  kernel.log + kernel.log.1
+  2-状态.txt      题库、端口、成绩库健康、网络
+  3-内核日志.txt  当前 kernel.log（7.0.1 起不再带 .1 那份历史归档）
   4-外壳日志.txt  xk-shell.log
   5-怎么用.txt    这份是什么、里面没有什么、发给谁
 
@@ -53,8 +53,14 @@ def _user_dir() -> Path:
 
 
 def _kernel_logs() -> list[Path]:
-    d = _user_dir()
-    return [p for p in (d / "kernel.log", d / "kernel.log.1") if p.exists()]
+    """只带**当前**的 kernel.log。
+
+    ★ 7.0.1：以前连 ``kernel.log.1`` 一起打，于是一份 800KB 的包里 8600 行
+      是十二天前那场 ``database is locked``（已经查清、已经修掉），
+      真正的现场被淹在下面 —— 诊断包的体积和注意力都花在历史事故上。
+    """
+    p = _user_dir() / "kernel.log"
+    return [p] if p.exists() else []
 
 
 def _shell_log() -> Path | None:
@@ -77,9 +83,16 @@ def _port_open(port: int, host="127.0.0.1") -> str:
             pass
 
 
-def _content_label_now() -> str:
-    """保留接口：7.0 起无内容同步，题库版本名恒为空。"""
-    return ""
+def _app_name(role: str) -> str:
+    """程序名按角色取，教师端不能被写成"信考讲练学生端"。"""
+    try:
+        if role == "teacher":
+            from src.teacher import version as tversion
+            return tversion.teacher_info().get("app") or ""
+        from src import version as sversion
+        return sversion.version_info().get("app") or ""
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def collect(role: str) -> dict:
@@ -96,7 +109,9 @@ def collect(role: str) -> dict:
     env.append("角色：%s" % grade)
     env.append("产品版本：%s" % _safe(lambda: version.VERSION))
     env.append("内核版本：%s" % _safe(lambda: info.get("version")))
-    env.append("程序：%s" % _safe(lambda: info.get("app")))
+    # ★ 7.0.1：以前取 version_info()["app"]，学生端文案是"信考讲练学生端"，
+    #   教师包的环境页于是写着「程序：信考讲练学生端」，看着像装错了软件。
+    env.append("程序：%s" % _safe(lambda: _app_name(role)))
     env.append("系统：%s" % platform.platform())
     env.append("Python：%s" % sys.version.split()[0])
     env.append("Office：%s" % _safe(lambda: info.get("office")))
@@ -119,11 +134,10 @@ def collect(role: str) -> dict:
     except Exception as e:  # noqa: BLE001
         st.append("内核状态：读取失败 %s: %s" % (type(e).__name__, e))
 
-    st.append("内容版本：%s" % _safe(lambda: _content_label_now() or "（未取到）"))
-
+    # ★ 7.0 起没有内容分发：这两行以前恒为「（未取到）」/「未监听」，
+    #   留在包里只会让人以为"内容服务挂了"。
     if role == "teacher":
         st.append("成绩服务 19100：%s" % _port_open(19100))
-        st.append("内容分发 19101：%s" % _port_open(19101))
 
         def _db():
             from src.teacher import db as tdb
@@ -191,20 +205,68 @@ def _read_text(p: Path, limit: int = 400 * 1024) -> str:
 
 
 def _digest() -> str:
-    """从两份日志里抽 WARN/ERROR 行，最多 200 行。"""
-    lines = []
+    """把 WARN/ERROR 按「错误签名」聚合成一张清单。
+
+    ★ 7.0.1：以前是「命中 301 行，取最近 200 行」—— 现场一个每 5 秒复发的
+      500（`GET /api/assign`）就能把 200 行配额吃满，200 行长得一模一样，
+      真正的其他错误被挤掉，等于没摘要。
+    现在：先去重（同一条错误只算一次，记次数与首次/末次时间），按次数倒序；
+    再给出现次数最多的那条附**一段完整栈**（栈帧里才有文件名与行号）。
+    """
+    sigs = {}          # 签名 -> {"n", "first", "last", "src", "hint", "block"}
+    order = []
     for p in _kernel_logs() + ([_shell_log()] if _shell_log() else []):
-        for ln in _read_text(p).splitlines():
+        lines = _read_text(p).splitlines()
+        for i, ln in enumerate(lines):
             if not _HOT.search(ln) or _INFO.search(ln):
                 continue
-            lines.append("[%s] %s" % (p.name, ln.strip()[:300]))
-    if not lines:
+            s = ln.strip()
+            if not s:
+                continue
+            sig = _signature(s)
+            if sig not in sigs:
+                # 报错行之后紧跟的栈帧（"[core] |   File ..."）一起收，最多 12 行
+                block = []
+                for nxt in lines[i + 1:i + 13]:
+                    t = nxt.strip()
+                    if not t or not (t.startswith("[core] |") or t.startswith("File ")
+                                     or "Traceback" in t or t.startswith("at ")):
+                        break
+                    block.append(t[:200])
+                sigs[sig] = {"n": 0, "first": s[:160], "last": "", "src": p.name,
+                             "hint": s[:160], "block": block}
+                order.append(sig)
+            rec = sigs[sig]
+            rec["n"] += 1
+            rec["last"] = s[:160]
+    if not sigs:
         return "日志里没有 WARN / ERROR 记录。\n"
-    tail = lines[-200:]
-    head = ("共命中 %d 行，下面是最近 %d 行。\n"
-            "如果第一行就是启动失败，基本可以定位在「内核没起来」。\n\n"
-            % (len(lines), len(tail)))
-    return head + "\n".join(tail) + "\n"
+    total = sum(v["n"] for v in sigs.values())
+    rows = sorted(order, key=lambda k: -sigs[k]["n"])
+    out = ["日志里共 %d 行 WARN/ERROR，去重后 %d 类。按出现次数倒序：\n"
+           % (total, len(rows))]
+    for sig in rows:
+        v = sigs[sig]
+        out.append("· ×%d  [%s] %s" % (v["n"], v["src"], v["hint"]))
+        if v["last"] and v["last"] != v["first"]:
+            out.append("        最后一次：%s" % v["last"])
+        if v["block"]:
+            out.append("        栈：")
+            out.extend("          " + b for b in v["block"])
+    out.append("\n提示：×N 表示同一条错误复发了 N 次（每 5 秒一次通常是前端轮询）。")
+    return "\n".join(out) + "\n"
+
+
+def _signature(line: str) -> str:
+    """把一行报错压成"签名"：去掉时间、PID、IP、题号、浮点数等易变部分。"""
+    s = line
+    s = re.sub(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?", "<ts>", s)
+    s = re.sub(r"\b\d{1,2}:\d{2}:\d{2}\b", "<time>", s)
+    s = re.sub(r"\b\d+\.\d+\b", "<f>", s)
+    s = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", "<ip>", s)
+    s = re.sub(r"\b(?:pid|PID)[=: ]?\d+", "pid=<n>", s)
+    s = re.sub(r"\b\d{4,}\b", "<n>", s)
+    return s[:200]
 
 
 def _howto(role: str) -> str:
@@ -215,7 +277,8 @@ def _howto(role: str) -> str:
         "%s的运行诊断包，由软件自己生成，用于排查故障。\n\n"
         "怎么看\n"
         "------\n"
-        "先看 0-摘要.txt：里面是从日志里抽出来的报错行。\n"
+        "先看 0-摘要.txt：里面是日志里的报错，**按同一条错误合并计数**，\n"
+        "次数最多、重复最频的那条通常就是主因（附了一段栈，里面有文件名和行号）。\n"
         "如果 0-摘要.txt 是空的，说明日志里没记到错误，问题多半在环境（看 1-环境.txt 的 Office 版本位数）\n"
         "或网络（看 2-状态.txt 的端口与连接）。\n\n"
         "里面没有什么\n"
