@@ -12,6 +12,7 @@ import sqlite3
 import json
 import time
 import threading
+from datetime import datetime
 
 from . import config
 
@@ -173,7 +174,100 @@ def clear_all():
 # --------------------------------------------------------------------------
 # 记录导出 / 导入（换机器、备份恢复）
 # --------------------------------------------------------------------------
-def export_data():
+# ★ 导出范围（7.0.3）：离线版没有班级/轮次，记录只有 ts 和 subject，
+#   所以范围只按「时间」和「学科」两种维度切，不做"第几次练习"这种库里没有的概念。
+EXPORT_SCOPES = ("all", "today", "7d", "custom")
+SCOPE_LABELS = {"all": "全部记录", "today": "今天", "7d": "最近 7 天",
+                "custom": "自定义日期"}
+
+
+def _day_start(day):
+    """``"YYYY-MM-DD"`` → 当天本地 0 点的时间戳；空/坏值返回 None。"""
+    if not day:
+        return None
+    try:
+        d = datetime.strptime(str(day)[:10], "%Y-%m-%d")
+    except Exception:
+        return None
+    return int(time.mktime(d.timetuple()))
+
+
+def scope_range(scope="all", date_from=None, date_to=None):
+    """把范围口径换算成 ``(since_ts, until_ts)``，None 表示该端不限。
+
+    * ``all``    —— 全不限；
+    * ``today``  —— 今天 0 点 ~ 明天 0 点（用本地时区，学生看的是本地日历）；
+    * ``7d``     —— 今天 0 点往前 6 天 ~ 明天 0 点（含今天共 7 天）；
+    * ``custom`` —— ``date_from`` 0 点 ~ ``date_to`` 次日 0 点，缺哪端就放开哪端。
+
+    ★ 上界用「次日 0 点」而不是「当日 23:59:59」：ts 是整秒，两者等价，
+      但次日 0 点在有亚秒数据时也不会漏最后一秒。
+    """
+    scope = (scope or "all").strip().lower()
+    if scope not in EXPORT_SCOPES:
+        scope = "all"
+    today0 = _day_start(time.strftime("%Y-%m-%d"))
+    if scope == "all":
+        return (None, None)
+    if scope == "today":
+        return (today0, today0 + 86400)
+    if scope == "7d":
+        return (today0 - 6 * 86400, today0 + 86400)
+    lo = _day_start(date_from)
+    hi = _day_start(date_to)
+    return (lo, hi + 86400 if hi is not None else None)
+
+
+def _export_query(scope="all", date_from=None, date_to=None, subject=None):
+    """拼导出用的 WHERE 子句与参数（导出和预览共用，避免两处口径走偏）。"""
+    since, until = scope_range(scope, date_from, date_to)
+    where, args = [], []
+    if since is not None:
+        where.append("ts >= ?")
+        args.append(since)
+    if until is not None:
+        where.append("ts < ?")
+        args.append(until)
+    subj = (subject or "").strip()
+    if subj and subj != "all":
+        where.append("subject = ?")
+        args.append(subj)
+    return (" WHERE " + " AND ".join(where) if where else ""), args
+
+
+def export_preview(scope="all", date_from=None, date_to=None, subject=None):
+    """导出前预览：本机总数、按当前范围筛出的条数、库里有哪些学科可选。
+
+    ★ 学科列表从库里真实取，不硬编码 —— 题库的 ``type`` 命名改动过
+      （word/excel/ppt/net/choice…），写死就会漏。
+    """
+    where, args = _export_query(scope, date_from, date_to, subject)
+    today0 = _day_start(time.strftime("%Y-%m-%d"))
+    with _lock:
+        con = _db()
+        total = con.execute("SELECT COUNT(*) FROM records").fetchone()[0]
+        selected = con.execute("SELECT COUNT(*) FROM records" + where,
+                               args).fetchone()[0]
+        subs = con.execute(
+            "SELECT subject, COUNT(*) FROM records GROUP BY subject"
+            " ORDER BY COUNT(*) DESC").fetchall()
+        rng = con.execute("SELECT MIN(ts), MAX(ts) FROM records" + where,
+                          args).fetchone()
+        # ★ 今天条数必须在同一个 with 块里查：_lock 是普通 Lock（非 RLock），
+        #   包一层小函数再进锁就自己等自己。
+        today_n = con.execute("SELECT COUNT(*) FROM records WHERE ts >= ?",
+                              (today0,)).fetchone()[0]
+    return {
+        "total": int(total or 0),
+        "selected": int(selected or 0),
+        "subjects": [{"key": k or "", "count": int(c or 0)} for k, c in subs],
+        "firstTs": int(rng[0]) if rng and rng[0] else None,
+        "lastTs": int(rng[1]) if rng and rng[1] else None,
+        "todayCount": int(today_n or 0),
+    }
+
+
+def export_data(scope="all", date_from=None, date_to=None, subject=None):
     """成绩包数据（dict，不落盘）—— 2026-11-13 离线版导出按钮用。
 
     结构与 export_records() 写出的文件完全一致，教师端
@@ -182,17 +276,30 @@ def export_data():
     文件结构::
 
         {"version": 1, "exported_at": <时间戳>,
+         "scope": {"kind","label","from","to","subject"},
          "records": [{"qid", "subject", "score", "total", "detail", "ts"}]}
 
     ``detail`` 在库里是 JSON 字符串，导出时解析成对象，导入时再存回字符串，
     这样备份文件是可读的，也便于以后换库结构时做兼容处理。
+
+    ★ 7.0.3 起支持按时间 / 学科筛范围：``scope`` 只写进包的元信息，
+      教师端导入只读 ``records``，多这个键不影响互认。
     """
+    where, args = _export_query(scope, date_from, date_to, subject)
     with _lock:
         con = _db()
         rows = con.execute(
-            "SELECT qid,subject,score,total,detail,ts FROM records ORDER BY ts"
-        ).fetchall()
-    data = {"version": 1, "exported_at": int(time.time()), "records": []}
+            "SELECT qid,subject,score,total,detail,ts FROM records"
+            + where + " ORDER BY ts", args).fetchall()
+    kind = (scope or "all").strip().lower()
+    if kind not in EXPORT_SCOPES:
+        kind = "all"
+    data = {"version": 1, "exported_at": int(time.time()),
+            "scope": {"kind": kind, "label": SCOPE_LABELS[kind],
+                      "from": (date_from or "") if kind == "custom" else "",
+                      "to": (date_to or "") if kind == "custom" else "",
+                      "subject": (subject or "") if subject != "all" else ""},
+            "records": []}
     for qid, subj, sc, tt, detail, ts in rows:
         try:
             obj = json.loads(detail) if detail else {}

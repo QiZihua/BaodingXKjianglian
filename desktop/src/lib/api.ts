@@ -352,8 +352,13 @@ export const api = {
   records: (limit = 8) => request<Records>("/api/records?limit=" + limit),
   /** 7.0 离线版「错题本」：历史最高得分率 < 100% 的题（做到满分就自动离开）。 */
   wrongBook: (limit = 200) => request<WrongBook>("/api/records/wrong?limit=" + limit),
-  /** 离线版「导出本机成绩」：返回成绩包 JSON（与教师端导入接口互认）。 */
-  exportRecords: () => post<{ records: unknown[] }>("/api/exam/export", {}),
+  /** 离线版「导出本机成绩」：返回成绩包 JSON（与教师端导入接口互认）。
+   *  7.0.3 起可带范围（scope/from/to/subject），不带就是全部。 */
+  exportRecords: (body?: ExportScope) =>
+    post<ExportPack>("/api/exam/export", body ?? {}),
+  /** 导出前预览：本机共几条、当前范围筛出几条、学科可选项。 */
+  exportPreview: (body?: ExportScope) =>
+    post<ExportPreview>("/api/exam/export/preview", body ?? {}),
   /** 5.0.1 授课进度 */
   teachProgress: (klass: string) => request<TeachProgress | null>(
     "/api/teacher/teach_progress?klass=" + encodeURIComponent(klass)),
@@ -446,7 +451,10 @@ export const teachApi: typeof api = {
   // 只为满足 typeof api 的类型契约；讲题端不显示错题本。
   wrongBook: (limit = 200) => teachReq<WrongBook>("/api/records/wrong?limit=" + limit),
   // 只为满足 typeof api 的类型契约；讲题端不会调用导出。
-  exportRecords: () => teachPost<{ records: unknown[] }>("/api/exam/export", {}),
+  exportRecords: (body?: ExportScope) =>
+    teachPost<ExportPack>("/api/exam/export", body ?? {}),
+  exportPreview: (body?: ExportScope) =>
+    teachPost<ExportPreview>("/api/exam/export/preview", body ?? {}),
   teachProgress: (klass: string) => teachReq<TeachProgress | null>(
     "/api/teacher/teach_progress?klass=" + encodeURIComponent(klass)),
   teachProgressSet: (body: { klass: string; qid: number; qids?: number[];
@@ -597,6 +605,38 @@ export type WrongItem = {
 };
 
 export type WrongBook = { count: number; items: WrongItem[] };
+
+/* --------------------------- 离线版导出成绩（7.0.3） --------------------------- */
+
+/** 导出范围：全部 / 今天 / 最近 7 天 / 自定义日期（只填一端就放开另一端）。
+ *  subject 用题库的 type（word/excel/ppt/net…），空或 "all" 表示不分学科。 */
+export type ExportScope = {
+  scope?: "all" | "today" | "7d" | "custom";
+  /** YYYY-MM-DD（★ 与内核字段同名 snake_case：pydantic 会忽略驼峰字段，
+   *  写成 dateFrom 会让自定义区间静默失效） */
+  date_from?: string;
+  date_to?: string;
+  subject?: string;
+};
+
+/** 导出前的计数预览（面板上直接显示「筛出 N 条 / 本机共 M 条」） */
+export type ExportPreview = {
+  total: number;
+  selected: number;
+  todayCount: number;
+  subjects: { key: string; count: number }[];
+  firstTs: number | null;
+  lastTs: number | null;
+};
+
+/** 成绩包（与教师端 POST /api/teacher/import 互认） */
+export type ExportPack = {
+  version: number;
+  exported_at?: number;
+  scope?: { kind: string; label: string; from: string; to: string; subject: string };
+  records: { qid: number; subject: string; score: number; total: number;
+    detail: unknown; ts: number }[];
+};
 
 /* ----------------------------- 身份 / 求指教 / 关于 ----------------------------- */
 

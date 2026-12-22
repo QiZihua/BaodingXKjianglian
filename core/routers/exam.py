@@ -99,11 +99,43 @@ def records_wrong(limit: int = 200) -> dict:
     return {"ok": True, "data": svc.wrong_book(max(1, min(500, limit)))}
 
 
+class ExportBody(BaseModel):
+    """导出范围（7.0.3）。
+
+    * ``scope``：``all`` / ``today`` / ``7d`` / ``custom``；
+    * ``from`` / ``to``：``custom`` 时的 ``YYYY-MM-DD``，只填一端就放开另一端；
+    * ``subject``：题库里的 ``type``（word/excel/ppt/net…），空或 ``all`` 表示不分。
+    """
+
+    scope: str = "all"
+    date_from: str | None = None
+    date_to: str | None = None
+    subject: str | None = None
+
+
+@router.post("/exam/export/preview", response_model=ApiOk)
+def export_preview(body: ExportBody | None = None) -> dict:
+    """导出前预览：本机共几条、当前范围筛出几条、有哪些学科可选。
+
+    ★ 先预览再导出：学生点「导出成绩」时并不知道自己攒了多少条，
+      范围选错（比如只想导今天的）会白拿一份大文件。
+    ★ body 允许为空：老前端（7.0.0/7.0.1 的学生端）POST 的是 `{}`，
+      把参数写成必填会让它们 422。
+    """
+    from src import store
+    b = body or ExportBody()
+    return {"ok": True, "data": store.export_preview(
+        b.scope, b.date_from, b.date_to, b.subject)}
+
+
 @router.post("/exam/export", response_model=ApiOk)
-def export_records() -> dict:
+def export_records(body: ExportBody | None = None) -> dict:
     """离线版「导出本机成绩」：返回成绩包 JSON，由前端打包成文件下载。
 
     全程本机、不联网、不需要身份；格式与教师端导入接口互认。
+    7.0.3 起可按时间 / 学科选范围（不带 body 就是全部，旧前端不用改）。
     """
     from src import store
-    return {"ok": True, "data": store.export_data()}
+    b = body or ExportBody()
+    return {"ok": True, "data": store.export_data(
+        b.scope, b.date_from, b.date_to, b.subject)}

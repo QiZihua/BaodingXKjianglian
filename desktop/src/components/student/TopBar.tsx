@@ -30,7 +30,6 @@ export default function TopBar({
   helpBan,
   helpOn,
   helpTitle,
-  exportBusy,
   onOpenTeacher,
   onOpenPet,
   onOpenAbout,
@@ -59,7 +58,6 @@ export default function TopBar({
   helpBan: boolean;
   helpOn: boolean;
   helpTitle: string;
-  exportBusy: boolean;
   onOpenTeacher: () => void;
   onOpenPet: () => void;
   onOpenAbout: () => void;
@@ -152,8 +150,9 @@ export default function TopBar({
             <Badge tone="ok" title="不联网、不连接教师机，成绩只保存在本机">
               离线版 · 不联网
             </Badge>
-            <Button size="sm" variant="secondary" disabled={exportBusy} onClick={onExport}>
-              {exportBusy ? "导出中…" : "导出成绩"}
+            {/* 7.0.3：点开先选范围（今天/7 天/全部/自定义 + 学科），再走系统「另存为」 */}
+            <Button size="sm" variant="secondary" onClick={onExport}>
+              导出成绩
             </Button>
           </>
         ) : null}

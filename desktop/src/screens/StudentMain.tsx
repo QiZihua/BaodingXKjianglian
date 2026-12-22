@@ -9,6 +9,7 @@ import IdentityDialog from "@/components/IdentityDialog";
 import ReportDialog from "@/components/ReportDialog";
 import CeremonyLayer from "@/components/student/CeremonyLayer";
 import AssignDialog from "@/components/student/AssignDialog";
+import ExportRecordsDialog from "@/components/student/ExportRecordsDialog";
 import StatusBar from "@/components/student/StatusBar";
 import QuestionTree from "@/components/student/QuestionTree";
 import RecentRecords from "@/components/student/RecentRecords";
@@ -245,7 +246,9 @@ export default function StudentMain({ mode = "student", offline = false, progres
   /* ---------------- 关于（3.x 的「设置」改名而来）---------------- */
   const [aboutOpen, setAboutOpen] = useState(false);
   const [petOpen, setPetOpen] = useState(false);
-  const [exportBusy, setExportBusy] = useState(false);
+  /* ★ 7.0.3：导出成绩改成先开面板选范围（今天/7 天/全部/自定义 + 学科），
+     再走系统「另存为」落盘。忙碌态由面板自己管，顶栏按钮不再假装"导出中"。 */
+  const [exportOpen, setExportOpen] = useState(false);
   const [aboutInfo, setAboutInfo] = useState<AboutInfo | null>(null);
 
   /* 题面浮窗状态由 features/student/useQuestionFloat.ts 持有（见下方调用点） */
@@ -600,27 +603,11 @@ export default function StudentMain({ mode = "student", offline = false, progres
     }
   };
 
-  /* ★ 离线版「导出成绩」：把本机成绩打包成 .json 下载，格式与教师端导入接口互认，全程不联网、不需要身份。 */
+  /* ★ 离线版「导出成绩」：7.0.3 起先开面板选范围，再走壳的「另存为」。
+     以前是一键把全量记录塞进 WebView 下载目录 —— 既筛不了范围，
+     也落不到 U 盘（学生导成绩就是为了拷给老师）。 */
   const doExport = async () => {
-    setExportBusy(true);
-    try {
-      const data = await A.exportRecords();
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const d = new Date();
-      const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}`
-        + `${String(d.getDate()).padStart(2, "0")}`;
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `信考练习离线版_成绩_${stamp}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      flash(`已导出 ${data.records?.length ?? 0} 条成绩`);
-    } catch (e) {
-      flash(e instanceof ApiError ? e.message : "导出失败");
-    } finally {
-      setExportBusy(false);
-    }
+    setExportOpen(true);
   };
 
   /* 判分 + 彩蛋星跟踪：整段在 features/student/useGrade.ts（四条不变式写在文件头） */
@@ -1013,7 +1000,6 @@ export default function StudentMain({ mode = "student", offline = false, progres
         helpBan={!!help?.ban}
         helpOn={!!help?.on}
         helpTitle={helpTitle}
-        exportBusy={exportBusy}
         onOpenTeacher={() => setTeacherOpen(true)}
         onOpenPet={() => setPetOpen(true)}
         onOpenAbout={() => void openAbout()}
@@ -1202,6 +1188,15 @@ export default function StudentMain({ mode = "student", offline = false, progres
         onCloseCelebrate={closeCelebrate}
         onCloseSettle={closeSettle}
       />
+
+      {/* 离线版导出成绩：先选范围（今天/7 天/全部/自定义 + 学科），再「另存为」 */}
+      {isOffline && exportOpen && (
+        <ExportRecordsDialog
+          firstScope="today"
+          onClose={() => setExportOpen(false)}
+          onDone={(msg) => flash(msg)}
+        />
+      )}
 
       {/* 登记 / 修改班级姓名（启动必弹；双击班级姓名可改） */}
       {!isOffline && identityOpen && (

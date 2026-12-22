@@ -586,6 +586,38 @@ async fn pick_file(app: tauri::AppHandle, title: Option<String>) -> Option<Strin
     rx.recv().ok().flatten()
 }
 
+/// 另存为：弹「保存」对话框让用户挑位置 + 文件名，再把内容写进去。
+///
+/// 返回 Some(路径) = 已写入；None = 用户取消。
+///
+/// ★ 为什么不让前端用 `<a download>`：那样只能落到浏览器的默认下载目录，
+///   而学生导成绩的实际目的是**拷到 U 盘/桌面交给老师** —— 必须能自己选位置。
+/// ★ 为什么在壳里写文件而不是返回路径给前端：WebView 没有任意路径写权限
+///   （tauri v2 的 fs 插件还要额外配 scope），这里直接写最省事也最少授权。
+#[tauri::command]
+async fn save_export(
+    app: tauri::AppHandle,
+    default_name: Option<String>,
+    content: String,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_title("导出成绩：选择保存位置")
+        .set_file_name(default_name.as_deref().unwrap_or("成绩.json"))
+        .add_filter("成绩包", &["json"])
+        .save_file(move |p| {
+            let _ = tx.send(p.map(|f| f.to_string()));
+        });
+    let Some(path) = rx.recv().ok().flatten() else {
+        return Ok(None);
+    };
+    std::fs::write(&path, content.as_bytes()).map_err(|e| format!("写文件失败：{e}"))?;
+    log(&format!("[shell] 导出成绩已写入 {path}"));
+    Ok(Some(path))
+}
+
 /// 在资源管理器里定位到某个文件（把它选中，而不是只打开文件夹）。
 /// 「导出运行日志」之后要让老师一眼看到那个 zip 在哪，比只打开目录省事。
 #[tauri::command]
@@ -796,7 +828,8 @@ pub fn run() {
             hint_toggle, hint_set, hint_hide, hint_show, hint_visible,
             hint_mark_used, hint_used_list, hint_clear_used, hint_unmark_used,
             notice_show, notice_hide, open_url,
-            teach_open, pick_file, pick_folder, reveal_path, restart_core
+            teach_open, pick_file, pick_folder, reveal_path, restart_core,
+            save_export
         ])
         .setup(move |app| {
             log("[shell] setup 进入（build() 已返回，窗口已创建）");
