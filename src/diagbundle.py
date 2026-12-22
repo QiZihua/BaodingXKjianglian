@@ -36,6 +36,14 @@ from . import support
 _HOT = re.compile(
     r"(Traceback|\bERROR\b|\bCRITICAL\b|\bWARN(?:ING)?\b|错误|失败|异常|超时|拒绝|警告)")
 _INFO = re.compile(r"\bINFO\b|\bDEBUG\b")
+# 一条**日志行**自带的时间戳（`14:04:06` 或 `2026-12-21 14:04:06`）。
+# 用来区分「新的一条日志」和「上一条的栈帧」—— 栈帧没有时间戳。
+_TS_IN_LINE = re.compile(r"\d{2}:\d{2}:\d{2}")
+# 纯栈帧行：不是"一条错误"，不能单独成一个签名（否则 Traceback 会排第一）。
+_STACK_NOISE = re.compile(
+    r"Traceback \(most recent call last\)|Exception Group Traceback|"
+    r"^\[core\]\s*[|+]|^\[core\]\s*\^|During handling of the above|"
+    r"The above exception was the direct cause|^\[core\]\s+File \"|^File \"")
 
 
 def _safe(fn, default="—"):
@@ -204,6 +212,53 @@ def _read_text(p: Path, limit: int = 400 * 1024) -> str:
     return text
 
 
+def _stack_after(lines: list[str], i: int) -> list[str]:
+    """报错行之后的栈，**只留读得懂的几行**。
+
+    原始栈十几行里大半是 starlette / anyio 的中间件骨架，真正有用的是
+    ① 落到 `core\\` / `src\\` 的那几帧（哪一行代码）；② 最后那行异常类型与消息
+    （`ValidationError: 1 validation error for AssignStateData` 这种）。
+    所以：先收 60 行原始栈，再只保留「本项目帧（最多 4 条）+ 最后一条带类型的异常行」。
+    """
+    raw = []
+    for nxt in lines[i + 1:i + 61]:
+        t = nxt.strip()
+        if not t:
+            break
+        # 两种日志的前缀不同：外壳是 `[core]   File …`（不带时间戳），
+        # 内核是 `  File …`。判据是「以 [core] 开头但不带时间戳」。
+        cont = (
+            (t.startswith("[core]") and not _TS_IN_LINE.search(t))
+            or t.startswith("File ")
+            or t.startswith("Traceback")
+            or t.startswith("Exception Group")
+            or t.startswith("During handling")
+            or t.startswith("The above exception")
+            or t.startswith("at ")
+        )
+        if not cont:
+            break
+        raw.append(t[:200])
+    if not raw:
+        return []
+    bare = [re.sub(r"^\[core\]\s*[|+ ]*\s*", "", t) for t in raw]
+    mine = [b for b in bare
+            if "core\\" in b or "src\\" in b or "core/" in b or "src/" in b]
+    seen, uniq = set(), []
+    for b in mine:                    # 嵌套 traceback 会把同一帧重复两遍
+        if b not in seen:
+            seen.add(b)
+            uniq.append(b)
+    mine = uniq[:4]
+    tail = ""
+    for b in reversed(bare):
+        if re.search(r"(Error|Exception|Group)\b.*:", b) and "File \"" not in b:
+            tail = b
+            break
+    out = mine + ([tail] if tail else [])
+    return out or bare[-2:]
+
+
 def _digest() -> str:
     """把 WARN/ERROR 按「错误签名」聚合成一张清单。
 
@@ -223,16 +278,13 @@ def _digest() -> str:
             s = ln.strip()
             if not s:
                 continue
+            # 栈帧不能自己算一条"错误"：`Traceback (most recent call last):`
+            # 本身没有信息，去重后还会排到第一名，把真正的错误挤下去。
+            if _STACK_NOISE.search(s):
+                continue
             sig = _signature(s)
             if sig not in sigs:
-                # 报错行之后紧跟的栈帧（"[core] |   File ..."）一起收，最多 12 行
-                block = []
-                for nxt in lines[i + 1:i + 13]:
-                    t = nxt.strip()
-                    if not t or not (t.startswith("[core] |") or t.startswith("File ")
-                                     or "Traceback" in t or t.startswith("at ")):
-                        break
-                    block.append(t[:200])
+                block = _stack_after(lines, i)
                 sigs[sig] = {"n": 0, "first": s[:160], "last": "", "src": p.name,
                              "hint": s[:160], "block": block}
                 order.append(sig)

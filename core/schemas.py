@@ -361,7 +361,10 @@ class TeacherStudentData(BaseModel):
 class TeacherStudentsData(BaseModel):
     items: list[TeacherStudentData] = Field(default_factory=list)
     count: int = 0
-    assignTs: int = 0
+    # ★ 7.0.1：下发时刻同样是 time.time() 浮点。写成 int 时，只要教师端有在途下发，
+    #   /api/teacher/students 就整页 500（现场 20 次，loc=('data','assignTs')），
+    #   而"学生"页恰恰是课中盯得最紧的那一页。
+    assignTs: float = 0.0
     roundDoneCount: int = 0
     goal: int = 0
     autoGoal: bool = True

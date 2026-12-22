@@ -190,6 +190,20 @@ def test_teacher_hint_visible() -> None:
     check("没用提示的学生是 0", items.get("乙", {}).get("hintUsed") == 0,
           str(items.get("乙", {}).get("hintUsed")))
 
+    # ★ 7.0.1 现场缺陷：有在途下发时 /api/teacher/students 也 500
+    #   （loc=('data','assignTs')，20 次）。这里带着下发再取一次列表并用
+    #   响应模型校验 —— 这正是 7.0.0 会炸的那条路径。
+    from core.schemas import TeacherStudentsOk
+
+    db.assign_set([6101], klass="26")
+    data2 = overview_part.students(klass="26")
+    try:
+        ok = TeacherStudentsOk.model_validate(data2)
+        bad = ""
+    except Exception as e:  # noqa: BLE001
+        ok, bad = None, "%s: %s" % (type(e).__name__, e)
+    check("有在途下发时学生列表能过响应模型", ok is not None, bad)
+
     # 详情抽屉：逐条记录带 hintUsed
     detail = overview_part.student_detail(name="甲", klass="26")
     recs = detail["data"]["records"]
