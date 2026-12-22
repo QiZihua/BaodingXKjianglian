@@ -97,6 +97,28 @@ def check_authorize():
     assert srv._reasonable_report(msg_report(score=10, total=10)) is True
     print("  OK 票据/摘要/灰度/严格模式/分数范围")
 
+    # 4.5) ★ 7.0.5：摘要必须覆盖 seconds / used_hint —— 否则拿到票据的人
+    #   只要改这两个值，每题都能领一颗彩蛋星（成绩不受影响，被薅的是宠物星）。
+    good = signed_report(srv, sess, seconds=30, used_hint=False)
+    assert srv._authorize("report", good, IP)
+    assert not srv._authorize("report", dict(good, seconds=1), IP), \
+        "改用时必须验签失败"
+    assert not srv._authorize("report", dict(good, used_hint=True), IP), \
+        "改「用过提示」必须验签失败"
+
+    # 4.6) 老学生端（≤7.0.4）的摘要只覆盖六个字段：成绩照收，但要打标记，
+    #   让 db.add 知道这道题的用时不可信（不给彩蛋星）。
+    legacy = msg_report(seconds=5, used_hint=False)
+    legacy["ticket"] = sess["ticket"]
+    legacy["sig"] = auth_session.sign(sess["salt"],
+                                      auth_session.report_fields_legacy(legacy))
+    assert srv._authorize("report", legacy, IP)
+    assert legacy.get("_sig_legacy") is True
+    assert srv.stats["legacy_sig"] == 1
+    # 老摘要也不能被用来改分
+    assert not srv._authorize("report", dict(legacy, score=10), IP)
+    print("  OK 摘要覆盖用时/提示标志 + 老客户端降级")
+
     # 5) pet_op：canonical 改名后必须与票据身份一致
     def _canonical(_k, _n, _ip):
         return KL, "李四"                 # 座位指向别人

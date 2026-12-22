@@ -333,8 +333,54 @@ def main():
     assert d.pet_wallet(KL, "张三丰")["points"] == w_before
     assert not d.task_end_class(KL)["ended"]
 
+    # ---------------- ★ 7.0.5：扣费/发货类操作的幂等 ----------------
+    # 起因：外部审查指出 train / upgrade / open_egg / inherit / grant 用
+    #   uuid4() 当 ref_id，(kind,ref_id) 唯一索引形同虚设 —— 教师机写库持锁时
+    #   reporter 给的 6 秒超时一过，学生再点一次就多扣一次星、多开一颗蛋。
+    # 口径：同一个 reqId 第二次调用返回 replay=True，钱包与图鉴都不动。
+    d.pet_award_points(KL, "幂等生", 100, "seed-idem")
+    w0 = d.pet_wallet(KL, "幂等生")
+    assert w0["points"] == 100, w0
+
+    # 培养（指定必成）：同 reqId 只扣一次，第二次回放"上次成功 + 哪条属性"
+    d.pet_grant(KL, "幂等生", "pet", 1, "animal_02", "teacher", "", "seed-pet")
+    t1 = d.pet_train(KL, "幂等生", "animal_02", "specific", "attr_int", "train-req-1")
+    assert t1.get("ok") and not t1.get("replay"), t1
+    p_after_train = d.pet_wallet(KL, "幂等生")["points"]
+    t2 = d.pet_train(KL, "幂等生", "animal_02", "specific", "attr_int", "train-req-1")
+    assert t2.get("replay") and t2.get("success") == t1.get("success"), (t1, t2)
+    assert t2.get("attr") == t1.get("attr"), (t1, t2)
+    assert d.pet_wallet(KL, "幂等生")["points"] == p_after_train
+
+    # 开蛋：同 reqId 不会开出第二颗，且回放带的是同一只宠物
+    d.pet_grant(KL, "幂等生", "eggs", 2, "", "teacher", "", "seed-eggs")
+    e1 = d.pet_open_egg(KL, "幂等生", 0, "egg-req-1")
+    assert e1.get("ok") and e1.get("petId"), e1
+    e2 = d.pet_open_egg(KL, "幂等生", 0, "egg-req-1")
+    assert e2.get("replay") and e2.get("petId") == e1["petId"], (e1, e2)
+    assert d.pet_wallet(KL, "幂等生")["eggs"] == 1, d.pet_wallet(KL, "幂等生")
+
+    # 教师补偿：同一批次只入账一次（礼包发放走的就是这条）
+    g1 = d.pet_grant(KL, "幂等生", "points", 5, "", "teacher", "", "batch-705")
+    g2 = d.pet_grant(KL, "幂等生", "points", 5, "", "teacher", "", "batch-705")
+    assert g1.get("ok") and g2.get("replay"), (g1, g2)
+    assert d.pet_wallet(KL, "幂等生")["points"] == p_after_train + 5
+
+    # ★ 7.0.5：彩蛋门槛只有一处真源 —— teacher/db.py 直接取 timer.EGG_LIMIT
+    from src import timer as _timer
+    from src.teacher import db as _tdb
+    assert _tdb._EGG_LIMIT == _timer.EGG_LIMIT, (_tdb._EGG_LIMIT, _timer.EGG_LIMIT)
+
+    # ★ 7.0.5：老客户端（摘要不含 seconds/used_hint）通过但拿不到彩蛋星
+    m_legacy = {"klass": KL, "student": "老客户端", "qid": 9, "score": 10,
+                "total": 10, "seconds": 10, "rid": "report-legacy",
+                "_sig_legacy": True}
+    assert d.add(m_legacy, "172.16.15.3") is True
+    assert "_award" not in m_legacy, m_legacy
+    assert d.pet_wallet(KL, "老客户端")["points"] == 0
+
     print("OK pets: award/draw/pity/egg/train/upgrade/tcp/access/dashboard/"
-          "shop-use/fix-5.8.4")
+          "shop-use/fix-5.8.4/idem-7.0.5")
 
 
 if __name__ == "__main__":
