@@ -352,6 +352,47 @@ def test_reset_clears_used_hint() -> None:
     check("重置本题会清壳 usedHint", "hintUnmarkUsed(qid)" in seg)
 
 
+def test_hint_float_entry() -> None:
+    """7.0.6 现场缺陷：题面浮窗上的「提示」按钮拉起的是**空卡**。
+
+    链路本该是：主窗口 hint_set 预置本题提示卡 → 浮窗 hint_show() 无参拉起 →
+    壳用缓存的那份注入。实际断了两处，且两处都不报错：
+
+      ① 壳 `hint_show` 直接用"传进来的 payload"生成注入脚本，无参时写成
+         ``__XK_HINT_Q__ = null`` —— 注释写着"回落到已预置的卡"，实现是清空。
+      ② 前端 `useQuestionHint` 只在 ``hintOn`` 为真时才 hint_set，而 hintOn
+         只有从主界面开过提示才是 true，等于**从来没预置过**。
+
+    守卫钉三件：壳的两个入口都必须经 `take_hint_payload` 回落；前端 hintSet
+    不得再被 hintOn 卡住；窄窗下标题与路径 chip 不许顶出容器。
+    """
+    rust = ROOT / "desktop" / "src-tauri" / "src" / "lib.rs"
+    ts = ROOT / "desktop" / "src" / "features" / "student" / "useQuestionHint.ts"
+    rsrc = rust.read_text(encoding="utf-8") if rust.exists() else ""
+    tsrc = ts.read_text(encoding="utf-8") if ts.exists() else ""
+
+    check("壳有 take_hint_payload（无参回落到缓存）",
+          "fn take_hint_payload" in rsrc and "st.hint.lock().unwrap().clone()" in rsrc)
+    for cmd in ("hint_show", "hint_toggle"):
+        seg = rsrc.split("async fn %s(" % cmd, 1)[-1][:400]
+        check("壳 %s 走 take_hint_payload" % cmd, "take_hint_payload(&app, payload)" in seg)
+        check("壳 %s 不再直接用入参生成脚本" % cmd, "hint_script(&app, payload.as_ref())" not in seg)
+
+    # 前端：hintSet 必须无条件同步（不能出现 `if (!hintOn) return` 的旧形状）。
+    # 只检查 hintSet 调用点前面那一段 —— 可见性轮询那个 effect 里本来就有
+    # `!hintOn` 守卫，那是另一件事（窗关了才停轮询），不能一起判。
+    seg = tsrc.split("hintSet(hintPayload)", 1)[0][-400:] if "hintSet(hintPayload)" in tsrc else "MISSING"
+    check("前端始终把提示卡同步给壳",
+          "hintSet(hintPayload)" in tsrc and "if (!hintOn) return" not in seg)
+
+    # 窄窗加固：标题题名可收缩、路径 chip 可断行（长英文不顶破 480 宽）
+    hw = (ROOT / "desktop" / "src" / "components" / "HintWindow.tsx").read_text(encoding="utf-8")
+    check("标题题名带 min-w-0（truncate 才生效）",
+          'min-w-0 flex-1 truncate text-[11px]' in hw)
+    check("路径 chip 允许断行（break-all）", "break-all" in hw)
+    check("内容区带回顶引用（全部展开后归位）", "bodyRef.current.scrollTop = 0" in hw)
+
+
 def main() -> int:
     print("7.0.1 操作提示 / 诊断包相关口径")
     qs = test_hints_file()
@@ -363,6 +404,7 @@ def main() -> int:
     test_hint_window_layout()
     test_hint_wording_2010(qs)
     test_reset_clears_used_hint()
+    test_hint_float_entry()
     if FAILED:
         print("\nFAILED: %s" % ", ".join(FAILED))
         return 1
