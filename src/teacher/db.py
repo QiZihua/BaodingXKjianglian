@@ -15,8 +15,8 @@ import threading
 import time
 from pathlib import Path
 
-from .db_parts.base import (CALL_KEEP, INDEXES, SCHEMA, UNSORTED_SUB, _DAY,
-                            _STU_SQL, _day_range)
+from .db_parts.base import (CALL_KEEP, INDEXES, SCHEMA, UNSORTED_SUB, VIEWS,
+                            _DAY, _STU_SQL, _day_range)
 # ★ 7.0.5：彩蛋门槛只有一处真源（src/timer.py 的 EGG_LIMIT），不再手抄 120.0
 from ..timer import EGG_LIMIT as _EGG_LIMIT
 
@@ -139,6 +139,9 @@ class TeacherDB:
             "ALTER TABLE class_task ADD COLUMN deadline_ts REAL DEFAULT 0",
             # ★ 6.3.0：长期明细补 used_hint（老库平滑升级；表不存在则跳过）
             "ALTER TABLE lesson_reports ADD COLUMN used_hint INTEGER DEFAULT 0",
+            # ★ 7.2.1：长期明细补 qtitle —— 归档后 reports 被清空，
+            #   以前题名只存在 reports.qtitle，学情/错题里就只剩题号了。
+            "ALTER TABLE lesson_reports ADD COLUMN qtitle TEXT DEFAULT ''",
         ):
             try:
                 self.con.execute(_sql)
@@ -201,6 +204,16 @@ class TeacherDB:
         #   首次升级老库时这一句要建 6 条索引、扫一遍全表，10 万行约 1 秒 ——
         #   一次性成本，之后 IF NOT EXISTS 都是空转。
         self.con.executescript(INDEXES)
+        # ★ 7.2.1 成绩口径单一真源：v_reports = reports ∪ lesson_reports。
+        #   每次启动**先 DROP 再建**，这样改了视图定义（加列、改过滤）能立即生效，
+        #   不需要老师手动删库。视图只读，写侧（归档/清空）仍只碰 reports。
+        try:
+            self.con.execute("DROP VIEW IF EXISTS v_reports")
+            self.con.executescript(VIEWS)
+            self.con.commit()
+        except Exception:  # noqa: BLE001
+            logging.getLogger("xk.core").exception(
+                "建 v_reports 视图失败（读查询会退回单表口径）")
         # ★ 5.0.0：老库首次打开时把 archives 里的历史明细展开到长期表，
         #   幂等且失败不阻断启动（见 _migrate_v500）。
         self._migrate_v500()
@@ -241,6 +254,22 @@ class TeacherDB:
             _kpoint_seed.apply_builtin(self)
         except Exception:  # noqa: BLE001
             pass
+        # ★ 7.2.1：每天首次启动自动备份一次，滚动保留最近 7 份。
+        #   2026-12-23 事故最扎心的一条：名单整张表没了，本地只有一份 11-20 的
+        #   旧备份 —— 备份这件事不能指望老师记得点，必须由程序自动做且自动轮转。
+        #   只在本机数据目录内操作，失败只记日志、不影响启动。
+        try:
+            from .db_parts import data_maintenance as _dm
+            _today = time.strftime("%Y-%m-%d")
+            if (self.get_flag("auto_backup_day") or "") != _today:
+                _dm.data_backup(self)
+                _dm.data_backup_prune(self, 7, "auto")
+                self.set_flag("auto_backup_day", _today)
+                logging.getLogger("xk.core").info(
+                    "每日自动备份完成（保留最近 7 份）")
+        except Exception:  # noqa: BLE001
+            logging.getLogger("xk.core").exception(
+                "每日自动备份失败（不影响使用，下次启动再试）")
 
     # ---------------- 写事务看门狗（2026-12-10 事故的兜底） ----------------
     def _start_txn_watch(self) -> None:
@@ -603,7 +632,9 @@ class TeacherDB:
         hit = self._cache_get(key)
         if hit is not None:
             return list(hit)
-        sql = ("SELECT DISTINCT " + _DAY + " FROM reports WHERE "
+        # ★ 7.2.1 并源：只查 reports 时，下课归档一清，日期下拉就整列变空
+        #   （老师看到的现象是"学情/错题选不出日期"）。改用 v_reports 覆盖历史。
+        sql = ("SELECT DISTINCT " + _DAY + " FROM v_reports WHERE "
                + _DAY + " IS NOT NULL")
         args = []
         if klass:

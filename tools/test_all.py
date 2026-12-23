@@ -69,6 +69,12 @@ SUITES = [
     # 7.2.0：7.1.0 真机课堂四条数据链故障（名单导入 ImportError / 学情归档后并源 /
     #        一次下课两条课堂记录 / 500 被说成内核未启动）
     ("7.2.0 数据链", "tools/test_720_datachain.py"),
+    # 7.2.1：学情概览必须并源 lesson_reports（7.2.0 漏了 stats.py 那一层，
+    #        归档后首屏全 0，老师以为学情全丢了）
+    ("7.2.1 学情并源", "tools/test_721_overview.py"),
+    # 7.2.1：成绩口径收成视图 v_reports（单一真源）+ 一键清空名单的三重保险。
+    #        这个套件是防"再有人往单表口径上打补丁"的守卫。
+    ("7.2.1 口径视图", "tools/test_721_v_reports.py"),
 ]
 UI_SUITES = [
     ("上课弹窗 UI", "tmp-ui/test_forms.py"),

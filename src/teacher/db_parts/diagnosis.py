@@ -51,17 +51,21 @@ def wrong_items(_db, include_demo=False, klass=None, day=None,
         " COALESCE(failed_ops,''), COALESCE(failed_items,''),"
         " score, total, COALESCE(seconds,0) FROM reports"
         + " WHERE " + " AND ".join([x for x in (wr, flt) if x])
-        + " UNION ALL SELECT ts, klass, student, qid, subject, '',"
+        + " UNION ALL SELECT ts, klass, student, qid, subject,"
+        " COALESCE(qtitle,''),"
         " COALESCE(failed_ops,''), COALESCE(failed_items,''),"
         " score, total, COALESCE(seconds,0) FROM lesson_reports"
         + " WHERE " + " AND ".join(list(lw) + [flt])
     )
     args = list(args) + list(largs)
-    # 已归档行没有 qtitle：借当前 reports / 授课进度里的题面补一下，补不到就空着
+    # 已归档行可能仍没有 qtitle（7.2.1 之前归档的）：借活动表 / 授课进度 /
+    # 新归档明细里的题面补一下，补不到就空着
     try:
         titles = {int(q): (t or "") for q, t in _db.q.execute(
             "SELECT qid, MAX(qtitle) FROM ("
             " SELECT qid, qtitle FROM reports WHERE COALESCE(qtitle,'')<>''"
+            " UNION ALL SELECT qid, qtitle FROM lesson_reports"
+            " WHERE COALESCE(qtitle,'')<>''"
             " UNION ALL SELECT qid, qtitle FROM teach_progress"
             " WHERE COALESCE(qtitle,'')<>'') GROUP BY qid").fetchall()}
     except Exception:      # noqa: BLE001

@@ -159,6 +159,30 @@ def roster_undo(body: dict) -> dict:
     return {"ok": True, "data": {"removed": d.roster_undo(body.get("batch") or "")}}
 
 
+@router.post("/roster/clear", response_model=None)
+def roster_clear(body: dict) -> dict:
+    """一键清空名单（下学期换学生用）。``klass`` 留空＝清空全部班级。
+
+    ★ 必须带 ``expect`` = 界面上看到的人数：库里对不上就整单拒绝。
+      真正的删除逻辑（备份 → 删 → 审计）在 db.roster_clear 里。
+    """
+    d = db()
+    res = d.roster_clear(
+        klass=str(body.get("klass") or "").strip(),
+        expect=body.get("expect"),
+        operator=str(body.get("operator") or "teacher"))
+    if not res.get("ok"):
+        code = str(res.get("reason") or "CLEAR_FAILED")
+        msg = {
+            "COUNT_MISMATCH": "名单数量和你看到的不一致，已停止清空，请刷新后再看一遍",
+            "BACKUP_FAILED": "清空前的备份没写成功，为了安全这次没有删任何名单",
+        }.get(code, "清空失败")
+        return JSONResponse(status_code=409, content={
+            "ok": False, "error": {"code": code, "message": msg},
+            "data": res})
+    return {"ok": True, "data": res}
+
+
 @router.get("/roster/seat_plan", response_model=None)
 def roster_seat_plan(klass: str = "") -> dict:
     """座位表（教师指定）：{座号: 人} + 未落座名单 + 最近调整记录。"""

@@ -78,15 +78,16 @@ def _archive_lessons_locked(_db, reps, ts, label, source_archive_id=None):
         _db.con.execute(
             "INSERT OR IGNORE INTO lesson_reports("
             "lesson_id,klass,student_raw,student,qid,subject,score,total,"
-            "seconds,ts,client_ts,failed_items,failed_ops,module_hint,rid,used_hint) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "seconds,ts,client_ts,failed_items,failed_ops,module_hint,rid,used_hint,"
+            "qtitle) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (lid, str(r.get("klass") or klass), raw, idm.get(raw, raw),
              int(r.get("qid") or 0), r.get("subject") or "",
              r.get("score") or 0, r.get("total") or 0,
              r.get("seconds") or 0, int(r.get("ts") or ts),
              r.get("client_ts") or 0, r.get("failed_items") or "",
              r.get("failed_ops") or "", hint, r.get("rid") or None,
-             1 if r.get("used_hint") else 0))
+             1 if r.get("used_hint") else 0, r.get("qtitle") or ""))
     return lid
 
 
@@ -181,8 +182,24 @@ def archive_all(_db, label="", folder=None, filename=None, extra=None,
                  if not k or str(r.get("klass") or "").strip() == k]
         call_rows = [dict(zip(cc, r)) for r in
                      _db.con.execute("SELECT * FROM calls").fetchall()]
+        # ★ 7.2.1：归档**带上名单与座位**。
+        #   2026-12-23 事故里 roster/seat_log 一整张表没了（AppData 被还原），
+        #   版档案里却只有成绩，谁在这个班、坐哪都还原不出来。
+        #   名单是配置，每节课一份会让 JSON 大约多 30KB —— 换的正是"整库丢了
+        #   还能从归档里把名单抄回来"。
+        rcol = [d[0] for d in _db.con.execute("SELECT * FROM roster").description]
+        roster_rows = [dict(zip(rcol, r)) for r in
+                       _db.con.execute("SELECT * FROM roster").fetchall()]
+        roster_rows = [r for r in roster_rows
+                       if not k or str(r.get("klass") or "").strip() == k]
+        scol = [d[0] for d in _db.con.execute("SELECT * FROM seat_log").description]
+        seat_rows = [dict(zip(scol, r)) for r in
+                     _db.con.execute("SELECT * FROM seat_log").fetchall()]
+        seat_rows = [r for r in seat_rows
+                     if not k or str(r.get("klass") or "").strip() == k]
         blob = json.dumps(
-            {"reports": reps, "seen": seens, "calls": call_rows},
+            {"reports": reps, "seen": seens, "calls": call_rows,
+             "roster": roster_rows, "seat_log": seat_rows},
             ensure_ascii=False)
         ts = int(time.time())
         # ★ 5.0.0：先把本堂明细复制进长期表（lessons + lesson_reports），
@@ -213,7 +230,8 @@ def archive_all(_db, label="", folder=None, filename=None, extra=None,
             "%s-%s.json" % (paths.safe_name(label) or "归档", stamp))
         f = d / paths.safe_name(fname)
         payload = {"ts": ts, "label": label or "", "reports": reps,
-                   "seen": seens, "calls": call_rows}
+                   "seen": seens, "calls": call_rows,
+                   "roster": roster_rows, "seat_log": seat_rows}
         if isinstance(extra, dict):
             payload.update(extra)
         f.write_text(

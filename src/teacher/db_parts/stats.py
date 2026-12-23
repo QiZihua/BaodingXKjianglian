@@ -19,14 +19,26 @@ __all__ = ("count", "count_demo", "overview", "overview_bundle", "session_view",
 
 def overview(_db, include_demo=False, klass=None, day=None):
     """概览卡片用的几个总数。"""
-    w, args = _db._cond(include_demo, klass, day)
+    # ★ 7.2.1：未归档 reports ∪ 已归档 lesson_reports。
+    #   只查 reports 时，一旦下课归档（archive_all 会清空 reports）首屏就全 0，
+    #   老师看到的现象是"学情整个空了"——7.2.0 真机课堂就栽在这条上。
+    parts, args = _db._parts(include_demo, klass, day)
+    lparts, largs = _db._lr_parts(klass, day)
+    pw = (" WHERE " + " AND ".join(parts)) if parts else ""
+    lw = (" WHERE " + " AND ".join(lparts)) if lparts else ""
+    src = (
+        "(SELECT COALESCE(klass,'') AS klass, student, score, total,"
+        " COALESCE(seconds,0) AS seconds, qid FROM reports" + pw
+        + " UNION ALL SELECT COALESCE(klass,'') AS klass, student, score, total,"
+        " COALESCE(seconds,0) AS seconds, qid FROM lesson_reports" + lw + ")"
+    )
     row = _db.q.execute(
         # ★ 认人不认机：按 (班级, 姓名) 去重，与学生页口径一致
         "SELECT COUNT(*), COUNT(DISTINCT COALESCE(klass,'')||'@'||student),"
         " COALESCE(SUM(score),0), COALESCE(SUM(total),0),"
         " SUM(CASE WHEN total>0 AND score>=total-0.0001 THEN 1 ELSE 0 END),"
         " COUNT(DISTINCT qid), COALESCE(SUM(COALESCE(seconds,0)),0)"
-        " FROM reports" + w, args).fetchone()
+        " FROM " + src, list(args) + list(largs)).fetchone()
     n, stu, s, t, full, nq, sec = row or (0, 0, 0, 0, 0, 0, 0)
     return {
         "reports": n or 0,
@@ -51,11 +63,23 @@ def overview_bundle(_db, include_demo=False, klass=None, day=None,
       实测 6.5 万条时四趟 210ms，合并成一趟扫描 + 一遍 Python 汇总约 70ms。
       概览是首屏、且每 5 秒被动刷新一次，这 140ms 直接决定"跟不跟手"。
     """
-    w, args = _db._cond(include_demo, klass, day)
+    # ★ 7.2.1：与 overview() 同源——未归档 reports ∪ 已归档 lesson_reports。
+    #   lesson_reports 没有 qtitle 列，题面留空（前端按 qid 兜底显示题号）。
+    parts, args = _db._parts(include_demo, klass, day)
+    lparts, largs = _db._lr_parts(klass, day)
+    pw = (" WHERE " + " AND ".join(parts)) if parts else ""
+    lw = (" WHERE " + " AND ".join(lparts)) if lparts else ""
+    src = (
+        "(SELECT score, total, COALESCE(seconds,0) AS seconds,"
+        " COALESCE(klass,'') AS klass, student, COALESCE(subject,'') AS subject,"
+        " qid, COALESCE(qtitle,'') AS qtitle FROM reports" + pw
+        + " UNION ALL SELECT score, total, COALESCE(seconds,0) AS seconds,"
+        " COALESCE(klass,'') AS klass, student, COALESCE(subject,'') AS subject,"
+        " qid, '' AS qtitle FROM lesson_reports" + lw + ")"
+    )
     cur = _db.q.execute(
-        "SELECT score, total, COALESCE(seconds,0), COALESCE(klass,''),"
-        " student, COALESCE(subject,''), qid, COALESCE(qtitle,'')"
-        " FROM reports" + w, args)
+        "SELECT score, total, seconds, klass, student, subject, qid, qtitle"
+        " FROM " + src, list(args) + list(largs))
     n = 0
     s = t = sec = 0.0
     full = 0
@@ -270,10 +294,16 @@ def score_dist(_db, include_demo=False, bins=10, klass=None, day=None):
     """得分率分布：[(档位标签, 人次)]，用于直方图。
     按**每条记录**的得分率分档（不是按人），这样能看出"多数提交落在哪档"。
     """
-    w, args = _db._cond(include_demo, klass, day)
-    rows = _db.q.execute(
-        "SELECT score, total FROM reports"
-        + (w or " WHERE 1=1") + " AND total>0", args).fetchall()
+    # ★ 7.2.1：未归档 reports ∪ 已归档 lesson_reports（同 overview 口径）
+    parts, args = _db._parts(include_demo, klass, day)
+    lparts, largs = _db._lr_parts(klass, day)
+    parts = parts + ["total>0"]
+    lparts = lparts + ["total>0"]
+    src = ("(SELECT score, total FROM reports WHERE " + " AND ".join(parts)
+           + " UNION ALL SELECT score, total FROM lesson_reports WHERE "
+           + " AND ".join(lparts) + ")")
+    rows = _db.q.execute("SELECT score, total FROM " + src,
+                         list(args) + list(largs)).fetchall()
     step = 100.0 / bins
     cnt = [0] * bins
     for sc, tt in rows:
@@ -289,11 +319,18 @@ def score_dist(_db, include_demo=False, bins=10, klass=None, day=None):
 
 def subject_rates(_db, include_demo=False, klass=None, day=None):
     """各科目得分率：[(科目, 作答人次, 平均得分率)]"""
-    w, args = _db._cond(include_demo, klass, day)
+    # ★ 7.2.1：并源（lesson_reports 的 subject 列与 reports 同义）
+    parts, args = _db._parts(include_demo, klass, day)
+    lparts, largs = _db._lr_parts(klass, day)
+    pw = (" WHERE " + " AND ".join(parts)) if parts else ""
+    lw = (" WHERE " + " AND ".join(lparts)) if lparts else ""
+    src = ("(SELECT COALESCE(subject,'') AS subject, score, total FROM reports" + pw
+           + " UNION ALL SELECT COALESCE(subject,'') AS subject, score, total"
+           " FROM lesson_reports" + lw + ")")
     rows = _db.q.execute(
         "SELECT subject, COUNT(*), COALESCE(SUM(score),0),"
-        " COALESCE(SUM(total),0) FROM reports"
-        + w + " GROUP BY subject", args).fetchall()
+        " COALESCE(SUM(total),0) FROM " + src + " GROUP BY subject",
+        list(args) + list(largs)).fetchall()
     out = [(s or "", n, (sc / tt) if tt else 0.0) for s, n, sc, tt in rows]
     out.sort(key=lambda r: -r[1])
     return out
@@ -302,11 +339,19 @@ def subject_rates(_db, include_demo=False, klass=None, day=None):
 def hard_questions(_db, limit=10, include_demo=False, klass=None,
                  day=None):
     """得分率最低的题（最该讲的题）：[(题号, 科目, 标题, 人次, 得分率)]"""
-    w, args = _db._cond(include_demo, klass, day)
+    # ★ 7.2.1：并源。lesson_reports 没有 qtitle，题面留空（前端按 qid 兜底）
+    parts, args = _db._parts(include_demo, klass, day)
+    lparts, largs = _db._lr_parts(klass, day)
+    pw = (" WHERE " + " AND ".join(parts)) if parts else ""
+    lw = (" WHERE " + " AND ".join(lparts)) if lparts else ""
+    src = ("(SELECT qid, COALESCE(subject,'') AS subject,"
+           " COALESCE(qtitle,'') AS qtitle, score, total FROM reports" + pw
+           + " UNION ALL SELECT qid, COALESCE(subject,'') AS subject,"
+           " '' AS qtitle, score, total FROM lesson_reports" + lw + ")")
     rows = _db.q.execute(
-        "SELECT qid, subject, MAX(COALESCE(qtitle,'')), COUNT(*),"
-        " COALESCE(SUM(score),0), COALESCE(SUM(total),0) FROM reports"
-        + w + " GROUP BY qid", args).fetchall()
+        "SELECT qid, subject, MAX(qtitle), COUNT(*),"
+        " COALESCE(SUM(score),0), COALESCE(SUM(total),0) FROM " + src
+        + " GROUP BY qid", list(args) + list(largs)).fetchall()
     out = []
     for qid, subj, title, n, sc, tt in rows:
         out.append((qid, subj or "", title or "", n, (sc / tt) if tt else 0.0))
@@ -328,10 +373,16 @@ def question_list(_db, include_demo=False, klass=None, day=None):
     hit = _db._cache_get(key)
     if hit is not None:
         return list(hit)
-    w, args = _db._cond(include_demo, klass, day)
+    # ★ 7.2.1：并源，否则下课归档后「按题排名」下拉是空的
+    parts, args = _db._parts(include_demo, klass, day)
+    lparts, largs = _db._lr_parts(klass, day)
+    pw = (" WHERE " + " AND ".join(parts)) if parts else ""
+    lw = (" WHERE " + " AND ".join(lparts)) if lparts else ""
+    src = ("(SELECT qid, COALESCE(qtitle,'') AS qtitle FROM reports" + pw
+           + " UNION ALL SELECT qid, '' AS qtitle FROM lesson_reports" + lw + ")")
     rows = _db.q.execute(
-        "SELECT qid, MAX(COALESCE(qtitle,'')) FROM reports" + w +
-        " GROUP BY qid ORDER BY qid", args).fetchall()
+        "SELECT qid, MAX(qtitle) FROM " + src +
+        " GROUP BY qid ORDER BY qid", list(args) + list(largs)).fetchall()
     out = [(r[0], r[1] or "") for r in rows]
     # 与 days() 同理：窄范围查到的是子集，登记偏少只会多算一次，不会算错
     with _db._cache_lock:
@@ -404,9 +455,10 @@ def weak_tree(_db, include_demo=False, klass=None, day=None):
     这些记录归到 ``sub=None`` 的「未分小题」组，保证老数据不丢、界面不空。
     """
     w, args = _db._cond(include_demo, klass, day)
+    # ★ 7.2.1 并源：薄弱点树要跨课看，只查活动表的话下课一归档就整棵树空了。
     rows = _db.q.execute(
         "SELECT qid, subject, COALESCE(qtitle,''), COALESCE(failed_ops,''),"
-        " COALESCE(failed_items,''), student, COALESCE(host,'') FROM reports"
+        " COALESCE(failed_items,''), student, COALESCE(host,'') FROM v_reports"
         + w, args).fetchall()
     qs = {}
     for qid, subj, title, fops, fitems, stu, host in rows:
@@ -451,7 +503,9 @@ def weak_tree(_db, include_demo=False, klass=None, day=None):
 
 
 def count(_db):
-        return _db.q.execute("SELECT COUNT(*) FROM reports").fetchone()[0]
+        # ★ 7.2.1 并源：界面上这个数字是"库里一共有多少条成绩"。
+        #   只查报告表的话，归档后显示 0，老师会以为数据被清了。
+        return _db.q.execute("SELECT COUNT(*) FROM v_reports").fetchone()[0]
 
 
 def count_demo(_db):
@@ -463,6 +517,6 @@ def count_demo(_db):
         """
         try:
             return _db.q.execute(
-                "SELECT COUNT(*) FROM reports WHERE COALESCE(demo,0)=1").fetchone()[0]
+                "SELECT COUNT(*) FROM v_reports WHERE COALESCE(demo,0)=1").fetchone()[0]
         except Exception:
             return 0

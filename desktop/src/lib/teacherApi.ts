@@ -463,6 +463,11 @@ export const teacherApi = {
     post<RosterImportResult>("/api/teacher/roster/import", body),
   rosterUndo: (batch: string) =>
     post<{ removed: number }>("/api/teacher/roster/undo", { batch }),
+  /** 一键清空名单（换学期用）。expect = 界面看到的人数，对不上会拒绝并返回 409 */
+  rosterClear: (body: { klass?: string; expect: number }) =>
+    post<{
+      ok: boolean; removed: number; backup: string; klass: string; actual: number;
+    }>("/api/teacher/roster/clear", body),
   rosterOrphans: (klass?: string) =>
     request<{ rows: RosterOrphan[] }>("/api/teacher/roster/orphans" + qs({ klass })),
   rosterHistory: (klass?: string) =>

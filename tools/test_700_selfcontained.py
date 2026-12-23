@@ -48,7 +48,10 @@ def test_no_content_routes() -> None:
            if "/content" in p or p.startswith("/ui") or "system_update" in p]
     check("没有 content/update/ui 路由", not bad, str(bad))
     n = len([r for r in app.routes if getattr(r, "methods", None)])
-    check("路由数已缩到 150 以内（删分发后 148）", n <= 150, str(n))
+    # ★ 7.2.1：151 —— 7.0 删分发后是 148，之后加了 /roster/clear（一键清空名单）、
+    #   /data/rows、/diagnosis/identity 三条业务路由。这个守卫是防"分发链路
+    #   又悄悄长回来"，不是禁止正常业务增长，所以按真实业务路由数上调。
+    check("路由数已缩到 152 以内（删分发后 148 + 业务 3 条 = 151）", n <= 152, str(n))
     check("/api/records/wrong 在册", "/api/records/wrong" in paths)
     check("/api/bank/reload 仍在册", "/api/bank/reload" in paths)
 

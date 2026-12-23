@@ -188,7 +188,10 @@ CREATE TABLE IF NOT EXISTS lesson_reports(
     failed_ops    TEXT,
     module_hint   TEXT,
     rid           TEXT,
-    used_hint     INTEGER DEFAULT 0
+    used_hint     INTEGER DEFAULT 0,
+    -- ★ 7.2.1：题面标题随明细落到长期表。以前只存在 reports.qtitle，
+    --   归档清空 reports 后，学情/错题里的题名就全空了（本轮实测复现）。
+    qtitle        TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_lr_klass_stu_ts
     ON lesson_reports(klass, student, ts);
@@ -406,6 +409,51 @@ CREATE INDEX IF NOT EXISTS idx_shop_purchase_lookup
 """
 
 
+# ★ 7.2.1 成绩口径的**单一真源**。
+#   背景（2026-12-23 真机事故复盘）：库里有两条成绩流 ——
+#     · reports        本堂课活动表，下课归档时被 DELETE 清空；
+#     · lesson_reports 归档后的跨课明细，只增不删。
+#   读查询原本散在十几处，有的查一张、有的并两张。归档一跑，
+#   只查 reports 的那批立刻变空（实测：日期筛选、学生页、题名全空），
+#   而修的人每次只看到"当时那一页"，于是同一个 bug 修了三次还没修完。
+#
+#   治法：把「两张表的并集」固化成视图，**所有读查询一律 FROM v_reports**；
+#   写/归档/删除仍然只碰 reports（视图不可写）。
+#   这样口径只存在这一处，以后加字段、改过滤只改这里。
+#
+#   列必须与 reports 一一对齐（archive 里有 SELECT * FROM reports 的写侧代码，
+#   但它们碰的是真表，不受影响）。lesson_reports 缺的列按语义补：
+#     host/ip/qtitle → ''，demo → 0（归档数据一定是真实成绩，不是演示）。
+VIEWS = """
+CREATE VIEW v_reports AS
+  SELECT 'r'||id                AS vkey,
+         id, klass, student,
+         COALESCE(host,'')        AS host,
+         qid, subject,
+         score, total,
+         COALESCE(seconds,0)      AS seconds,
+         failed_ops, ts,
+         COALESCE(ip,'')          AS ip,
+         COALESCE(qtitle,'')      AS qtitle,
+         failed_items, client_ts, rid, used_hint,
+         COALESCE(demo,0)         AS demo
+    FROM reports
+  UNION ALL
+  SELECT 'l'||id                AS vkey,
+         id, klass, student,
+         ''                       AS host,
+         qid, subject,
+         score, total,
+         COALESCE(seconds,0)      AS seconds,
+         failed_ops, ts,
+         ''                       AS ip,
+         COALESCE(qtitle,'')      AS qtitle,
+         failed_items, client_ts, rid, used_hint,
+         0                        AS demo
+    FROM lesson_reports;
+"""
+
+
 _STU_SQL = _STU_SQL = """
 WITH act AS ({act}),
 spot AS ({spot}),
@@ -419,13 +467,15 @@ agg AS (
 lastq AS (
     -- "最近一题"绝不能用 ROW_NUMBER 全表排序（10 万行要多花 100ms+）。
     -- 每人一次主键定位：靠 idx_reports_student_ts 反向取第一行，几十微秒。
+    -- ★ 7.2.1：{src} 可能是 v_reports（两表并集），两边的 id 会撞号，
+    --   必须用视图里的唯一键 vkey 定位，否则 JOIN 会一对多、行数膨胀。
     SELECT a.nk AS nk, a.ns AS ns, r.qid, r.score, r.total,
            COALESCE(r.seconds,0) AS sec
       FROM act a JOIN {src} r
-        ON r.id = (SELECT r2.id FROM {src} r2
-                    WHERE r2.student = a.ns
-                      AND COALESCE(r2.klass,'') = a.nk {cond2}
-                    ORDER BY r2.ts DESC, r2.id DESC LIMIT 1))
+        ON r.vkey = (SELECT r2.vkey FROM {src} r2
+                      WHERE r2.student = a.ns
+                        AND COALESCE(r2.klass,'') = a.nk {cond2}
+                      ORDER BY r2.ts DESC, r2.id DESC, r2.vkey DESC LIMIT 1))
 SELECT a.nk, a.ns, COALESCE(sp.host,''), COALESCE(sp.ip,''), a.last_seen,
        COALESCE(g.n,0), COALESCE(g.s,0), COALESCE(g.t,0), COALESCE(g.sec,0),
        lq.qid, COALESCE(lq.score,0), COALESCE(lq.total,0), COALESCE(lq.sec,0)

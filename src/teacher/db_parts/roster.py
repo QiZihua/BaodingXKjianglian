@@ -14,7 +14,7 @@ from pathlib import Path
 from .base import CALL_KEEP, INDEXES, SCHEMA, UNSORTED_SUB, _DAY, _day_range
 
 
-__all__ = ("roster", "klass_book", "remember_klass", "forget_klass", "classes", "roster_strict", "roster_set_strict", "roster_rows", "roster_counts", "roster_has", "roster_check", "seat_of_student", "canonical_student", "poll_identity", "_roster_next_seq", "roster_add", "roster_update", "roster_delete", "roster_import", "roster_undo", "roster_orphans", "roster_history", "_roster_touch", "roster_ver")
+__all__ = ("roster", "klass_book", "remember_klass", "forget_klass", "classes", "roster_strict", "roster_set_strict", "roster_rows", "roster_counts", "roster_has", "roster_check", "seat_of_student", "canonical_student", "poll_identity", "_roster_next_seq", "roster_add", "roster_update", "roster_delete", "roster_import", "roster_undo", "roster_clear", "roster_orphans", "roster_history", "_roster_touch", "roster_ver")
 
 
 def roster(_db, sk=None, since=0, klass=None, day=None):
@@ -117,9 +117,11 @@ def classes(_db):
     hit = _db._cache_get(key)
     if hit is not None:
         return list(hit)
+    # ★ 7.2.1 并源：v_reports = 活动表 ∪ 历史明细。只查 reports 的话，
+    #   下课后归档清空活动表，班级下拉就只剩班级簿里手记的那几个。
     rows = _db.q.execute(
         "SELECT DISTINCT klass FROM seen WHERE COALESCE(klass,'')<>''"
-        " UNION SELECT DISTINCT klass FROM reports"
+        " UNION SELECT DISTINCT klass FROM v_reports"
         " WHERE COALESCE(klass,'')<>'' ORDER BY 1").fetchall()
     from_data = [r[0] for r in rows if r[0]]
     out = _db.klass_book()
@@ -288,6 +290,88 @@ def roster_undo(_db, batch) -> int:
     _db.con.commit()
     _db._roster_touch()
     return int(cur.rowcount or 0)
+
+
+def roster_clear(_db, klass=None, expect=None, operator="teacher",
+                 backup=True) -> dict:
+    """一键清空名单（下学期换学生用）。``klass`` 为空＝清空全部班级。
+
+    ★ 防误触的三重保险（2026-12-23 用户明确要求「记住上操作保险，
+      别误触生效全删了」）：
+      1. **数量对账**：调用方必须把"我现在看到几个人"作为 ``expect`` 传进来。
+         和库里实际条数不一致就整单拒绝，一个人都不删 ——
+         避免"界面显示 A 班 53 人、库里其实是 A+B 两个班"这种清错。
+      2. **先备份再删**：要删的行原样导出成 JSON，落在数据目录的
+         ``名单备份/roster-时间[-班级].json``，删错了能照着回填。
+         备份失败就**不删**（宁可这次清不掉，也不能删了没退路）。
+      3. **留审计**：写一条 ``roster_clear_last`` 标记（谁/何时/哪个班/几条/
+         备份在哪），数据维护页和诊断包里都查得到。
+
+    返回 ``{"ok", "removed", "backup", "klass", "actual", "reason"}``；
+    ``reason`` 非空表示没清（COUNT_MISMATCH / BACKUP_FAILED）。
+    """
+    k = str(klass or "").strip()
+    where = " WHERE klass=?" if k else ""
+    args = (k,) if k else ()
+    rows = _db.con.execute(
+        "SELECT id,klass,student,seq,seat,source,batch,updated_at FROM roster"
+        + where + " ORDER BY klass, seq, student", args).fetchall()
+    n = len(rows)
+    try:
+        exp = int(expect) if expect is not None else None
+    except (TypeError, ValueError):
+        exp = None
+    if exp is not None and exp != n:
+        return {"ok": False, "removed": 0, "backup": "", "klass": k,
+                "actual": n, "reason": "COUNT_MISMATCH"}
+    if n == 0:
+        return {"ok": True, "removed": 0, "backup": "", "klass": k,
+                "actual": 0, "reason": ""}
+
+    path = ""
+    if backup:
+        try:
+            from .. import paths as _paths
+            # ★ 备份目录跟着库走（与 data_maintenance._backup_dir 同一口径）：
+            #   以前写死 user_dir()，测试拿临时库跑时备份会落进老师的真实目录。
+            base = None
+            p = getattr(_db, "path", None)
+            if p:
+                try:
+                    base = Path(str(p)).resolve().parent
+                except Exception:  # noqa: BLE001
+                    base = None
+            d = (base or _paths.user_dir()) / "名单备份"
+            d.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            f = d / ("roster-%s%s.json" % (stamp, ("-" + k) if k else ""))
+            obj = {"ts": int(time.time()), "klass": k, "operator": operator,
+                   "columns": ["id", "klass", "student", "seq", "seat",
+                               "source", "batch", "updated_at"],
+                   "rows": [list(r) for r in rows]}
+            f.write_text(json.dumps(obj, ensure_ascii=False, indent=1),
+                         encoding="utf-8")
+            path = str(f)
+        except Exception as e:  # noqa: BLE001
+            logging.getLogger("xk.core").warning("清空名单：备份失败 %r", e)
+            return {"ok": False, "removed": 0, "backup": "", "klass": k,
+                    "actual": n, "reason": "BACKUP_FAILED"}
+
+    with _db._lock:
+        cur = _db.con.execute("DELETE FROM roster" + where, args)
+        removed = int(cur.rowcount or 0)
+        audit = {"ts": int(time.time()), "klass": k, "removed": removed,
+                 "backup": path, "operator": operator}
+        try:
+            _db.con.execute(
+                "INSERT OR REPLACE INTO flags(name,value) VALUES(?,?)",
+                ("roster_clear_last", json.dumps(audit, ensure_ascii=False)))
+        except Exception:  # noqa: BLE001
+            pass
+        _db.con.commit()
+    _db._roster_touch()
+    return {"ok": True, "removed": removed, "backup": path, "klass": k,
+            "actual": n, "reason": ""}
 
 
 def roster_orphans(_db, klass=None, limit=200):

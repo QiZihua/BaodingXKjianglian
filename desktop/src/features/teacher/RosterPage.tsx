@@ -84,6 +84,10 @@ export default function RosterPage({
   const [addTouched, setAddTouched] = useState(false);
   const [addBusy, setAddBusy] = useState(false);
   const [confirmId, setConfirmId] = useState(0);
+  /** 一键清空名单（换学期）：必须手打「清空」两个字才放行，防误触 */
+  const [clearOpen, setClearOpen] = useState(false);
+  const [clearText, setClearText] = useState("");
+  const [clearBusy, setClearBusy] = useState(false);
   /** 「名单 / 座位表」两个 Tab —— 座位是名单的延伸（谁坐哪），不该再开一页 */
   const [table, setTable] = useState<"list" | "seat">("list");
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -297,6 +301,34 @@ export default function RosterPage({
       toast.push({ message: e instanceof ApiError ? e.message : "撤销失败", tone: "warn" });
     } finally {
       setBusy("");
+    }
+  };
+
+  /* ------------------------------------------------ 一键清空（换学期） */
+  /** 清空范围跟着当前视图：选中班级＝只清这个班，全部班级＝全清。
+      数量用 expect 传给后端做对账，库里对不上就整单拒绝，一个人都不删。 */
+  const doClear = async () => {
+    if (clearBusy || !shown.length) return;
+    setClearBusy(true);
+    try {
+      const r = await teacherApi.rosterClear({
+        klass: effKlass || undefined,
+        expect: shown.length,
+      });
+      toast.push({
+        message: `已清空 ${r.removed} 人${r.backup ? "，备份在数据目录的「名单备份」里" : ""}`,
+        tone: "ok",
+      });
+      setClearOpen(false);
+      setClearText("");
+      await load(effKlass);
+    } catch (e) {
+      toast.push({
+        message: e instanceof ApiError ? e.message : "清空失败",
+        tone: "warn",
+      });
+    } finally {
+      setClearBusy(false);
     }
   };
 
@@ -613,7 +645,19 @@ export default function RosterPage({
           <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
             <div className="text-[13px] font-semibold">名单明细</div>
             <span className="text-[11px] text-ink-faint">{shown.length} 人</span>
-            <Button size="sm" variant="secondary" className="ml-auto" onClick={startAdd}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="ml-auto text-danger"
+              disabled={!shown.length}
+              onClick={() => {
+                setClearText("");
+                setClearOpen(true);
+              }}
+            >
+              清空名单
+            </Button>
+            <Button size="sm" variant="secondary" onClick={startAdd}>
               添加一人
             </Button>
           </div>
@@ -823,6 +867,69 @@ export default function RosterPage({
           ) : null}
         </Card>
       </div>
+
+      {/* ---------- 一键清空名单（换学期用）---------- */}
+      {clearOpen ? (
+        <Modal
+          size="S"
+          title="清空名单"
+          subtitle={
+            effKlass
+              ? `将删除 ${effKlass} 班全部 ${shown.length} 条名单记录`
+              : `当前是「全部班级」视图，将删除 ${
+                  new Set(shown.map((r) => r.klass)).size
+                } 个班共 ${shown.length} 条名单记录`
+          }
+          onClose={() => {
+            if (!clearBusy) setClearOpen(false);
+          }}
+          footer={
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={clearBusy}
+                onClick={() => setClearOpen(false)}
+              >
+                取消
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                className="ml-auto"
+                loading={clearBusy}
+                disabled={clearText.trim() !== "清空"}
+                onClick={() => void doClear()}
+              >
+                确认清空
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3 text-[12.5px] leading-5 text-ink">
+            <div className="rounded-[8px] border border-danger/30 bg-danger-soft/30 px-3 py-2">
+              <b>只删名单，不删成绩</b>：学情、错题、宠物都保留。
+              座位表会跟着作废（名单没了，座位也就没主人了）。
+            </div>
+            <div>
+              清空前会自动把要删的 {shown.length} 人导出到数据目录的
+              <code className="mx-1 rounded bg-card-alt px-1 py-0.5 text-[11.5px]">名单备份\</code>
+              文件夹，删错了能照着回填。
+            </div>
+            <label className="block">
+              <div className="mb-1 text-ink-faint">
+                请在下面输入「清空」两个字（防止手滑点中）：
+              </div>
+              <TextInput
+                value={clearText}
+                onChange={setClearText}
+                placeholder="清空"
+                ariaLabel="输入「清空」两个字以确认"
+              />
+            </label>
+          </div>
+        </Modal>
+      ) : null}
 
       {/* ---------- 未登记名单（6.2.3）---------- */}
       {missOpen ? (

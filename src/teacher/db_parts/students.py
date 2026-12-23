@@ -79,7 +79,7 @@ def students(_db, within=None, include_demo=False, klass=None, day=None):
               " ROW_NUMBER() OVER (PARTITION BY COALESCE(klass,''),"
               "   COALESCE(student,'') ORDER BY last_seen DESC) AS rn"
               " FROM seen) WHERE rn=1"),
-        src="reports", cond=w,
+        src="v_reports", cond=w,
         cond2=(w.replace(" WHERE ", " AND ") if w else ""))
     rows = _db.q.execute(sql, sargs + wargs * 2).fetchall()
     out = []
@@ -106,16 +106,18 @@ def _students_of_day(_db, day, include_demo=False, klass=None):
     """
     w, args0 = _db._cond(include_demo, klass, day)
     # {cond} 在模板里出现两次（agg / lastq），{act} 一次、{spot} 一次 → 参数共 4 组
+    # ★ 7.2.1 并源：v_reports 覆盖「活动表 + 归档明细」，否则按日期查历史课时
+    #   （reports 已被清空）名单会是空的 —— 老师看到"这天一个人都没做"。
     sql = _db._STU_SQL.format(
         act=("SELECT COALESCE(klass,'') AS nk, COALESCE(student,'') AS ns,"
-             " MAX(ts) AS last_seen FROM reports" + w + " GROUP BY nk, ns"),
+             " MAX(ts) AS last_seen FROM v_reports" + w + " GROUP BY nk, ns"),
         spot=("SELECT nk, ns, host, ip FROM ("
               "SELECT COALESCE(klass,'') AS nk, COALESCE(student,'') AS ns,"
               " COALESCE(host,'') AS host, COALESCE(ip,'') AS ip,"
               " ROW_NUMBER() OVER (PARTITION BY COALESCE(klass,''),"
               "   COALESCE(student,'') ORDER BY ts DESC, id DESC) AS rn"
-              " FROM reports" + w + ") WHERE rn=1"),
-        src="reports", cond=w,
+              " FROM v_reports" + w + ") WHERE rn=1"),
+        src="v_reports", cond=w,
         cond2=(w.replace(" WHERE ", " AND ") if w else ""))
     rows = _db.q.execute(sql, args0 * 4).fetchall()  # act+spot+agg+lastq
     out = []
@@ -217,9 +219,11 @@ def answered_map(_db, sk=None, since=0):
         parts.append("ts>=?")
         args.append(int(since))
     try:
+        # ★ 7.2.1 并源：本堂没上课（since=0）时看的是"累计做过几题"，
+        #   只查活动表的话归档后全班都变成 0 题。
         rows = _db.q.execute(
             "SELECT COALESCE(klass,''), student, COUNT(DISTINCT qid) "
-            "FROM reports WHERE " + " AND ".join(parts) +
+            "FROM v_reports WHERE " + " AND ".join(parts) +
             " GROUP BY 1,2", args).fetchall()
     except Exception:
         return {}
@@ -240,9 +244,10 @@ def hint_used_map(_db, include_demo=False, klass=None, day=None):
     if w:
         parts.append(w.replace(" WHERE ", "", 1))
     try:
+        # ★ 7.2.1 并源：归档后活动表为空，学生卡上的"看过提示"会全部归 0。
         rows = _db.q.execute(
             "SELECT COALESCE(klass,''), student, COUNT(DISTINCT qid) "
-            "FROM reports WHERE " + " AND ".join(p for p in parts if p) +
+            "FROM v_reports WHERE " + " AND ".join(p for p in parts if p) +
             " GROUP BY 1,2", args).fetchall()
     except Exception:
         return {}
