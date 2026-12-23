@@ -1,8 +1,8 @@
 # build-offline.ps1 - 信考练习离线版 2.2.0 一键构建
 #
-# 独立版本线：不改仓库里的 package.json（双端已是 7.2.0），构建时注入
+# 独立版本线：不改仓库里的 package.json（双端已是 7.2.1），构建时注入
 #   XK_PRODUCT_VERSION / VITE_PRODUCT_VERSION = 2.2.0。
-# 内核 API 版本仍由 build.rs 的 XK_API_VERSION 取 package.json（当前 7.2.0），
+# 内核 API 版本仍由 build.rs 的 XK_API_VERSION 取 package.json（当前 7.2.1），
 # 不随产品版本变。
 #
 # Usage（在 ASCII 盘符下跑，见开发手册「零之二」）:
