@@ -14,8 +14,14 @@
   什么都不做也白得 5 分）。改为目标路径（与其 select 一致）。
 
 如后续题库更新使这些规则失效，直接删掉对应分支即可。
+
+7.1.0 起配套 ``tools/rules.patch.json`` 修订台账：每条改动写明"改了什么、为什么、
+期望满分"，``audit()`` 做代码/台账/题库三方对账，``tools/audit_rule_patch.py``
+当门禁跑。台账与本文件必须同步改，否则门禁红。
 """
+import json
 import re
+from pathlib import Path
 
 # 0502011 重平衡后的分值（合计 10，与小题原满分一致）。
 # 题面要求：A1:N1 合并居中 + 黑体 + 16 号字 + MIN 公式。官方规则只给了
@@ -26,6 +32,8 @@ P011_MERGE_PNT = 3.0     # 合并居中（官方原本漏掉的考点）
 P011_FONT_PNT = 2.0      # 字体黑体
 P011_SIZE_PNT = 1.0      # 字号16
 P011_FORMULA_PNT = 4.0   # MIN 公式（原为 5，腾出分值给合并/字体）
+# 补丁行的身份（负数段 = 程序补的规则；官方 rule_id 全为正整数）
+P011_MERGE_RID = -101
 
 
 def _name(rule, bd):
@@ -134,6 +142,10 @@ def _patch_0502011(q, bd):
                     idx = i          # 插到第一条计分断言之前（选定器之后）
                     break
             q.rules.insert(idx, {
+                # ★ 7.1.0：程序补的规则也要有稳定身份。官方 rule_id 都是正整数，
+                #   负数段留给补丁行，台账/判分明细/提示都按它对齐；
+                #   改这里的编号等于换身份，历史明细会对不上，别随手动。
+                "rule_id": P011_MERGE_RID,
                 "prop_no": no,
                 "prop_no_x": "",
                 "rule_pnt": P011_MERGE_PNT,
@@ -188,6 +200,42 @@ _PATCHERS = {
     "0610001": _patch_0610001,
     "0612001": _patch_0612001,
 }
+
+# 修订台账：每条补丁的身份证。执行体是本文件，台账是它的说明与对账依据；
+# 只看代码不知道"为什么改"，只留文档又没人守，所以两边都要。
+LEDGER = Path(__file__).resolve().parents[1] / "tools" / "rules.patch.json"
+
+
+def ledger() -> dict:
+    """读修订台账；文件缺失（如冻结后没带 tools/）时返回空，不阻断做题。"""
+    try:
+        return json.loads(LEDGER.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def audit(bd) -> list[str]:
+    """台账 vs 代码 vs 题库对账，返回问题清单（空 = 一致）。
+
+    发现的问题不抛异常：课堂上题库换个版本也不能让学生做不了题，
+    由 ``tools/audit_rule_patch.py`` 在出包前当门禁拦住。
+    """
+    book = ledger()
+    entries = book.get("entries") or []
+    if not entries:
+        return ["台账缺失或为空（tools/rules.patch.json）"]
+    issues: list[str] = []
+    led = {str(e.get("qid") or "") for e in entries}
+    code = set(_PATCHERS)
+    if led - code:
+        issues.append(f"台账里有、代码里没有：{sorted(led - code)}")
+    if code - led:
+        issues.append(f"代码里有、台账里没登记：{sorted(code - led)}")
+    want = (book.get("bank") or {}).get("rule_count")
+    have = sum(len(q.rules or []) for q in bd.questions.values())
+    if want and int(want) != have:
+        issues.append(f"rule 行数 {have} ≠ 台账记录的 {want}（题库可能换了版本）")
+    return issues
 
 
 def patch_bankdata(bd):

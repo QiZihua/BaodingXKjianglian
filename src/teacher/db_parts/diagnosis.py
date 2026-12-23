@@ -23,7 +23,12 @@ def wrong_items(_db, include_demo=False, klass=None, day=None,
     """**错题明细**：一条提交里的每个错误点展开成一行。
 
     返回 ``[(ts, 班级, 姓名, 题号, 科目, 题面, 小题, 小题题面,
-             考点, 得分, 满分, 用时)]``，按时间倒序。
+             考点, 得分, 满分, 用时, 规则主键, 算子号)]``，按时间倒序。
+
+    ★ 7.1.0：末两位是 ``rid``（评分规则主键）与 ``prop``（算子号）。错题行靠
+      rid 才能精确对到"这一条要求"的操作提示 —— 光有考点名，0502004 三个
+      「单元格填充色」谁也说不清是哪一列。调用方请用 ``*_rest`` 解包，
+      12 元/14 元都能吃（旧归档数据没有这两列）。
 
     ``labels``：只保留这些考点标签（能力热点过滤用）。None = 不过滤。
     ``include_archive``：按热点从学情页跳错题时也要能看到已归档课堂；只对
@@ -72,7 +77,8 @@ def wrong_items(_db, include_demo=False, klass=None, day=None,
                 continue
             out.append((ts or 0, k or "", stu or "", qid, subj or "",
                         title or "", it["sub"], it["sub_text"],
-                        it["label"], sc or 0, tt or 0, sec or 0))
+                        it["label"], sc or 0, tt or 0, sec or 0,
+                        it.get("rid") or 0, it.get("prop") or ""))
             if len(out) >= limit:
                 return out
     return out
@@ -192,11 +198,16 @@ def student_weak(_db, name, host="", klass=None, include_demo=False,
     agg = {}
     for qid, fops, fitems in rows:
         for it in _db._items_of(fops, fitems):
-            k = (qid, it["sub"], it["op"], it["label"])
+            # ★ 7.1.0：聚合到评分点（rid）而不是考点名。同名考点在同一题里
+            #   可能有好几个点（0502004 三个「单元格填充色」），按名字合并会
+            #   把三列混成一条，学生看不出"到底哪一列没做对"。
+            k = (qid, it["sub"], it["label"], it.get("rid") or 0)
             a = agg.get(k)
             if a is None:
                 a = agg[k] = {"qid": qid, "sub": it["sub"], "op": it["op"],
-                              "label": it["label"], "cnt": 0}
+                              "label": it["label"], "cnt": 0,
+                              "rid": it.get("rid") or 0,
+                              "prop": it.get("prop") or ""}
             a["cnt"] += 1
     out = sorted(agg.values(), key=lambda a: -a["cnt"])
     return out
@@ -329,19 +340,33 @@ def board(_db, include_demo=False, klass=None, day=None):
 
 
 def weak_ops(_db, limit=15, include_demo=False):
-    """全班最常错的判分算子（薄弱考点排行）。"""
+    """全班最常错的**判分算子**（薄弱考点排行）。
+
+    ★ 7.1.0：按算子号 ``prop`` 聚合，不再按考点名字符串。
+      "插入文本框" 这种考点名在 5 道题里都出现，按名字合并等于把 5 道题
+      混成一条，老师看不出是哪个知识点薄弱；按 prop_no 聚合才是同一类操作。
+      旧数据（7.1.0 之前上报的 failed_items 没有 prop）回落到考点名，不丢数据。
+
+    返回 ``[(展示名, 次数)]``，展示名取该算子下最常见的考点名。
+    """
     parts, args = _db._parts(include_demo)
     w = (" WHERE " + " AND ".join(parts)) if parts else ""
     rows = _db.q.execute(
-        "SELECT failed_ops FROM reports" + w, args).fetchall()
-    cnt = {}
-    for (d,) in rows:
-        try:
-            for op in json.loads(d or "[]"):
-                cnt[op] = cnt.get(op, 0) + 1
-        except Exception:
-            continue
-    return sorted(cnt.items(), key=lambda x: -x[1])[:limit]
+        "SELECT COALESCE(failed_items,''), COALESCE(failed_ops,'') FROM reports" + w,
+        args).fetchall()
+    cnt: dict[str, int] = {}
+    names: dict[str, dict[str, int]] = {}
+    for fitems, fops in rows:
+        for it in _db._items_of(fops, fitems):
+            key = it.get("prop") or ("op:" + it["label"])
+            cnt[key] = cnt.get(key, 0) + 1
+            nm = names.setdefault(key, {})
+            nm[it["label"]] = nm.get(it["label"], 0) + 1
+    out = []
+    for key, n in sorted(cnt.items(), key=lambda x: -x[1])[:limit]:
+        best = max(names.get(key, {"": 0}).items(), key=lambda x: x[1])[0]
+        out.append((best or key, n))
+    return out
 
 
 def student_detail(_db, name, host="", klass=None, day=None):

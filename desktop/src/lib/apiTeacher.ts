@@ -600,6 +600,24 @@ export type DiagnosisKpoints = {
 /** 待确认/合并的姓名（按班分组） */
 export type IdentityPending = { klass: string; names: string[] }[];
 
+/** 热点 → 操作提示的一条路径（7.1.0：与学生在提示窗看到的是同一条数据） */
+export type HintPathRow = {
+  /** 代表题号 */
+  code: string;
+  title: string;
+  subject: string;
+  /** 菜单路径（`→` 分隔） */
+  path: string;
+  /** 这句要求对应的题面原句 */
+  sub: string;
+  rid: number;
+  prop: string;
+  /** 这条路径在几道题里出现 */
+  count: number;
+  /** 出现过的题号（最多 8 个） */
+  codes: string[];
+};
+
 /* ---------------------------------------------------------------- 学生名单（5.0.5） */
 
 export type RosterRow = {

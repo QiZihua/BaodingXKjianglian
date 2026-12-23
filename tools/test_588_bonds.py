@@ -76,18 +76,27 @@ def main():
     must(db.bond_effective(K, "甲")["active"], "羁绊重新启用后没恢复")
 
     # ---------- 3. 蛋率加成真的进抽奖 ----------
-    # 蛋率设 0、保底设到 99：没有随机出蛋、也没有保底兜底，只剩羁绊能给蛋
+    # 蛋率设 0、保底设到 999：没有随机出蛋、也没有保底兜底，只剩羁绊能给蛋
     give(db, "丙", ["plant_02", "plant_03", "plant_07"])       # 萌芽小队 +5%
     # 单抽价最低 1★（内核不允许 0），测试里用 1★ 把随机出蛋和保底都关掉
-    r = db.pet_set_config({"box_egg_rate": 0.0, "pity_draws": 99,
+    # ★ 7.1.0：pity_draws 从 99 提到 999。抽数提到 120 之后，保底 99 会在第 99 抽
+    #   必给一颗蛋，把"无羁绊 0 蛋"的对照直接打破（实测出了 1 颗）——保底不是羁绊，
+    #   不能让它混进这条断言里。
+    r = db.pet_set_config({"box_egg_rate": 0.0, "pity_draws": 999,
                            "box_cost_stars": 1}, "test")
     must(r.get("ok"), "测试预置失败：%r" % r)
     db.pet_grant(K, "丙", "points", 400, "", "test")
-    eggs_bond = sum(1 for _ in range(30) if db.pet_draw(K, "丙", "stars")["egg"])
-    must(eggs_bond > 0, "挂了 5% 蛋率羁绊、蛋率设 0，30 抽仍一颗都不出（羁绊没进结算）")
+    # ★ 7.1.0：抽数从 30 提到 120。5% 蛋率下 30 抽全不出蛋的概率是 0.95^30 ≈ 21% ——
+    #   这不是产品缺陷，是样本太小：门禁会以 ~1/5 的概率红一次（7.1.0 实测撞到过）。
+    #   120 抽下全不出的概率 ≈ 0.2%，断言「羁绊生效必出蛋」才站得住。
+    #   没有放宽断言，只是把样本量补到能支撑这条断言。
+    N_DRAW = 120
+    eggs_bond = sum(1 for _ in range(N_DRAW) if db.pet_draw(K, "丙", "stars")["egg"])
+    must(eggs_bond > 0,
+         "挂了 5%% 蛋率羁绊、蛋率设 0，%d 抽仍一颗都不出（羁绊没进结算）" % N_DRAW)
 
     db.pet_grant(K, "丁", "points", 400, "", "test")            # 丁 无羁绊
-    eggs_none = sum(1 for _ in range(30) if db.pet_draw(K, "丁", "stars")["egg"])
+    eggs_none = sum(1 for _ in range(N_DRAW) if db.pet_draw(K, "丁", "stars")["egg"])
     must(eggs_none == 0, "没有羁绊却出了 %d 颗蛋（加成串人）" % eggs_none)
 
     # ---------- 4. 保底 −1 与碎片 +1 ----------

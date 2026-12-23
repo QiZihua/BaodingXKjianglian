@@ -297,6 +297,14 @@ class Engine:
         # 分值 / 备选组 / 题面小题：界面"按小题分条 + 各小题得分"要用
         res.pnt = float(rule.get("rule_pnt") or 0)
         res.group = self._grp
+        # ★ 7.1.0：评分点身份（rule_id + 算子号）。判分明细、错题、学情热点、
+        #   操作提示四层都按它对齐。在这一个出口统一注入，避免改 200 多处
+        #   CheckResult 构造点（checker 里都是按算子返回，拿不到 rule）。
+        try:
+            res.rule_id = int(rule.get("rule_id") or 0)
+        except (TypeError, ValueError):
+            res.rule_id = 0
+        res.prop_no = str(rule.get("prop_no") or "").strip()
         if res.sub is None:
             res.sub = rule.get("_sub")
             res.sub_text = rule.get("_sub_text") or ""

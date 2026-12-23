@@ -301,7 +301,10 @@ def test_hint_wording_2010(qs: dict) -> None:
             tag = "%s#%d" % (code, i)
             if "图片 / 横排文本框" in h:
                 bad_merge.append(tag)
-            if "幻灯片 → 切换效果" in h or "幻灯片 → 版式" in h:
+            # ★ 7.1.0：「开始 → 幻灯片 → 版式」是**正确**路径（版式就在开始选项卡的
+            #   幻灯片组里）。守卫要抓的是把「幻灯片」当**选项卡**的写法，所以只在
+            #   "幻灯片"位于路径开头时才判错，别把正常的两跳路径一起误杀。
+            if re.search(r"(^|[；;。])\s*幻灯片 → (切换效果|版式)", h):
                 bad_tab.append(tag)
             if "设置方向" in h:
                 bad_dir.append(tag)
@@ -334,7 +337,33 @@ FN_CALL = re.compile(r"=\s*([A-Za-z]{2,})\s*\(")
 
 
 def _valid_rules() -> dict:
-    """题库 rule 行里真正参与评分的点（rule_pnt>0 且考点名非空），按题号归组。"""
+    """题库 rule 行里真正参与评分的点（rule_pnt>0 且考点名非空），按题号归组。
+
+    ★ 7.1.0：改走**运行态**（与 `tools/bind_hints_rid.py`、判分同一口径）。
+      读磁盘 cache 是补丁前的 495 行，而判分跑的是补丁后的规则：
+      050211042/050211047 被 `rule_patch` 删掉一条过时公式断言、0502011 补了
+      一条「合并居中」。拿 raw 来比，这三题必然报"点数不符"——是**口径错**，
+      不是提示错。
+    """
+    try:
+        import sys as _sys
+        _sys.path.insert(0, str(ROOT))
+        from src import bank as _bk
+        ok, _msg = _bk.load_bank(BANK_DIR)
+        if not ok:
+            return {}
+        out: dict[str, list[dict]] = {}
+        for q in _bk.all_questions():
+            rows: list[dict] = []
+            for st in q.get("steps") or []:
+                rows.extend(st.get("asserts") or [])
+            rows = [r for r in rows
+                    if float(r.get("rule_pnt") or 0) > 0 and (r.get("rule_cmnt") or "").strip()]
+            if rows:
+                out[str(q["code"])] = rows
+        return out
+    except Exception:
+        pass
     if not CACHE.exists():
         return {}
     cache = json.loads(CACHE.read_text(encoding="utf-8"))

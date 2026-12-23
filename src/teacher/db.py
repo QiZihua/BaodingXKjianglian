@@ -714,7 +714,13 @@ class TeacherDB:
 
     @staticmethod
     def _items_of(failed_ops, failed_items):
-        """把一条记录的失败项解析成统一结构 [{"op","label","sub","sub_text"}]。"""
+        """把一条记录的失败项解析成统一结构。
+
+        ``[{"op","label","sub","sub_text","rid","prop"}]``
+
+        ``rid``（官方 rule_id）与 ``prop``（算子号）是 7.1.0 起上报的评分点
+        身份；老版本学生端没这两项时为 0/""，调用方需回落到 ``label`` 聚合。
+        """
         items = []
         if failed_items:
             try:
@@ -729,10 +735,16 @@ class TeacherDB:
                         sub = int(sub) if sub is not None else None
                     except Exception:
                         sub = None
+                    try:
+                        rid = int(d.get("rid") or 0)
+                    except Exception:
+                        rid = 0
                     items.append({"op": op,
                                   "label": (d.get("label") or "").strip() or op,
                                   "sub": sub,
-                                  "sub_text": (d.get("sub_text") or "").strip()})
+                                  "sub_text": (d.get("sub_text") or "").strip(),
+                                  "rid": rid,
+                                  "prop": (d.get("prop") or "").strip()})
             except Exception:
                 items = []
         if items:
@@ -743,7 +755,8 @@ class TeacherDB:
                 op = str(op).strip()
                 if op:
                     items.append({"op": op, "label": op,
-                                  "sub": None, "sub_text": ""})
+                                  "sub": None, "sub_text": "",
+                                  "rid": 0, "prop": ""})
         except Exception:
             pass
         return items

@@ -97,6 +97,8 @@ export type HintItem = {
   pnt?: number;
   path_hint: string;
   sub?: string;
+  rid?: number;
+  prop?: string;
 };
 
 export type QuestionDetail = {

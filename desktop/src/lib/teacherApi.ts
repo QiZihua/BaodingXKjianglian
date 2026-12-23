@@ -38,6 +38,7 @@ import type {
   DiagnosisStudent,
   DiagnosisLaggards,
   DiagnosisKpoints,
+  HintPathRow,
   IdentityPending,
   TeachProgress,
   SessionView,
@@ -389,6 +390,13 @@ export const teacherApi = {
   /** 待确认/合并的姓名（按班分组）。 */
   diagnosisIdentity: () =>
     request<IdentityPending>("/api/teacher/diagnosis/identity"),
+
+  /** 热点 → 操作提示：这个薄弱考点在各题里的标准操作路径（7.1.0）。
+   *  与学生在提示窗看到的是同一条数据（题库 hints.json），不是另写一份。 */
+  diagnosisHint: (label: string) =>
+    post<{ label: string; total: number; paths: HintPathRow[] }>(
+      "/api/teacher/diagnosis/hint", { label },
+    ),
 
   /** 设置一条考点的映射（label × subject → module；standard 课标语义；enabled 是否启用）。
    *  subject 省略/空串 = 通用映射；带科目时只对该科目的题生效（优先于通用）。 */

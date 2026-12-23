@@ -4820,7 +4820,7 @@ dependencies = [
 
 [[package]]
 name = "xk-desktop"
-version = "7.0.7"
+version = "7.1.0"
 dependencies = [
  "serde",
  "serde_json",

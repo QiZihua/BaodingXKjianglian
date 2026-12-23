@@ -81,8 +81,9 @@ def wrong(klass: str | None = None, day: str | None = None,
 
     # 按题聚合
     by_qid = {}
+    # ★ 7.1.0：末尾可能多出 (rid, prop)，用 *_rest 吃住，12/14 元都兼容
     for (ts, k, stu, qid, subj, title, sub, sub_text, label,
-         sc, tt, sec) in rows:
+         sc, tt, sec, *_rest) in rows:
         g = by_qid.get(qid)
         if g is None:
             g = by_qid[qid] = {
@@ -261,7 +262,7 @@ def _wrong_person_map(f, labels=None, include_archive=False):
     except Exception:
         return out
     for (ts, k, stu, qid, subj, title, sub, sub_text, label,
-         sc, tt, sec) in rows:
+         sc, tt, sec, *_rest) in rows:
         qs = out.setdefault((k or "", stu or ""), {})
         q = qs.setdefault(qid, {
             "qid": qid, "subject": subj or "", "title": title or "",

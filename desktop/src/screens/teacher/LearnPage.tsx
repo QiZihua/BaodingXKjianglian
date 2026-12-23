@@ -28,6 +28,7 @@ import type {
 } from "@/lib/apiTeacher";
 import Empty from "@/components/ui/Empty";
 import KpointMapDialog from "@/components/KpointMapDialog";
+import HintOfLabelDialog from "@/components/HintOfLabelDialog";
 import IdentityMergeDialog from "@/components/IdentityMergeDialog";
 
 const HOTSPOT_LIMIT = 12;
@@ -1042,6 +1043,9 @@ function HotspotTable({
   onRelax: () => void;
   cardRef: React.RefObject<HTMLDivElement | null>;
 }) {
+  // 7.1.0：热点 → 操作提示。老师看到"这个考点弱"就能立刻看"这个操作怎么做"，
+  // 数据直接取题库 hints.json，与学生端提示窗同源。
+  const [hintLabel, setHintLabel] = useState<string | null>(null);
   return (
     <div ref={cardRef} className="overflow-hidden rounded-[12px] border border-line bg-card">
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-card-alt px-3.5 py-2.5">
@@ -1163,6 +1167,14 @@ function HotspotTable({
                       </button>
                       <button
                         type="button"
+                        onClick={() => setHintLabel(h.label)}
+                        className="text-[11px] text-brand-dark hover:underline"
+                        title="看这个考点在 Office 2010 里的标准操作路径（与学生端提示同源）"
+                      >
+                        看提示
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => toggleSelected(h.label)}
                         className={cn(
                           "rounded-[8px] border px-1.5 py-0.5 text-[11px] transition-colors",
@@ -1186,6 +1198,9 @@ function HotspotTable({
         </button>
         <span className="ml-auto">练过人数 &lt; {TH.MIN_COVERAGE} 的热点不参与班级短板结论</span>
       </div>
+      {hintLabel ? (
+        <HintOfLabelDialog label={hintLabel} onClose={() => setHintLabel(null)} />
+      ) : null}
     </div>
   );
 }

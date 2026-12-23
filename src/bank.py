@@ -49,7 +49,8 @@ def _load_hints(path: Path) -> dict:
 
     结构：``{"version": 1, "questions": {<code>: {"points": [...]}}}``；
     每条 point 取 ``target``（操作目标）/ ``pnt``（分值）/ ``path_hint``（菜单路径）/
-    ``sub``（这句要求对应的题面原句，7.0.7 起用于区分同名评分点）。
+    ``sub``（这句要求对应的题面原句，7.0.7 起用于区分同名评分点）/
+    ``rid`` + ``prop``（7.1.0 起该点对应的评分规则主键与算子号，全链路用它对齐）。
     """
     global _HINTS
     out: dict = {}
@@ -77,12 +78,19 @@ def _load_hints(path: Path) -> dict:
                     pnt = float(pt.get("pnt") or 0)
                 except (TypeError, ValueError):
                     pnt = 0.0
+                try:
+                    rid = int(pt.get("rid") or 0)
+                except (TypeError, ValueError):
+                    rid = 0
                 points.append({
                     "target": str(pt.get("target") or "").strip(),
                     "pnt": pnt,
                     "path_hint": path_hint,
                     # 题面原句（可空）：同名评分点只有靠它才分得清"要做的是哪一件事"
                     "sub": str(pt.get("sub") or "").strip(),
+                    # 7.1.0：评分规则主键（负数 = rule_patch 补的规则）与算子号
+                    "rid": rid,
+                    "prop": str(pt.get("prop") or "").strip(),
                 })
             if points:
                 out[str(code).strip()] = points

@@ -7,9 +7,10 @@
     2. 依赖边界      tools/check_layers.py              （components/lib/features 不许向上引）
     3. 契约类型      tools/gen_types.py --check          （schemas.py 与 types.gen.ts 不漂）
     4. 前端类型      npx tsc -b                          （desktop/）
-    5. 后端回归      tools/test_all.py                   （21 套，含金标）
+    5. 后端回归      tools/test_all.py                   （31 套，含金标）
     6. 宠物端到端    tools/e2e_pets.py                   （10 项）
-    7. 文档一致      tools/check_docs.py                 （路由/表数/版本口径）
+    7. 题库对账      tools/audit_bank_pack.py            （转储哈希 + 打包白名单，7.1.0）
+    8. 文档一致      tools/check_docs.py                 （路由/表数/版本口径）
 
 用法：
     python tools/gate.py             # 跑全部，末尾给结论
@@ -66,6 +67,11 @@ def main(argv: list[str]) -> int:
             ("后端回归", [PY, "tools/test_all.py"], ROOT),
             ("宠物端到端", [PY, "tools/e2e_pets.py"], ROOT),
         ]
+    # ★ 7.1.0：题库对账放这里。两条会静默毁包的路 —— 预置转储哈希失配（机房无
+    #   64 位 ACE 驱动 → 题库 0 题）、tauri.conf 的 107 条题库白名单漏文件
+    #   （某题素材打不开）—— 都不报错、只在课堂上暴露，必须出包前挡。--quick 也跑
+    #   （改前端不可能让题库失配，但它便宜，< 1 秒）。
+    raw.append(("题库对账", [PY, "tools/audit_bank_pack.py"], ROOT))
     raw.append(("文档一致", [PY, "tools/check_docs.py"], ROOT))
     steps = [(f"{i}/{len(raw)} {label}", args, cwd) for i, (label, args, cwd) in enumerate(raw, 1)]
 

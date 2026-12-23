@@ -251,7 +251,7 @@ def group_panel(_db, klass, student, limit=3):
     wrongs = []
     seen = set()
     for (ts, k, stu, qid, subj, title, sub, sub_text, label,
-         sc, tt, sec) in wrows:
+         sc, tt, sec, *_rest) in wrows:
         if (k, stu) not in want_set:
             continue
         la = last.get((k, stu, qid))

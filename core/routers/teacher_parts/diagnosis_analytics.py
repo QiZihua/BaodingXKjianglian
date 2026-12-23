@@ -67,6 +67,54 @@ def diagnosis_laggards(klass: str | None = None, range: str | None = None) -> di
     return {"ok": True, "data": diag.laggards(_diag_db(), k, _range_tag(range))}
 
 
+@router.post("/diagnosis/hint", response_model=None)
+def diagnosis_hint(body: dict | None = Body(default=None)) -> dict:
+    """**热点 → 操作提示**：把这个薄弱考点在各题里的标准操作路径拿出来。
+
+    7.1.0 打通的最后一节：学情上说"这个考点弱"，老师得能立刻看到"那这个
+    操作到底怎么做"。数据直接取题库 ``hints.json``（与学生在提示窗里看到的
+    是同一条路径，不是另写一份），并按出现次数排序，附带出现在哪几题。
+
+    入参 ``label``（考点名，热点行显示的那个），可选 ``subject`` 收窄科目。
+    """
+    b = body or {}
+    label = str(b.get("label") or "").strip()
+    if not label:
+        return {"ok": False, "error": {"code": "BAD_INPUT", "message": "缺少考点名"}}
+    from src import bank as bk
+
+    hits: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for q in bk.all_questions():
+        code = q["code"]
+        for p in bk.hints_of(code):
+            if (p.get("target") or "").strip() != label:
+                continue
+            key = (code, p.get("path_hint") or "")
+            if key in seen:
+                continue
+            seen.add(key)
+            hits.append({
+                "code": code,
+                "title": (q.get("desc") or q.get("stem") or "")[:60],
+                "subject": q.get("type") or "",
+                "path": p.get("path_hint") or "",
+                "sub": p.get("sub") or "",
+                "rid": p.get("rid") or 0,
+                "prop": p.get("prop") or "",
+            })
+    # 同一路径在多题重复时只留代表，但记录出现次数
+    by_path: dict[str, dict] = {}
+    for h in hits:
+        row = by_path.get(h["path"])
+        if row is None:
+            row = by_path[h["path"]] = dict(h, count=0, codes=[])
+        row["count"] += 1
+        row["codes"].append(h["code"])
+    out = sorted(by_path.values(), key=lambda r: -r["count"])
+    return {"ok": True, "data": {"label": label, "total": len(hits), "paths": out[:8]}}
+
+
 @router.get("/diagnosis/kpoints", response_model=None)
 def diagnosis_kpoints(klass: str | None = None, range: str | None = None) -> dict:
     """库里出现过的考点 + 当前模块映射（映射维护界面用）。"""

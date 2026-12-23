@@ -76,6 +76,11 @@ def failed_of(rep):
                 "op": op,
                 "label": (getattr(c, "label", "") or op).strip(),
                 "sub": sub,
+                # ★ 7.1.0：评分点身份。rid=官方 rule_id，prop=算子编号。
+                #   教师端错题/学情按它聚合，提示按它取路径；老数据缺这两项时
+                #   解析侧回落到 label，兼容不破。
+                "rid": int(getattr(c, "rule_id", 0) or 0),
+                "prop": (getattr(c, "prop_no", "") or "").strip(),
                 # 题面原文可能是一整段（带 HTML），教师端表格放不下，这里先压平
                 "sub_text": re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text)).strip()[:60],
             })

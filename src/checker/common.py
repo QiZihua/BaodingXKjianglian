@@ -18,6 +18,12 @@ class CheckResult:
     kind: str = ""           # "sel" = 定位到哪（不计分，界面不展示）
     label: str = ""          # 展示名（官方考点说明）；为空时界面用 op
     pnt: float = 0.0         # 该考点分值
+    # ★ 7.1.0：评分点身份。官方 rule 表的主键，题库内稳定；整个
+    #   「题库 → 判分明细 → 错题 → 学情热点 → 操作提示」链路都靠它对齐，
+    #   不再靠 label 字符串（同名考点会串）。换题库时 rule_id 会变，
+    #   所以台账侧必须绑 source_hash 校验。
+    rule_id: int = 0
+    prop_no: str = ""        # 算子编号（72 个），跨题聚合"哪类操作最弱"用
     group: int = -1          # 备选（OR）组编号：同组只算一个
     sub: int = None          # 题面第几小题（1 基）；题面结构不认识时 None
     sub_text: str = ""       # 该小题的题面原文

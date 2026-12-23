@@ -36,6 +36,9 @@ BANK = ROOT / "题库" / "2026保定信息技术全抽题库"
 HINTS = BANK / "hints.json"
 CACHE = BANK / "question.cache.json"
 REVIEW_FILE = Path(__file__).with_name("hints_review.json")
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hint_params as hp          # noqa: E402  题库枚举字典（颜色/对齐方式的权威中文名）
 
 # Excel 函数公式：=SUM(C?:E?) / =AVERAGE(B?:M?) / =MAX(?3:?12) / =IF(...)
 FN_RE = re.compile(r"=\s*([A-Za-z]{2,})\s*\(")
@@ -166,6 +169,7 @@ EXCEL = {
     "水平对齐方式": "选中区域 → 开始 → 对齐方式组 → 居中",
     "区域-水平对齐方式": "选中区域 → 开始 → 对齐方式组 → 居中",
     "合并单元格": "选中区域 → 开始 → 对齐方式组 → 合并后居中（只要合并不居中，点它下拉里的「合并单元格」）",
+    "合并居中": "选中 A1:N1（标题行）→ 开始 → 对齐方式 → 合并后居中",
     "插入标题行": "选中第 1 行 → 右击行号 → 插入 → 在新空行里输入标题文字",
     "输入标题": "选中要放标题的单元格 → 直接输入文字（标题行还没空出来就先右击行号 → 插入）",
     "单元格字体": "选中单元格 → 开始 → 字体组 → 字体框选字体",
@@ -253,12 +257,116 @@ OVERRIDE = {
 }
 
 
-def fn_hint(fn: str, forward: str) -> str:
+def human_range(area: str) -> str:
+    """把判分参数里的区域写法翻成学生看得懂的范围。
+
+    ``C?:E?`` → C 列到 E 列；``?3:?12`` → 第 3 行到第 12 行；认不出就返回空
+    （宁可不说，也不要说错 —— 说"拖选区域"学生至少知道要点哪儿）。
+    """
+    a = (area or "").strip().strip("()")
+    m = re.fullmatch(r"([A-Za-z])\?:([A-Za-z])\?", a)
+    if m:
+        return f"{m.group(1).upper()} 列到 {m.group(2).upper()} 列"
+    m = re.fullmatch(r"\?(\d+)\s*:\s*\?(\d+)", a)
+    if m:
+        return f"第 {m.group(1)} 行到第 {m.group(2)} 行"
+    return ""
+
+
+def fn_hint(fn: str, forward: str, area: str = "") -> str:
     """函数点的唯一路径：走「插入函数」，不说「输入 = 开头的公式」。"""
+    rng = human_range(area)
+    # 中文起头的范围（"第 3 行到第 12 行"）前面不留空格，字母起头的（"C 列到 E 列"）留一个
+    pick = (f"在「函数参数」里拖选{rng}" if rng[:1] in "第"
+            else f"在「函数参数」里拖选 {rng}") if rng \
+        else "在「函数参数」里拖选区域"
     return (
         f"点目标单元格 → 点编辑栏左侧「fx」（插入函数）→ 选「{fn}」"
-        f"→ 在「函数参数」里拖选区域 → 确定 → 拖右下角填充柄{forward}填充"
+        f"→ {pick} → 确定 → 拖右下角填充柄{forward}填充"
     )
+
+
+FN_AREA = re.compile(r"=\s*[A-Za-z][A-Za-z0-9_.]*\s*\(([^)]*)\)")
+
+
+# ------------------------------------------------------------------ 术语规范化
+# Office 2010 中文版 Ribbon 的「组」名本身不带"组"字（开始选项卡下是 字体 / 对齐方式 /
+# 数字 / 样式 / 单元格 / 编辑），说"字体组"学生照着找找不到。历史文案与人工结论里
+# 大量"X组"，这里统一按真名改写；长词必须在短词前面，否则"切换到此幻灯片组"会被
+# "幻灯片组"先吃掉。
+TERM_FIX = [
+    ("切换到此幻灯片组", "切换到此幻灯片"),
+    ("页眉和页脚组", "页眉和页脚"),
+    ("表格样式组", "表格样式"),
+    ("形状样式组", "形状样式"),
+    ("对齐方式组", "对齐方式"),
+    ("页面设置组", "页面设置"),
+    ("段落设置组", "段落"),
+    ("幻灯片组", "幻灯片"),
+    ("字体组", "字体"),
+    ("段落组", "段落"),
+    ("文本组", "文本"),
+    ("合并组", "合并"),
+    ("边框组", "边框"),
+    ("编辑组", "编辑"),
+    ("链接组", "链接"),
+    ("图像组", "图像"),
+    ("插图组", "插图"),
+    ("表格组", "表"),
+    ("动画组", "动画"),
+    ("排列组", "排列"),
+    ("大小组", "大小"),
+    ("样式组", "样式"),
+]
+
+FONT_WORDS = ("黑体", "宋体", "楷体", "仿宋", "微软雅黑", "隶书", "幼圆", "华文")
+
+
+def para_tail(para: str) -> str:
+    """rule_para 的最后一截通常就是取值：``1//1//黑体`` → 黑体。"""
+    parts = [p.strip() for p in str(para or "").split("//")]
+    return parts[-1] if parts else ""
+
+
+def norm_terms(txt: str) -> str:
+    for a, b in TERM_FIX:
+        txt = txt.replace(a, b)
+    # 「合并 → 合并单元格」在 Excel 里是"对齐方式下的合并后居中"，别写成 Word 的路径
+    return txt
+
+
+def with_value(txt: str, target: str, para: str, prop: str = "") -> str:
+    """把「填数值 / 选字体 / 选颜色」这类空话换成题面真实取值。
+
+    取值口径三级：rule_para 最后一截（字号、字体名这类直填值）→ 题库
+    ``prop_para`` 的枚举字典（颜色索引、对齐方式）→ 都没查到就不动，
+    宁可留"选颜色"也不瞎写一个颜色名。
+    """
+    v = para_tail(para)
+    if prop:
+        cn = hp.color_name(prop, para)
+        if cn and "颜色" in txt:
+            word = "标准色" if any(k in prop for k in ("23033", "23028", "22149", "22046")) else "颜色"
+            txt = re.sub(r"选颜色$", f"选{word}「{cn}」", txt)
+            txt = txt.replace("→ 选颜色", f"→ 选{word}「{cn}」")
+            return txt
+    if not v:
+        return txt
+    if "字号" in target:
+        if re.fullmatch(r"\d+(\.\d+)?", v):
+            return re.sub(r"字号框填[^→]*", f"字号框填 {v}", txt)
+        return txt
+    if "字体" in target and not any(k in target for k in ("颜色", "加粗", "倾斜")):
+        if any(w in v for w in FONT_WORDS):
+            return re.sub(r"字体框选[^→]*", f"字体框选「{v}」", txt)
+        return txt
+    if "边距" in target and re.fullmatch(r"\d+(\.\d+)?", v):
+        return re.sub(r"填数值", f"填 {v}", txt)
+    return txt
+
+
+def finish(txt: str, target: str, para: str, prop: str = "") -> str:
+    return with_value(norm_terms(txt), target, para, prop)
 
 
 # 公式区域形状决定填充方向：C2:E2 这种列固定 = 一行的横向区域 → 公式按行复制 → 向下；
@@ -273,29 +381,41 @@ def fill_direction(area: str) -> str:
     return "向下"
 
 
-def pick(qid: str, idx: int, target: str, para: str = "", old: str = "") -> str | None:
-    if f"{qid}#{idx}" in REVIEW:              # 人工校验结论最优先
-        return REVIEW[f"{qid}#{idx}"]
+def pick(qid: str, idx: int, target: str, para: str = "", old: str = "",
+         nth: int = 1, prop: str = "") -> str | None:
+    """取一条提示路径。
+
+    ``nth`` 是「同名考点第几次出现」（从 1 起）：0502004 三个「单元格填充色」、
+    050211042 两条「公式计算」靠它区分。人工结论按 ``题号#考点名#nth`` 索引，
+    不再用「第几点」——下标会随结构变化整体错位（7.1.0 已踩过）。
+    ``prop`` 用来查题库自带的枚举字典，把参数值翻成中文（颜色索引 10 → 绿色）。
+    """
+    key = f"{qid}#{target.strip()}#{nth}"
+    if key in REVIEW:                          # 人工校验结论最优先
+        return finish(REVIEW[key], target, para, prop)
     m = FN_RE.search(para)
     if m:                                      # 判分参数是函数公式 → 必须给插入函数路径
-        return fn_hint(m.group(1).upper(), fill_direction(para))
+        am = FN_AREA.search(para)
+        return finish(fn_hint(m.group(1).upper(), fill_direction(para),
+                             am.group(1) if am else ""), target, para, prop)
 
     if (qid, idx) in OVERRIDE:
-        return OVERRIDE[(qid, idx)]
+        return finish(OVERRIDE[(qid, idx)], target, para, prop)
+    hit = None
     if qid.startswith("03"):
-        return WORD.get(target)
-    if qid.startswith("05"):
-        return EXCEL.get(target)
-    if qid.startswith("04"):
-        return PPT.get(target)
-    if qid.startswith("06"):
+        hit = WORD.get(target)
+    elif qid.startswith("05"):
+        hit = EXCEL.get(target)
+    elif qid.startswith("04"):
+        hit = PPT.get(target)
+    elif qid.startswith("06"):
         for keys, hint in WIN_RULES:
             if any(k in target for k in keys):
-                return hint
-        return None
-    if qid.startswith("08"):
-        return NET.get(target)
-    return None
+                hit = hint
+                break
+    elif qid.startswith("08"):
+        hit = NET.get(target)
+    return finish(hit, target, para, prop) if hit else None
 
 
 SUB_LEAD = re.compile(r"^\s*\d+\s*[\.、．]\s*")
@@ -325,39 +445,69 @@ def row_of(pool: list[dict], target: str, nth: int) -> dict | None:
 def valid_rules() -> dict[str, list[dict]]:
     """题库 rule 行里真正参与评分的那些，按 (子句号, 规则号) 排成题面顺序。
 
-    rule 行在 qst 库里的物理顺序是乱的，只能用 _sub（对应题面第几句）+ rule_no 排。
+    **必须走运行态**（``bank.load_bank`` → steps.asserts），不能读磁盘 cache：
+    ``src/rule_patch.py`` 会删掉过时断言（050211042/050211047 的第 2 行公式）、
+    补上官方漏掉的考点（0502011 的合并居中）。读磁盘 raw 去对，这三题
+    必然错位——判分按补丁后跑、提示按补丁前生成，就是"题面/提示对不上"的老病根。
     """
-    cache = json.loads(CACHE.read_text(encoding="utf-8"))
+    from src import bank as bk
+
+    ok, msg = bk.load_bank(BANK)
+    if not ok:
+        raise SystemExit(f"题库加载失败：{msg}")
     out: dict[str, list[dict]] = {}
-    for r in cache["tables"]["rule"]:
-        if float(r.get("rule_pnt") or 0) <= 0:
-            continue
-        if not (r.get("rule_cmnt") or "").strip():
-            continue
-        out.setdefault(str(r["qst_no"]), []).append(r)
-    for qid in out:
-        out[qid].sort(key=lambda r: (r.get("_sub") or 99, r.get("rule_no") or 0))
+    for q in bk.all_questions():
+        rows: list[dict] = []
+        for st in q.get("steps") or []:
+            rows.extend(st.get("asserts") or [])
+        rows = [r for r in rows
+                if float(r.get("rule_pnt") or 0) > 0 and (r.get("rule_cmnt") or "").strip()]
+        rows.sort(key=lambda r: (r.get("_sub") or 99, r.get("rule_no") or 0))
+        if rows:
+            out[str(q["code"])] = rows
     return out
 
 
 def repair(qs: dict, rules: dict[str, list[dict]]) -> list[tuple[str, int, int]]:
-    """点数与真实评分点不符时按 rule 重建（只在数量不一致时动手，避免打乱已人工校验的顺序）。"""
+    """点数/顺序与真实评分点不符时按 rule 重建，能对上的旧点沿用原 path_hint。
+
+    只在"数量不符或逐位 target/分值不符"时动手，避免打乱已人工校验的顺序。
+    """
     fixed: list[tuple[str, int, int]] = []
     for qid in sorted(qs):
         rs = rules.get(qid) or []
         pts = qs[qid]["points"]
-        if not rs or len(rs) == len(pts):
+        if not rs:
+            continue
+        same = len(rs) == len(pts) and all(
+            (p.get("target") or "").strip() == (r.get("rule_cmnt") or "").strip()
+            and abs(float(p.get("pnt") or 0) - float(r.get("rule_pnt") or 0)) < 1e-6
+            for p, r in zip(pts, rs))
+        if same:
             continue
         fixed.append((qid, len(pts), len(rs)))
-        qs[qid]["points"] = [
-            {
-                "target": r["rule_cmnt"].strip(),
-                "pnt": float(r["rule_pnt"]),
-                "path_hint": pts[0]["path_hint"] if pts else "",
-                "sub": sub_of([r]),
-            }
-            for r in rs
-        ]
+        used: set[int] = set()
+        rebuilt: list[dict] = []
+        for r in rs:
+            tgt = (r.get("rule_cmnt") or "").strip()
+            pnt = float(r.get("rule_pnt") or 0)
+            hit = None
+            for i, p in enumerate(pts):
+                if i in used:
+                    continue
+                if (p.get("target") or "").strip() == tgt \
+                        and abs(float(p.get("pnt") or 0) - pnt) < 1e-6:
+                    hit = i
+                    break
+            if hit is None:
+                rebuilt.append({"target": tgt, "pnt": pnt, "path_hint": "",
+                                "sub": sub_of([r])})
+            else:
+                used.add(hit)
+                p = dict(pts[hit])
+                p["pnt"] = pnt
+                rebuilt.append(p)
+        qs[qid]["points"] = rebuilt
     return fixed
 
 
@@ -382,18 +532,20 @@ def main() -> int:
         pool = rules.get(qid) or []
         seen: dict[str, int] = {}
         for i, p in enumerate(qs[qid]["points"], 1):
-            if f"{qid}#{i}" in REVIEW:
-                used_review.add(f"{qid}#{i}")
             key = p["target"].strip()
             nth = seen.get(key, 0)
             seen[key] = nth + 1
+            rkey = f"{qid}#{key}#{nth + 1}"
+            if rkey in REVIEW:
+                used_review.add(rkey)
             row = row_of(pool, p["target"], nth)
             para = str((row or {}).get("rule_para") or "")
             sub = sub_of([row] if row else [])
             if sub and p.get("sub") != sub:
                 p["sub"] = sub
                 sub_filled += 1
-            new = pick(qid, i, p["target"], para, p["path_hint"])
+            new = pick(qid, i, p["target"], para, p["path_hint"], nth + 1,
+                       str((row or {}).get("prop_no") or ""))
             if new is None:
                 missing.append((qid, i, p["target"]))
                 continue

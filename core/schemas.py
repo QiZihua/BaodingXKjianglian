@@ -113,6 +113,8 @@ class HintItem(BaseModel):
     pnt: float = 0.0
     path_hint: str = Field(description="菜单路径，`→` 分隔")
     sub: str = Field(default="", description="这句要求对应的题面原句（同名评分点靠它区分）")
+    rid: int = Field(default=0, description="对应的评分规则主键（负数=程序补的规则）")
+    prop: str = Field(default="", description="评分算子号，跨题同类考点靠它聚合")
 
 
 class QuestionDetail(BaseModel):
