@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>信考讲练 7.0.7 · 操作提示窗视觉改稿</title>
+<style>
+  :root{
+    --ink:#1b2233; --ink-sub:#5b6474; --ink-faint:#8a93a5;
+    --line:#e6eaf2; --line-strong:#d5dbe8; --card:#fff; --card-alt:#f7f9fd; --bg:#eef1f6;
+    --brand:#3b82f6; --brand-dark:#2563eb; --brand-soft:#e8f0fe;
+    --excel:#059669; --excel-soft:#e6f7f1;
+    --ppt:#d97706; --ppt-soft:#fef4e3;
+    --word:#2563eb; --word-soft:#e8f0fe;
+    --ok:#0f8f6b; --warn:#d97706;
+    --shadow:0 1px 2px rgba(20,32,60,.04), 0 10px 26px rgba(20,32,60,.06);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg);color:var(--ink);
+    font:14px/1.5 "Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  .tnum{font-variant-numeric:tabular-nums}
+  .board{width:1440px;margin:0 auto;padding:36px 40px 72px}
+
+  .eye{display:inline-flex;align-items:center;gap:8px;font-size:11.5px;letter-spacing:.14em;color:var(--ink-faint);margin-bottom:10px}
+  .eye i{display:block;width:18px;height:1px;background:var(--line-strong)}
+  .hdr{display:flex;align-items:flex-end;gap:18px}
+  .hdr h1{font-size:30px;margin:0;font-weight:700;letter-spacing:.2px}
+  .hdr .stamp{margin-left:auto;font-size:12px;color:var(--ink-faint);text-align:right;line-height:1.7;padding-bottom:5px}
+  .lede{margin:14px 0 0;color:var(--ink-sub);font-size:13.5px;max-width:1080px;line-height:1.85}
+  .lede b{color:var(--ink)}
+
+  .sec{margin-top:50px}
+  .sec-h{display:flex;align-items:center;gap:10px}
+  .sec-h .no{width:24px;height:24px;border-radius:7px;background:#1b2233;color:#fff;font-size:12px;
+    display:flex;align-items:center;justify-content:center;font-weight:700}
+  .sec-h h2{font-size:18px;margin:0}
+  .sec-h .tag{margin-left:6px;font-size:11px;color:var(--ink-faint);border:1px solid var(--line-strong);
+    border-radius:99px;padding:1px 9px;background:#fff}
+  .sec .note{margin:10px 0 20px;color:var(--ink-sub);font-size:12.5px;max-width:1100px;line-height:1.8}
+  .sub-h{display:flex;align-items:baseline;gap:10px;margin:24px 0 12px}
+  .sub-h .k{font-size:13px;font-weight:700}
+  .sub-h .k b{display:inline-flex;width:18px;height:18px;border-radius:5px;background:var(--brand-soft);
+    color:var(--brand-dark);font-size:11px;align-items:center;justify-content:center;margin-right:6px}
+  .sub-h .d{font-size:11.5px;color:var(--ink-faint)}
+
+  .row{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}
+  .frame{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:var(--shadow)}
+  .frame .cap{display:flex;align-items:center;gap:8px;margin-bottom:2px}
+  .frame .cap .id{font-size:10.5px;font-weight:700;color:var(--ink-faint);letter-spacing:.06em}
+  .frame .cap .k{font-size:13px;font-weight:700}
+  .frame .cap .pill{margin-left:auto;font-size:10.5px;color:var(--ink-sub);background:var(--card-alt);
+    border:1px solid var(--line);border-radius:99px;padding:1px 8px;white-space:nowrap}
+  .frame .meta{font-size:11px;color:var(--ink-faint);line-height:1.7;margin:4px 0 14px}
+  .frame .meta b{color:var(--ink-sub);font-weight:600}
+
+  /* ================= 提示窗本体（真实尺寸 480 宽） ================= */
+  .win{width:480px;background:var(--card);border:1px solid var(--line-strong);border-radius:12px;
+    overflow:hidden;display:flex;flex-direction:column;box-shadow:0 14px 40px rgba(20,32,60,.14);position:relative}
+  .win.h620{height:620px}
+  .win.h880{height:880px}
+  .win::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--subj,#059669);z-index:3}
+
+  /* 标题条 */
+  .bar{height:42px;display:flex;align-items:center;gap:8px;padding:0 10px 0 12px;
+    border-bottom:1px solid var(--line);background:linear-gradient(#fbfcfe,#f5f7fb);flex:0 0 auto;padding-top:3px}
+  .bar .bulb{width:18px;height:18px;border-radius:6px;background:var(--subj-soft,#e6f7f1);color:var(--subj,#059669);
+    display:grid;place-items:center;flex:0 0 auto}
+  .bar .bulb svg{width:12px;height:12px}
+  .bar .t{font-size:13px;font-weight:700;white-space:nowrap}
+  .bar .beta{font-size:9.5px;font-weight:700;line-height:1;letter-spacing:.02em;color:var(--subj,#059669);
+    background:var(--subj-soft,#e6f7f1);border-radius:4px;padding:3px 4px}
+  .bar .q{min-width:0;flex:1;font-size:10.5px;color:var(--ink-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar .q b{color:var(--ink-sub);font-weight:600}
+  .bar .all{font-size:11.5px;color:var(--ink-sub);border:1px solid var(--line-strong);background:#fff;
+    border-radius:7px;padding:3px 8px;white-space:nowrap}
+  .bar .x{width:24px;height:24px;display:grid;place-items:center;border-radius:7px;color:var(--ink-sub);font-size:13px}
+
+  /* 概况条 */
+  .sum{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:9px 12px 8px;border-bottom:1px solid var(--line)}
+  .sum .n{font-size:11.5px;color:var(--ink-sub)}
+  .sum .n b{font-size:13px;color:var(--ink);font-variant-numeric:tabular-nums}
+  .sum .dot{width:3px;height:3px;border-radius:50%;background:var(--line-strong)}
+  .sum .prog{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--ink-faint)}
+  .sum .prog .track{width:56px;height:3px;border-radius:2px;background:var(--line);overflow:hidden}
+  .sum .prog .track i{display:block;height:100%;background:var(--subj,#059669);border-radius:2px}
+
+  /* 列表 */
+  .body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:10px 12px 14px}
+  .body::-webkit-scrollbar{width:8px}
+  .body::-webkit-scrollbar-thumb{background:#dfe5f0;border-radius:4px}
+
+  .item{border:1px solid var(--line);border-radius:9px;background:var(--card);overflow:hidden;margin-bottom:8px}
+  .item.on{border-color:color-mix(in srgb,var(--subj,#059669) 34%,#fff);
+    box-shadow:0 1px 0 rgba(20,32,60,.02), 0 4px 14px color-mix(in srgb,var(--subj,#059669) 8%,transparent)}
+  .head{display:flex;align-items:center;gap:9px;padding:9px 10px;min-height:44px}
+  .no{width:20px;height:20px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;
+    font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;
+    background:var(--subj-soft,#e6f7f1);color:var(--subj,#059669)}
+  .item.on .no{background:var(--subj,#059669);color:#fff}
+  .tgt{font-size:13px;font-weight:600;line-height:1.35;flex:0 1 auto;min-width:0;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .peek{font-size:10.5px;color:var(--ink-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    flex:1 1 auto;min-width:0;padding-left:2px}
+  .peek em{font-style:normal;color:var(--ink-faint);opacity:.6;margin:0 3px}
+  .pnt{flex:0 0 auto;font-size:11px;font-weight:600;color:var(--ink-sub);font-variant-numeric:tabular-nums;
+    background:var(--card-alt);border:1px solid var(--line);border-radius:99px;padding:1px 7px}
+  .item.on .pnt{background:transparent;border-color:var(--line-strong);color:var(--ink-sub)}
+  .chev{flex:0 0 auto;width:12px;height:12px;color:var(--ink-faint);transition:transform .15s}
+  .item.on .chev{transform:rotate(90deg);color:var(--subj,#059669)}
+
+  /* 路径轨道 */
+  .path{padding:0 10px 10px 39px}
+  .rail{display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;padding-top:9px;
+    border-top:1px dashed var(--line-strong)}
+  .step{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;line-height:1.5;
+    border:1px solid var(--line-strong);background:#fff;color:var(--ink-sub);border-radius:6px;padding:3px 7px;
+    max-width:100%;overflow-wrap:anywhere}
+  .step.me{border-style:dashed;background:transparent;color:var(--ink-faint)}
+  .step.last{background:var(--subj,#059669);border-color:var(--subj,#059669);color:#fff;font-weight:600;
+    box-shadow:0 1px 3px color-mix(in srgb,var(--subj,#059669) 34%,transparent)}
+  .step.last .dot{width:5px;height:5px;border-radius:50%;background:#fff;opacity:.9}
+  .arw{color:#c3cbdb;font-size:11px;flex:0 0 auto}
+  .tip{margin-top:7px;font-size:10.5px;line-height:1.7;color:var(--ink-faint)}
+  .tip b{color:var(--warn);font-weight:600}
+
+  /* 底部说明 */
+  .foot{flex:0 0 auto;border-top:1px solid var(--line);background:var(--card-alt);
+    padding:7px 12px;font-size:10.5px;line-height:1.6;color:var(--ink-faint);display:flex;gap:6px;align-items:flex-start}
+  .foot .i{width:12px;height:12px;flex:0 0 auto;margin-top:2px;border-radius:50%;border:1px solid #c3cbdb;
+    color:var(--ink-faint);font-size:8px;display:grid;place-items:center;font-weight:700}
+
+  /* 空态 */
+  .empty{padding:54px 26px;text-align:center}
+  .empty .ico{width:44px;height:44px;margin:0 auto 12px;border-radius:14px;background:var(--card-alt);
+    border:1px solid var(--line);display:grid;place-items:center;color:#c3cbdb}
+  .empty h4{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--ink-sub)}
+  .empty p{margin:0;font-size:11.5px;line-height:1.8;color:var(--ink-faint)}
+
+  /* 标注 */
+  .mark{position:relative}
+  .tagline{position:absolute;font-size:10.5px;color:var(--brand-dark);background:var(--brand-soft);
+    border:1px solid #cfe0fd;border-radius:5px;padding:1px 6px;white-space:nowrap;z-index:5}
+  .lead{position:absolute;background:var(--brand);}
+
+  /* 规格表 */
+  table.spec{width:100%;border-collapse:collapse;font-size:12px;background:#fff;
+    border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  table.spec th,table.spec td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.spec th{background:var(--card-alt);font-size:11px;color:var(--ink-sub);font-weight:600;letter-spacing:.02em}
+  table.spec tr:last-child td{border-bottom:0}
+  table.spec td code{font-family:"Cascadia Mono",Consolas,monospace;font-size:11px;
+    background:var(--card-alt);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+  table.spec td.k{font-weight:600;white-space:nowrap}
+
+  .cols2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .bullet{margin:0;padding-left:18px;font-size:12.5px;color:var(--ink-sub);line-height:1.95}
+  .bullet b{color:var(--ink)}
+  .bullet li::marker{color:#c3cbdb}
+
+  .verdict{display:flex;gap:14px;align-items:flex-start;background:#fff;border:1px solid var(--line);
+    border-left:3px solid var(--ok);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow)}
+  .verdict .vt{font-size:12.5px;line-height:1.9;color:var(--ink-sub)}
+  .verdict .vt b{color:var(--ink)}
+  .verdict .vk{font-size:11px;font-weight:700;color:var(--ok);letter-spacing:.06em;padding-top:2px}
+
+  /* 深色展示 */
+  .win.dark{--card:#161c28;--card-alt:#1c2331;--line:#28303f;--line-strong:#333d4f;
+    --ink:#e6eaf2;--ink-sub:#a9b3c4;--ink-faint:#7b8698;--excel:#34d399;--excel-soft:#143a31;
+    --word:#60a5fa;--word-soft:#1c2f4d;--ppt:#fbbf24;--ppt-soft:#3b2f16;
+    background:var(--card);border-color:var(--line-strong)}
+  .win.dark .bar{background:linear-gradient(#1a212d,#161c28)}
+  .win.dark .step{background:#1c2331;border-color:#333d4f}
+  .win.dark .pnt{background:#1c2331;border-color:#333d4f}
+  .win.dark .body::-webkit-scrollbar-thumb{background:#333d4f}
+</style>
+</head>
+<body>
+<div class="board">
+
+  <div class="eye"><i></i>DESIGN · 7.0.7</div>
+  <div class="hdr">
+    <h1>操作提示窗 · 视觉改稿</h1>
+    <div class="stamp">
+      目标窗 480 × 460~880（主屏 72%）<br>
+      2026-12-23 · 待评审后排期
+    </div>
+  </div>
+  <p class="lede">
+    7.0.6 把「打不开」和「装不下」修完了，但界面还是「一堆一样的卡片」：9 个评分点里三条都叫<b>单元格填充色</b>，
+    折叠起来分不清是哪一列；路径里五个 chip 长得一样，学生看不出<b>哪一步才是要点的按钮</b>；
+    分值、说明条、底部提示反复占地方。这稿只解决一件事——让卡片在<b>不展开</b>的时候也能被认出来，
+    在<b>展开</b>的时候一眼落在最后那个动作上。不改数据、不加交互层级，纯视觉与信息结构。
+  </p>
+
+  <!-- ============================ 1 ============================ -->
+  <div class="sec">
+    <div class="sec-h"><span class="no">1</span><h2>现在的问题</h2><span class="tag">来自课堂截图</span></div>
+    <p class="note">四条都出在「一屏里信息密度和辨识度」上，不是配色不好看。</p>
+    <div class="row">
+      <div class="frame" style="flex:1 1 46%">
+        <div class="cap"><span class="id">P1</span><span class="k">三条同名，折叠态认不出</span></div>
+        <p class="meta">「单元格填充色」×3 只靠序号区分。学生做到第 3 条时，已经忘了第 2 条做没做、做的是哪一列。</p>
+        <ul class="bullet">
+          <li>折叠态只有<b>目标名</b>，没有「在哪」「对谁」</li>
+          <li>序号只是数字，不携带学科/进度含义</li>
+        </ul>
+      </div>
+      <div class="frame" style="flex:1 1 46%">
+        <div class="cap"><span class="id">P2</span><span class="k">路径 chip 一律平等</span></div>
+        <p class="meta">「选中区域 → 开始 → 字体组 → 填充颜色 → 选颜色」五步同样深浅，最后一步才是真正要点的，却和别的长得一样。</p>
+        <ul class="bullet">
+          <li>学生要读完五块才知道点哪儿</li>
+          <li>「你做的事」和「菜单在哪」混在一起</li>
+        </ul>
+      </div>
+      <div class="frame" style="flex:1 1 46%">
+        <div class="cap"><span class="id">P3</span><span class="k">两块说明抢空间</span></div>
+        <p class="meta">顶部「先自己想一步」+ 底部「提示只说明在哪里设置」，说的是同一件事，在 480 宽窗里占了近 80px。</p>
+      </div>
+      <div class="frame" style="flex:1 1 46%">
+        <div class="cap"><span class="id">P4</span><span class="k">分值、进度没有落点</span></div>
+        <p class="meta">分值只是右侧一行灰字；全部展开后没有任何「看到第几条了」的参照，9 点题尤其明显。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================ 2 ============================ -->
+  <div class="sec">
+    <div class="sec-h"><span class="no">2</span><h2>方案 A · 路径轨道</h2><span class="tag">主推</span></div>
+    <p class="note">
+      三处改动：<b>折叠态给「在哪里」</b>（右侧灰色面包屑只留菜单段）、<b>展开态给「点哪个」</b>（末步实心学科色 + 前缀步骤退成描边）、
+      <b>分值收成一枚胶囊</b>。顶部色条和序号用学科色，其余保持中性——Excel 是绿、Word 是蓝、PPT 是橙，学生靠颜色就能确认「这是这道题」。
+    </p>
+
+    <div class="row">
+      <!-- 折叠态 -->
+      <div class="frame">
+        <div class="cap"><span class="id">A1</span><span class="k">默认折叠</span>
+          <span class="pill">480 × 620</span></div>
+        <p class="meta">折叠态高 <b>44px</b>，9 条点一屏能看全；右侧「<b>开始 › 字体组</b>」是这条菜单的落点预览。</p>
+        <div class="win h620" style="--subj:#059669;--subj-soft:#e6f7f1">
+          <div class="bar">
+            <span class="bulb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></svg></span>
+            <span class="t">操作提示</span><span class="beta">BETA</span>
+            <span class="q">Excel 第 <b>0502004</b> 题</span>
+            <span class="all">全部展开</span><span class="x">✕</span>
+          </div>
+          <div class="sum">
+            <span class="n"><b>4</b> 个评分点</span><span class="dot"></span><span class="n">共 <b>10</b> 分</span>
+            <span class="prog">已展开 0/4<span class="track"><i style="width:0%"></i></span></span>
+          </div>
+          <div class="body">
+            <div class="item">
+              <div class="head">
+                <span class="no">1</span><span class="tgt">1 月销量列填红</span>
+                <span class="peek">开始<em>›</em>字体组<em>›</em>填充颜色</span>
+                <span class="pnt">2 分</span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+              </div>
+            </div>
+            <div class="item">
+              <div class="head">
+                <span class="no">2</span><span class="tgt">2 月销量列填黄</span>
+                <span class="peek">开始<em>›</em>字体组<em>›</em>填充颜色</span>
+                <span class="pnt">2 分</span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+              </div>
+            </div>
+            <div class="item">
+              <div class="head">
+                <span class="no">3</span><span class="tgt">3 月销量列填蓝</span>
+                <span class="peek">开始<em>›</em>字体组<em>›</em>填充颜色</span>
+                <span class="pnt">2 分</span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+              </div>
+            </div>
+            <div class="item">
+              <div class="head">
+                <span class="no">4</span><span class="tgt">用 SUM 函数算「总计」列</span>
+                <span class="peek">编辑栏<em>›</em>fx<em>›</em>SUM</span>
+                <span class="pnt">4 分</span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+              </div>
+            </div>
+          </div>
+          <div class="foot"><span class="i">i</span><span>只给「在哪里设置」，颜色、字符、磅值、字号以题目要求为准。</span></div>
+        </div>
+      </div>
+
+      <!-- 展开态 -->
+      <div class="frame">
+        <div class="cap"><span class="id">A2</span><span class="k">展开两条 · 末步高亮</span>
+          <span class="pill">480 × 620</span></div>
+        <p class="meta">末步实心 <b>填充颜色</b> 是「点这个按钮」；虚线 chip 是「你自己动手的那步」；中间是菜单导航。</p>
+        <div class="win h620" style="--subj:#059669;--subj-soft:#e6f7f1">
+          <div class="bar">
+            <span class="bulb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></svg></span>
+            <span class="t">操作提示</span><span class="beta">BETA</span>
+            <span class="q">Excel 第 <b>0502004</b> 题</span>
+            <span class="all">全部收起</span><span class="x">✕</span>
+          </div>
+          <div class="sum">
+            <span class="n"><b>4</b> 个评分点</span><span class="dot"></span><span class="n">共 <b>10</b> 分</span>
+            <span class="prog">已展开 2/4<span class="track"><i style="width:50%"></i></span></span>
+          </div>
+          <div class="body">
+            <div class="item on">
+              <div class="head">
+                <span class="no">1</span><span class="tgt">1 月销量列填红</span>
+                <span class="pnt">2 分</span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+              </div>
+              <div class="path">
+                <div class="rail">
+                  <span class="step me">选中该列数据区域</span><span class="arw">›</span>
+                  <span class="step">开始</span><span class="arw">›</span>
+                  <span class="step">字体组</span><span class="arw">›</span>
+                  <span class="step last"><span class="dot"></span>填充颜色</span><span class="arw">›</span>
+                  <span class="step">标准色里挑</span>
+                </div>
+                <div class="tip">深浅是<b>红色</b>，别停在第 1 列上选错列。</div>
+              </div>
+            </div>
+            <div class="item">
+              <div class="head">
+                <span class="no">2</span><span class="tgt">2 月销量列填黄</span>
+                <span class="peek">开始<em>›</em>字体组<em>›</em>填充颜色</span>
+                <span class="pnt">2 分</span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+              </div>
+            </div>
+            <div class="item on">
+              <div class="head">
+                <span class="no">4</span><span class="tgt">用 SUM 函数算「总计」列</span>
+                <span class="pnt">4 分</span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+              </div>
+              <div class="path">
+                <div class="rail">
+                  <span class="step me">点总计列第一个空单元格</span><span class="arw">›</span>
+                  <span class="step">编辑栏左侧</span><span class="arw">›</span>
+                  <span class="step last"><span class="dot"></span>fx 插入函数</span><span class="arw">›</span>
+                  <span class="step">选 SUM</span><span class="arw">›</span>
+                  <span class="step">拖选 C2:E2</span><span class="arw">›</span>
+                  <span class="step">确定 · 拖填充柄向下</span>
+                </div>
+                <div class="tip">这是<b>函数</b>，不是普通算式：不点 fx 直接敲 = 也算对，但别漏掉后面的区域。</div>
+              </div>
+            </div>
+            <div class="item">
+              <div class="head">
+                <span class="no">3</span><span class="tgt">3 月销量列填蓝</span>
+                <span class="peek">开始<em>›</em>字体组<em>›</em>填充颜色</span>
+                <span class="pnt">2 分</span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+              </div>
+            </div>
+          </div>
+          <div class="foot"><span class="i">i</span><span>只给「在哪里设置」，颜色、字符、磅值、字号以题目要求为准。</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sub-h"><span class="k"><b>1</b>9 点题全展开</span><span class="d">PPT 0421001，真实最坏情况：一屏 620 高、9 条、含重复点</span></div>
+    <div class="row">
+      <div class="frame">
+        <div class="cap"><span class="id">A3</span><span class="k">滚动区内的密集列表</span><span class="pill">480 × 620</span></div>
+        <p class="meta">滚动条在右、内容区左内边距 12；重复点（与上一点同一操作）用<b>灰底 + 折叠图标变「·」</b>，不给路径轨道，避免学生以为要再做一次。</p>
+        <div class="win h620" style="--subj:#d97706;--subj-soft:#fef4e3">
+          <div class="bar">
+            <span class="bulb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></svg></span>
+            <span class="t">操作提示</span><span class="beta">BETA</span>
+            <span class="q">PPT 第 <b>0421001</b> 题</span>
+            <span class="all">全部收起</span><span class="x">✕</span>
+          </div>
+          <div class="sum">
+            <span class="n"><b>9</b> 个评分点</span><span class="dot"></span><span class="n">共 <b>11</b> 分</span>
+            <span class="prog">已展开 9/9<span class="track"><i style="width:100%"></i></span></span>
+          </div>
+          <div class="body">
+            <div class="item on"><div class="head"><span class="no">1</span><span class="tgt">插入横排文本框</span><span class="pnt">1 分</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></div>
+              <div class="path"><div class="rail"><span class="step me">切到第 2 张</span><span class="arw">›</span><span class="step">插入</span><span class="arw">›</span><span class="step">文本组</span><span class="arw">›</span><span class="step last"><span class="dot"></span>文本框</span><span class="arw">›</span><span class="step">横排 · 拖出框</span></div></div>
+            </div>
+            <div class="item" style="background:#fafbfe">
+              <div class="head"><span class="no" style="background:#eceff6;color:#8a93a5">·</span><span class="tgt" style="color:#5b6474">同一操作再校验一次</span><span class="peek">不用再做</span></div>
+            </div>
+            <div class="item on"><div class="head"><span class="no">3</span><span class="tgt">输入「应聘人基本资料」</span><span class="pnt">1 分</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></div>
+              <div class="path"><div class="rail"><span class="step me">单击文本框内部</span><span class="arw">›</span><span class="step last"><span class="dot"></span>直接打字</span></div></div>
+            </div>
+            <div class="item on"><div class="head"><span class="no">4</span><span class="tgt">字体设为隶书</span><span class="pnt">1 分</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></div>
+              <div class="path"><div class="rail"><span class="step me">选中文字</span><span class="arw">›</span><span class="step">开始</span><span class="arw">›</span><span class="step">字体组</span><span class="arw">›</span><span class="step last"><span class="dot"></span>字体框</span></div></div>
+            </div>
+            <div class="item on"><div class="head"><span class="no">5</span><span class="tgt">字号 28</span><span class="pnt">1 分</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></div>
+              <div class="path"><div class="rail"><span class="step me">选中文字</span><span class="arw">›</span><span class="step">开始</span><span class="arw">›</span><span class="step">字体组</span><span class="arw">›</span><span class="step last"><span class="dot"></span>字号框</span></div></div>
+            </div>
+            <div class="item on"><div class="head"><span class="no">6</span><span class="tgt">加粗</span><span class="pnt">1 分</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></div>
+              <div class="path"><div class="rail"><span class="step me">选中文字</span><span class="arw">›</span><span class="step">开始</span><span class="arw">›</span><span class="step">字体组</span><span class="arw">›</span><span class="step last"><span class="dot"></span>加粗</span></div></div>
+            </div>
+            <div class="item on"><div class="head"><span class="no">7</span><span class="tgt">倾斜</span><span class="pnt">1 分</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></div>
+              <div class="path"><div class="rail"><span class="step me">选中文字</span><span class="arw">›</span><span class="step">开始</span><span class="arw">›</span><span class="step">字体组</span><span class="arw">›</span><span class="step last"><span class="dot"></span>倾斜</span></div></div>
+            </div>
+            <div class="item on"><div class="head"><span class="no">8</span><span class="tgt">幻灯片背景设红色</span><span class="pnt">2 分</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></div>
+              <div class="path"><div class="rail"><span class="step me">右击幻灯片空白</span><span class="arw">›</span><span class="step last"><span class="dot"></span>设置背景格式</span><span class="arw">›</span><span class="step">纯色填充</span><span class="arw">›</span><span class="step">选颜色</span></div></div>
+            </div>
+            <div class="item on"><div class="head"><span class="no">9</span><span class="tgt">删除第 1 张幻灯片</span><span class="pnt">2 分</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></div>
+              <div class="path"><div class="rail"><span class="step me">点左侧缩略图 1</span><span class="arw">›</span><span class="step last"><span class="dot"></span>Delete</span></div></div>
+            </div>
+          </div>
+          <div class="foot"><span class="i">i</span><span>只给「在哪里设置」，颜色、字符、磅值、字号以题目要求为准。</span></div>
+        </div>
+      </div>
+
+      <div class="frame" style="flex:1 1 420px;max-width:520px">
+        <div class="cap"><span class="id">A4</span><span class="k">为什么敢这么排</span></div>
+        <p class="meta">纵向预算（480 宽窗，620 高）</p>
+        <table class="spec" style="font-size:11.5px">
+          <tr><th>区块</th><th>高</th><th>说明</th></tr>
+          <tr><td class="k">标题条</td><td>42</td><td>含拖动区，比 7.0.6 的 36 高 6，为了容下 3px 学科色条</td></tr>
+          <tr><td class="k">概况条</td><td>34</td><td>替代原来那段「先自己想一步」说明，信息量更大、更省</td></tr>
+          <tr><td class="k">折叠条目</td><td>44</td><td>9 条 = 396 + 间距 64 = 460，一屏放得下</td></tr>
+          <tr><td class="k">展开增量</td><td>+38~72</td><td>轨道一行到两行，长路径自动换行</td></tr>
+          <tr><td class="k">底部说明</td><td>30</td><td>一句话，去掉顶部重复那条</td></tr>
+        </table>
+        <p class="meta" style="margin-top:12px">
+          <b>不改的东西</b>：窗宽仍 480、高度仍按主屏 72%（460~880）clamp、仍有「全部展开 / 收起」、
+          仍是点条目才展开、仍不写具体取值。这稿只是把已有的信息重新组织，<b>不新增数据字段</b>。
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================ 3 ============================ -->
+  <div class="sec">
+    <div class="sec-h"><span class="no">3</span><h2>构件细看</h2><span class="tag">四项</span></div>
+    <p class="note">四块拼起来就是方案 A，单独看更容易挑毛病。</p>
+    <div class="row">
+      <div class="frame" style="flex:1 1 300px">
+        <div class="cap"><span class="id">C1</span><span class="k">序号徽章</span></div>
+        <p class="meta">折叠时是浅底学科色，展开后翻成实心 —— 相当于「这条已打开」的标记，不用再加一个图标。</p>
+        <div class="win" style="height:auto;--subj:#059669;--subj-soft:#e6f7f1">
+          <div class="body" style="padding:12px">
+            <div class="item"><div class="head"><span class="no">1</span><span class="tgt">折叠态</span><span class="peek">开始<em>›</em>字体组</span><span class="pnt">2 分</span></div></div>
+            <div class="item on"><div class="head"><span class="no">1</span><span class="tgt">展开态</span><span class="pnt">2 分</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="frame" style="flex:1 1 300px">
+        <div class="cap"><span class="id">C2</span><span class="k">三类 step</span></div>
+        <p class="meta">虚线＝你要动手；描边＝菜单导航；实心＝最后要点的按钮。只有实心用学科色。</p>
+        <div class="win" style="height:auto;--subj:#059669;--subj-soft:#e6f7f1">
+          <div class="body" style="padding:12px">
+            <div class="rail" style="border-top:0;padding-top:0">
+              <span class="step me">选中该列区域</span><span class="arw">›</span>
+              <span class="step">开始</span><span class="arw">›</span>
+              <span class="step">字体组</span><span class="arw">›</span>
+              <span class="step last"><span class="dot"></span>填充颜色</span>
+            </div>
+            <div class="rail" style="margin-top:10px;border-top:0;padding-top:0">
+              <span class="step me">点目标单元格</span><span class="arw">›</span>
+              <span class="step">编辑栏左侧</span><span class="arw">›</span>
+              <span class="step last"><span class="dot"></span>fx「插入函数」</span><span class="arw">›</span>
+              <span class="step">选 SUM</span><span class="arw">›</span>
+              <span class="step">拖选区域</span><span class="arw">›</span>
+              <span class="step">确定 · 拖填充柄</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="frame" style="flex:1 1 300px">
+        <div class="cap"><span class="id">C3</span><span class="k">折叠态的「落点预览」</span></div>
+        <p class="meta">只取路径里第 2 步起的菜单段，去掉「选中／单击」这类自主动作，最多两跳，超出用省略。</p>
+        <div class="win" style="height:auto;--subj:#059669;--subj-soft:#e6f7f1">
+          <div class="body" style="padding:12px">
+            <div class="item"><div class="head"><span class="no">1</span><span class="tgt">1 月销量列填红</span><span class="peek">开始<em>›</em>字体组</span><span class="pnt">2 分</span></div></div>
+            <div class="item"><div class="head"><span class="no">4</span><span class="tgt">用 SUM 算「总计」</span><span class="peek">编辑栏<em>›</em>fx</span><span class="pnt">4 分</span></div></div>
+            <div class="item"><div class="head"><span class="no">8</span><span class="tgt">幻灯片背景设红色</span><span class="peek">右击<em>›</em>设置背景格式</span><span class="pnt">2 分</span></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="frame" style="flex:1 1 300px">
+        <div class="cap"><span class="id">C4</span><span class="k">重复点</span></div>
+        <p class="meta">「与上一点是同一操作」这类评分点，灰底、徽章变「·」、不展开 —— 它只是再校验一次，不是新任务。</p>
+        <div class="win" style="height:auto;--subj:#d97706;--subj-soft:#fef4e3">
+          <div class="body" style="padding:12px">
+            <div class="item"><div class="head"><span class="no" style="background:#eceff6;color:#8a93a5">·</span><span class="tgt" style="color:#5b6474">同一操作再校验一次</span><span class="peek">不用再做</span></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================ 4 ============================ -->
+  <div class="sec">
+    <div class="sec-h"><span class="no">4</span><h2>方案 B · 竖导轨（备选）</h2><span class="tag">对照</span></div>
+    <p class="note">
+      把 9 条串成一条时间线，左侧 2px 导轨 + 圆点。好处是「整题一共几步、我做到哪」更直观；
+      代价是每条多 6~10px 高，480 宽下横向留白变窄。若课堂反馈「不知道还剩几步」，再切这个。
+    </p>
+    <div class="frame" style="max-width:560px">
+      <div class="win h620" style="--subj:#059669;--subj-soft:#e6f7f1">
+        <div class="bar">
+          <span class="bulb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></svg></span>
+          <span class="t">操作提示</span><span class="beta">BETA</span>
+          <span class="q">Excel 第 <b>0502004</b> 题</span>
+          <span class="all">全部展开</span><span class="x">✕</span>
+        </div>
+        <div class="sum">
+          <span class="n"><b>4</b> 个评分点</span><span class="dot"></span><span class="n">共 <b>10</b> 分</span>
+          <span class="prog">已展开 1/4<span class="track"><i style="width:25%"></i></span></span>
+        </div>
+        <div class="body" style="padding:12px 12px 14px">
+          <div style="position:relative;padding-left:22px">
+            <div style="position:absolute;left:8px;top:8px;bottom:8px;width:2px;background:var(--line)"></div>
+            <div style="position:relative;margin-bottom:10px">
+              <span style="position:absolute;left:-19px;top:6px;width:9px;height:9px;border-radius:50%;background:var(--subj);box-shadow:0 0 0 3px #fff"></span>
+              <div class="item on" style="margin-bottom:0">
+                <div class="head"><span class="tgt">1 月销量列填红</span><span class="pnt">2 分</span></div>
+                <div class="path" style="padding-left:10px"><div class="rail"><span class="step me">选中该列区域</span><span class="arw">›</span><span class="step">开始</span><span class="arw">›</span><span class="step">字体组</span><span class="arw">›</span><span class="step last"><span class="dot"></span>填充颜色</span></div></div>
+              </div>
+            </div>
+            <div style="position:relative;margin-bottom:10px">
+              <span style="position:absolute;left:-19px;top:17px;width:9px;height:9px;border-radius:50%;background:#fff;border:2px solid #c3cbdb"></span>
+              <div class="item" style="margin-bottom:0"><div class="head"><span class="tgt">2 月销量列填黄</span><span class="peek">开始<em>›</em>字体组</span><span class="pnt">2 分</span></div></div>
+            </div>
+            <div style="position:relative;margin-bottom:10px">
+              <span style="position:absolute;left:-19px;top:17px;width:9px;height:9px;border-radius:50%;background:#fff;border:2px solid #c3cbdb"></span>
+              <div class="item" style="margin-bottom:0"><div class="head"><span class="tgt">3 月销量列填蓝</span><span class="peek">开始<em>›</em>字体组</span><span class="pnt">2 分</span></div></div>
+            </div>
+            <div style="position:relative">
+              <span style="position:absolute;left:-19px;top:17px;width:9px;height:9px;border-radius:50%;background:#fff;border:2px solid #c3cbdb"></span>
+              <div class="item" style="margin-bottom:0"><div class="head"><span class="tgt">用 SUM 函数算「总计」列</span><span class="peek">编辑栏<em>›</em>fx</span><span class="pnt">4 分</span></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="foot"><span class="i">i</span><span>只给「在哪里设置」，颜色、字符、磅值、字号以题目要求为准。</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================ 5 ============================ -->
+  <div class="sec">
+    <div class="sec-h"><span class="no">5</span><h2>边界态</h2><span class="tag">五种</span></div>
+    <p class="note">这五种在真实课堂里都会出现，尤其「超长题号 + 英文路径」和「深色主题」。</p>
+    <div class="row">
+      <div class="frame" style="flex:1 1 300px">
+        <div class="cap"><span class="id">E1</span><span class="k">空态 · 未选题</span></div>
+        <div class="win" style="height:300px;--subj:#059669;--subj-soft:#e6f7f1">
+          <div class="bar"><span class="bulb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></svg></span><span class="t">操作提示</span><span class="beta">BETA</span><span class="q">未选择题目</span><span class="x">✕</span></div>
+          <div class="empty"><div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6h16M4 12h10M4 18h7"/></svg></div><h4>还没选题目</h4><p>在主窗口点一道题，<br>它 4 个评分点的路径会出现在这里。</p></div>
+        </div>
+      </div>
+      <div class="frame" style="flex:1 1 300px">
+        <div class="cap"><span class="id">E2</span><span class="k">空态 · 本题无提示</span></div>
+        <div class="win" style="height:300px;--subj:#059669;--subj-soft:#e6f7f1">
+          <div class="bar"><span class="bulb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></svg></span><span class="t">操作提示</span><span class="beta">BETA</span><span class="q">Win 第 <b>0621001</b> 题</span><span class="x">✕</span></div>
+          <div class="empty"><div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.3M12 17h.01"/></svg></div><h4>本题没有可展开的路径</h4><p>题库里这道题还没写提示，<br>不影响作答和判分。</p></div>
+        </div>
+      </div>
+      <div class="frame" style="flex:1 1 300px">
+        <div class="cap"><span class="id">E3</span><span class="k">长题名 + 英文路径</span></div>
+        <p class="meta">题名超长截断，路径里的 <code style="font-size:10.5px">=AVERAGE(C2:F2)</code>、<code style="font-size:10.5px">*.mhtml</code> 允许任意断行。</p>
+        <div class="win" style="height:auto;--subj:#059669;--subj-soft:#e6f7f1">
+          <div class="bar"><span class="bulb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></svg></span><span class="t">操作提示</span><span class="beta">BETA</span><span class="q">Excel 第 <b>050211047</b> 题 · 月降水量数据表</span><span class="all">收起</span><span class="x">✕</span></div>
+          <div class="body" style="padding:12px">
+            <div class="item on"><div class="head"><span class="no">5</span><span class="tgt">用 AVERAGE 算月平均降水量</span><span class="pnt">4 分</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></div>
+              <div class="path"><div class="rail"><span class="step me">点 B3</span><span class="arw">›</span><span class="step">编辑栏左侧</span><span class="arw">›</span><span class="step last"><span class="dot"></span>fx</span><span class="arw">›</span><span class="step">选 AVERAGE</span><span class="arw">›</span><span class="step">拖选 B3:M3</span><span class="arw">›</span><span class="step">确定 → 拖柄向下到 H14</span></div></div>
+            </div>
+            <div class="item on"><div class="head"><span class="no">6</span><span class="tgt">保存类型选「网页，单个文件」</span><span class="pnt">4 分</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></div>
+              <div class="path"><div class="rail"><span class="step me">Ctrl+S</span><span class="arw">›</span><span class="step last"><span class="dot"></span>保存类型</span><span class="arw">›</span><span class="step">网页，单个文件(*.mhtml)</span></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="frame" style="flex:1 1 300px">
+        <div class="cap"><span class="id">E4</span><span class="k">深色主题</span></div>
+        <p class="meta">跟着 tokens.css 的 <code style="font-size:10.5px">--color-subj-*</code> 走，末步实心换成亮色版本；不改结构。</p>
+        <div class="win dark" style="height:auto;--subj:#34d399;--subj-soft:#143a31">
+          <div class="bar"><span class="bulb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></svg></span><span class="t">操作提示</span><span class="beta">BETA</span><span class="q">Excel 第 <b>0502004</b> 题</span><span class="all">全部展开</span><span class="x">✕</span></div>
+          <div class="body" style="padding:12px">
+            <div class="item on"><div class="head"><span class="no">4</span><span class="tgt">用 SUM 函数算「总计」列</span><span class="pnt">4 分</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></div>
+              <div class="path"><div class="rail"><span class="step me">点目标单元格</span><span class="arw">›</span><span class="step">编辑栏左侧</span><span class="arw">›</span><span class="step last"><span class="dot"></span>fx 插入函数</span><span class="arw">›</span><span class="step">选 SUM</span></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================ 6 ============================ -->
+  <div class="sec">
+    <div class="sec-h"><span class="no">6</span><h2>规格与落地</h2></div>
+    <p class="note">全部落在 <code style="font-size:11.5px">HintWindow.tsx</code> 一个文件里，不动壳、不动数据。</p>
+    <div class="cols2">
+      <div>
+        <table class="spec">
+          <tr><th style="width:130px">项</th><th>值</th></tr>
+          <tr><td class="k">窗口</td><td>480 宽；高 = 主屏 72%，clamp <code>460~880</code>（沿用 7.0.6）</td></tr>
+          <tr><td class="k">顶部色条</td><td><code>3px</code>，学科色，压住圆角</td></tr>
+          <tr><td class="k">标题条</td><td><code>42px</code>，渐变 <code>#fbfcfe→#f5f7fb</code>，底部 1px 线</td></tr>
+          <tr><td class="k">概况条</td><td><code>34px</code>，左「N 个评分点 · 共 M 分」，右进度 <code>已展开 x/N</code> + 56px 轨道</td></tr>
+          <tr><td class="k">条目</td><td>折叠 <code>44px</code>；圆角 <code>9</code>；间距 <code>8</code></td></tr>
+          <tr><td class="k">序号徽章</td><td><code>20×20</code> 圆，折叠浅底 / 展开实心</td></tr>
+          <tr><td class="k">目标名</td><td><code>13/600</code>，单行省略</td></tr>
+          <tr><td class="k">落点预览</td><td><code>10.5</code>，最多两跳，<code>›</code> 间隔</td></tr>
+          <tr><td class="k">分值胶囊</td><td><code>11/600</code>，<code>99px</code> 圆角，<code>1px 7px</code></td></tr>
+          <tr><td class="k">step</td><td><code>11.5/1.5</code>，圆角 <code>6</code>，<code>3px 7px</code>，<code>overflow-wrap:anywhere</code></td></tr>
+          <tr><td class="k">轨道</td><td>flex-wrap，<code>gap 5/6</code>，顶部 1px 虚线</td></tr>
+          <tr><td class="k">重复点</td><td>底 <code>#fafbfe</code>，徽章 <code>#eceff6</code>，不展开</td></tr>
+          <tr><td class="k">底部说明</td><td><code>30px</code>，一句话，去掉顶部重复段落</td></tr>
+        </table>
+      </div>
+      <div>
+        <table class="spec">
+          <tr><th style="width:130px">交互</th><th>行为</th></tr>
+          <tr><td class="k">点条目</td><td>展开/收起；chevron 旋 90°，边框转学科色</td></tr>
+          <tr><td class="k">全部展开</td><td>一次全开，内容区回顶（沿用 7.0.6）</td></tr>
+          <tr><td class="k">进度条</td><td>随展开数实时变化，<code>width = open/total</code></td></tr>
+          <tr><td class="k">空态</td><td>三种文案不变，只是排版居中、加图标</td></tr>
+          <tr><td class="k">深色</td><td>只换 token，不改结构</td></tr>
+          <tr><td class="k">键盘</td><td>Esc 关闭；Tab 在条目间移动（沿用现有 button）</td></tr>
+        </table>
+        <div class="verdict" style="margin-top:14px">
+          <span class="vk">改动量</span>
+          <span class="vt">
+            <b>1 个文件</b>（<code style="font-size:11px">HintWindow.tsx</code>，约 <b>+90 / -30</b> 行）；
+            <b>0 条接口</b>、<b>0 个新字段</b>、<b>0 次题库改动</b>。
+            「落点预览」是从已有 <code style="font-size:11px">path_hint</code> 里按 <code style="font-size:11px">›</code>/<code style="font-size:11px">→</code> 切出来取第 2~3 跳，
+            纯前端派生，不需要题库配合。
+          </span>
+        </div>
+        <div class="verdict" style="margin-top:12px;border-left-color:var(--warn)">
+          <span class="vk" style="color:var(--warn)">待定</span>
+          <span class="vt">
+            ① 折叠态的目标名要不要跟着题面改写（选择题里「单元格填充色」×3 仍然同名，靠预览行区分是否够）；
+            ② 概况条的「共 M 分」在题库分值不齐的题（如 0502011 真实 7 分、题面写 10 分）会不会让学生困惑 —— 建议照实显示 7 分并加 <b>?</b> 气泡说明。
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="margin-top:40px;font-size:11px;color:var(--ink-faint);line-height:1.9">
+    评审要点：A 是否取代现版、B 是否留作备选、重复点是否同意灰化不可展开、概况条的分数口径是否照实显示。<br>
+    确认后按此稿实装，随 7.0.7 与题库提示修正一起出三端包。
+  </div>
+</div>
+</body>
+</html>
