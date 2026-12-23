@@ -278,7 +278,7 @@ def test_hint_window_layout() -> None:
 
     # ③ 空态三句必须是「三种意思」：没选题 / 选了题但还不能看 / 本题确实没有
     check("提示窗有缺内容与缺路径两种空态",
-          "在主窗口选一道题" in src and "本题没有可展开的路径提示" in src)
+          "还没选题目" in src and "本题没有可展开的路径" in src)
     check("提示窗空态支持第三种缘由（q.note）", "q.note" in src)
 
 
@@ -326,6 +326,101 @@ def test_hint_wording_2010(qs: dict) -> None:
     if review.exists():
         keys = (json.loads(review.read_text(encoding="utf-8")).get("by_point") or {})
         check("校验结论覆盖到点（>=140 条）", len(keys) >= 140, str(len(keys)))
+
+
+# ------------------------ ⑨ 题面 ↔ 评分点 ↔ 提示 三重一致（7.0.6 现场反馈）
+CACHE = BANK_DIR / "question.cache.json"
+FN_CALL = re.compile(r"=\s*([A-Za-z]{2,})\s*\(")
+
+
+def _valid_rules() -> dict:
+    """题库 rule 行里真正参与评分的点（rule_pnt>0 且考点名非空），按题号归组。"""
+    if not CACHE.exists():
+        return {}
+    cache = json.loads(CACHE.read_text(encoding="utf-8"))
+    out: dict[str, list[dict]] = {}
+    for r in cache["tables"]["rule"]:
+        if float(r.get("rule_pnt") or 0) <= 0:
+            continue
+        if not (r.get("rule_cmnt") or "").strip():
+            continue
+        out.setdefault(str(r["qst_no"]), []).append(r)
+    return out
+
+
+def test_hint_matches_rule(qs: dict) -> None:
+    """7.0.6 课堂反馈：「题目要求用 SUM 函数，提示给的是公式计算」。
+
+    根因不是术语表写错，是**提示的粒度和判分参数脱钩**：考点名统一叫
+    「单元格计算公式计算」，算式（=C2*D2）和函数（=SUM(C2:E2)）共用一条
+    「输入 = 开头的公式」，于是函数题被提示成了算式题。
+
+    这一组把四件事钉死：
+      ① 每题的提示点数 = 真实评分点数（历史上 0502011 被手工压成 2 点）；
+      ② 每点的（考点名, 分值）多重集 = 评分规则的（考点名, 分值）多重集；
+      ③ 判分参数里是函数（=SUM(...)）→ 提示必须点名该函数并给「fx / 插入函数」；
+      ④ 提示点顺序必须跟着题面子句走（第 N 点不能飘到第 N+1 句上）。
+    """
+    rules = _valid_rules()
+    if not qs or not rules:
+        print("  SKIP 题库 rule 表不可读，跳过题面一致性校验")
+        return
+
+    # 「重复点」（同一操作在另一行/另一处再校验一遍）不要求重述函数路径，
+    # 提示的用意是「这一步已经做过，别重复操作」。名单在人工校验结论里留档。
+    dup: set[str] = set()
+    review = ROOT / "tools" / "hints_review.json"
+    if review.exists():
+        try:
+            dup = set(json.loads(review.read_text(encoding="utf-8")).get("_kept_duplicates") or {})
+        except Exception:
+            dup = set()
+
+    count_bad, set_bad, fn_bad, rev_bad, order_bad = [], [], [], [], []
+    for code, block in qs.items():
+        pts = (block or {}).get("points") or []
+        pool = rules.get(code) or []
+        if not pool:
+            continue
+        tag = code
+        if len(pts) != len(pool):
+            count_bad.append("%s 提示 %d 点 / 评分 %d 点" % (tag, len(pts), len(pool)))
+            continue
+        want = sorted((r["rule_cmnt"].strip(), round(float(r["rule_pnt"]), 1)) for r in pool)
+        got = sorted((str(p["target"]).strip(), round(float(p["pnt"]), 1)) for p in pts)
+        if want != got:
+            set_bad.append(tag)
+        # 按考点名找判分参数（rule 行物理顺序不可靠，不能按下标取）
+        subs = []
+        for i, p in enumerate(pts, 1):
+            hit = [r for r in pool if r["rule_cmnt"].strip() == str(p["target"]).strip()]
+            if not hit:
+                continue
+            r = hit[0]
+            para = str(r.get("rule_para") or "")
+            hint = str(p.get("path_hint") or "")
+            if r.get("_sub"):
+                subs.append((r["_sub"], i))
+            if "%s#%d" % (code, i) in dup:
+                continue                          # 重复点不要求重述函数路径
+            m = FN_CALL.search(para)
+            if m:
+                fn = m.group(1).upper()
+                if fn not in hint.upper() or ("fx" not in hint and "插入函数" not in hint):
+                    fn_bad.append("%s#%d 参数 %s 是 %s，提示没说函数" % (code, i, para, fn))
+                if "输入 = 开头的公式" in hint:
+                    rev_bad.append("%s#%d 函数点仍在用「输入 = 开头的公式」" % (code, i))
+            elif re.search(r"\b(SUM|AVERAGE|MAX|MIN|COUNT)\b", hint.upper()):
+                rev_bad.append("%s#%d 算式点出现了函数名" % (code, i))
+        seq = [s for s, _ in subs]
+        if seq != sorted(seq):
+            order_bad.append("%s 提示点顺序 %s 不跟题面子句" % (code, seq))
+
+    check("每题提示点数 = 真实评分点数", not count_bad, str(count_bad[:4]))
+    check("每点（考点名, 分值）= 评分规则", not set_bad, str(set_bad[:4]))
+    check("函数点必须点名函数并给「fx / 插入函数」", not fn_bad, str(fn_bad[:4]))
+    check("函数点不用「输入 = 开头的公式」、算式点不出现函数名", not rev_bad, str(rev_bad[:4]))
+    check("提示点顺序跟着题面子句", not order_bad, str(order_bad[:4]))
 
 
 # ------------------------------------------ ⑧ 重置本题要清 usedHint（7.0.3）
@@ -393,6 +488,51 @@ def test_hint_float_entry() -> None:
     check("内容区带回顶引用（全部展开后归位）", "bodyRef.current.scrollTop = 0" in hw)
 
 
+# --------------------------- ⑩ 题面句字段 + 7.0.7 视觉改稿（方案 A 路径轨道）
+def test_hint_sub_and_layout(qs: dict) -> None:
+    """7.0.7：提示窗改版靠的是"这条说的是题面哪件事"和三类 step。
+
+    课堂原话是「三条都叫单元格填充色，分不清做的是哪一列」——0502004 三个评分点的
+    考点名、菜单路径**完全一样**，光标号根本认不出。所以在提示卡里补 ``sub``
+    （该点所属的题面原句，来自 rule 行 ``_sub_text``），前端据此显示「第 2/3 条」
+    与展开态下的「题面」行。
+
+    钉四件事：
+      ① hints.json 绝大多数点带 sub（题库允许个别题没有编号子句，留 5% 余量）；
+      ② sub 里不带题面编号前缀（"1 " "2." 这类，显示时会像列表序号）；
+      ③ 前端有同名计数与题面行（"第 {…}/{…} 条"、"题面"）；
+      ④ 三类 step 与概况条在组件里（solid 末步 / dashed 自主动作 / 概览条）。
+    """
+    if qs:
+        total = miss = 0
+        lead = []
+        for code, block in qs.items():
+            for i, pt in enumerate((block or {}).get("points") or [], 1):
+                total += 1
+                sub = str(pt.get("sub") or "").strip()
+                if not sub:
+                    miss += 1
+                    continue
+                if re.match(r"^\d+\s*[\.、．]", sub):
+                    lead.append("%s#%d" % (code, i))
+        check("提示点带题面句（缺省 <= 5%）",
+              total > 0 and miss <= max(2, int(total * 0.05)),
+              "共 %d 点，缺 %d" % (total, miss))
+        check("题面句不带编号前缀", not lead, str(lead[:5]))
+
+    hw = (ROOT / "desktop" / "src" / "components" / "HintWindow.tsx").read_text(encoding="utf-8")
+    check("同名考点显示「第 k/m 条」", "第 {dupIndex + 1}/{dupTotal} 条" in hw)
+    check("展开态显示题面原句", "题面" in hw and "hint.sub" in hw)
+    check("末步实心、自主动作虚线", 'kind === "solid"' in hw and 'kind === "action"' in hw)
+    check("有落点预览（跳过自主动作取菜单两跳）",
+          "function previewOf" in hw and "ACT_RE.test(n)" in hw)
+    check("重复点灰化不可展开", "同一操作" in hw and "不用再做" in hw)
+    check("概况条含评分点总数与展开进度",
+          "个评分点 · 共" in hw and "已展开 {openCount}" in hw)
+    check("旧版顶部说明条已收进概况条（不再有那句引导语）",
+          "先自己想一步，卡住了再展开对应路径" not in hw)
+
+
 def main() -> int:
     print("7.0.1 操作提示 / 诊断包相关口径")
     qs = test_hints_file()
@@ -403,6 +543,8 @@ def main() -> int:
     test_assign_ts_float()
     test_hint_window_layout()
     test_hint_wording_2010(qs)
+    test_hint_matches_rule(qs)
+    test_hint_sub_and_layout(qs)
     test_reset_clears_used_hint()
     test_hint_float_entry()
     if FAILED:

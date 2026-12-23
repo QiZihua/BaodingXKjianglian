@@ -3,11 +3,22 @@
 规则：
   1. 提示只给「界面路径」，不给具体取值（具体颜色/字号/磅值以题面为准）；
   2. 术语用 Office 2010 中文版真实按钮名（如「填充颜色」「自动换行」「效果选项」「分隔线」）；
-  3. 一个评分点只给一条可照做的路径，不再出现「图片 / 横排文本框」这种两条路混写。
+  3. 一个评分点只给一条可照做的路径，不再出现「图片 / 横排文本框」这种两条路混写；
+  4. **函数不是算式**：判分参数里出现 ``=SUM(`` 这类函数公式时，提示必须走「插入函数」，
+     不能只说「输入 = 开头的公式」（0502004 那道题就是这么把「SUM 函数」提示成了「公式计算」）。
 
 优先级：``hints_review.json``（2026-12-22 人工逐条校验结论，key = ``<题号>#<第几点>``）
-> ``OVERRIDE``（脚本内个别硬骨头）> 各学科术语表 / 关键词规则。
+> 函数分支 > ``OVERRIDE``（脚本内个别硬骨头）> 各学科术语表 / 关键词规则。
 题库 ``hints.json`` 不入 git，这两个文件才是提示口径的唯一真源；改动后重跑 ``--write`` 复算。
+
+题面句（``sub``）：每个点再带上它所属的那句题面原文（取自 rule 行的 ``_sub_text``，
+去掉序号前缀与空白、截到 40 字）。理由：0502004 这类题三个评分点的考点名和菜单路径
+**完全相同**（「单元格填充色」×3，题面一句里要求三列分别填三色），折叠态光靠序号根本
+认不出做的是哪一列；7.0.7 起提示窗增显示"题面里这一条说的是哪件事"，字段就取这句。
+
+结构修复：hints 的 points 必须与题库 rule 行的有效评分点一一对应（数量、考点名、分值）。
+历史上有题被手工压缩过（0502011 曾只剩 2 点 5+5，真实是 字体2/字号1/公式4），
+``--write`` 时按 rule 重建，target 取 rule_cmnt、分值取 rule_pnt、顺序按 (子句号, rule_no)。
 
 用法：
   python tools/fix_hints_2010.py            # 预演，打印未覆盖项与变更统计
@@ -16,12 +27,18 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HINTS = ROOT / "题库" / "2026保定信息技术全抽题库" / "hints.json"
+BANK = ROOT / "题库" / "2026保定信息技术全抽题库"
+HINTS = BANK / "hints.json"
+CACHE = BANK / "question.cache.json"
 REVIEW_FILE = Path(__file__).with_name("hints_review.json")
+
+# Excel 函数公式：=SUM(C?:E?) / =AVERAGE(B?:M?) / =MAX(?3:?12) / =IF(...)
+FN_RE = re.compile(r"=\s*([A-Za-z]{2,})\s*\(")
 
 
 def _load_review() -> dict:
@@ -236,10 +253,33 @@ OVERRIDE = {
 }
 
 
-def pick(qid: str, idx: int, target: str) -> str | None:
-    hit = REVIEW.get(f"{qid}#{idx}")          # 人工校验结论最优先
-    if hit:
-        return hit
+def fn_hint(fn: str, forward: str) -> str:
+    """函数点的唯一路径：走「插入函数」，不说「输入 = 开头的公式」。"""
+    return (
+        f"点目标单元格 → 点编辑栏左侧「fx」（插入函数）→ 选「{fn}」"
+        f"→ 在「函数参数」里拖选区域 → 确定 → 拖右下角填充柄{forward}填充"
+    )
+
+
+# 公式区域形状决定填充方向：C2:E2 这种列固定 = 一行的横向区域 → 公式按行复制 → 向下；
+# ?3:?12 这种行固定 = 一列的纵向区域 → 公式按列复制 → 向右。
+AREA_COLS = re.compile(r"[A-Za-z]\?(?:[:+]\s*[A-Za-z]\?)?")
+AREA_ROWS = re.compile(r"\?\d+\s*:\s*\?\d+")
+
+
+def fill_direction(area: str) -> str:
+    if AREA_ROWS.search(area) and not AREA_COLS.search(area.split("(")[-1]):
+        return "向右"
+    return "向下"
+
+
+def pick(qid: str, idx: int, target: str, para: str = "", old: str = "") -> str | None:
+    if f"{qid}#{idx}" in REVIEW:              # 人工校验结论最优先
+        return REVIEW[f"{qid}#{idx}"]
+    m = FN_RE.search(para)
+    if m:                                      # 判分参数是函数公式 → 必须给插入函数路径
+        return fn_hint(m.group(1).upper(), fill_direction(para))
+
     if (qid, idx) in OVERRIDE:
         return OVERRIDE[(qid, idx)]
     if qid.startswith("03"):
@@ -258,19 +298,102 @@ def pick(qid: str, idx: int, target: str) -> str | None:
     return None
 
 
+SUB_LEAD = re.compile(r"^\s*\d+\s*[\.、．]\s*")
+SUB_MAX = 40
+
+
+def sub_of(rows: list[dict]) -> str:
+    """该评分点所属的题面原句（同名考点按出现次序各取一条 rule 行，见 :func:`row_of`）。"""
+    for r in rows:
+        txt = str(r.get("_sub_text") or "")
+        txt = re.sub(r"\s+", "", SUB_LEAD.sub("", txt))
+        if txt:
+            return txt[:SUB_MAX]
+    return ""
+
+
+def row_of(pool: list[dict], target: str, nth: int) -> dict | None:
+    """在同题 rule 池里取"第 nth 条同考点行"。
+
+    0502004 三条评分点考点名都是「单元格填充色」，只能按出现次序对上 rule 行；
+    rule 行在库里物理顺序是乱的，pool 已按 (子句号, rule_no) 排好。
+    """
+    hits = [r for r in pool if (r.get("rule_cmnt") or "").strip() == target.strip()]
+    return hits[nth] if nth < len(hits) else (hits[0] if hits else None)
+
+
+def valid_rules() -> dict[str, list[dict]]:
+    """题库 rule 行里真正参与评分的那些，按 (子句号, 规则号) 排成题面顺序。
+
+    rule 行在 qst 库里的物理顺序是乱的，只能用 _sub（对应题面第几句）+ rule_no 排。
+    """
+    cache = json.loads(CACHE.read_text(encoding="utf-8"))
+    out: dict[str, list[dict]] = {}
+    for r in cache["tables"]["rule"]:
+        if float(r.get("rule_pnt") or 0) <= 0:
+            continue
+        if not (r.get("rule_cmnt") or "").strip():
+            continue
+        out.setdefault(str(r["qst_no"]), []).append(r)
+    for qid in out:
+        out[qid].sort(key=lambda r: (r.get("_sub") or 99, r.get("rule_no") or 0))
+    return out
+
+
+def repair(qs: dict, rules: dict[str, list[dict]]) -> list[tuple[str, int, int]]:
+    """点数与真实评分点不符时按 rule 重建（只在数量不一致时动手，避免打乱已人工校验的顺序）。"""
+    fixed: list[tuple[str, int, int]] = []
+    for qid in sorted(qs):
+        rs = rules.get(qid) or []
+        pts = qs[qid]["points"]
+        if not rs or len(rs) == len(pts):
+            continue
+        fixed.append((qid, len(pts), len(rs)))
+        qs[qid]["points"] = [
+            {
+                "target": r["rule_cmnt"].strip(),
+                "pnt": float(r["rule_pnt"]),
+                "path_hint": pts[0]["path_hint"] if pts else "",
+                "sub": sub_of([r]),
+            }
+            for r in rs
+        ]
+    return fixed
+
+
+
 def main() -> int:
     write = "--write" in sys.argv
     data = json.loads(HINTS.read_text(encoding="utf-8"))
     qs = data["questions"]
+    rules = valid_rules()
+    fixed = repair(qs, rules)
+    if fixed:
+        print(f"结构重建 {len(fixed)} 题（hints 点数 ≠ 真实评分点数）：")
+        for qid, a, b in fixed:
+            print(f"  {qid}: {a} 点 → {b} 点")
     missing: list[tuple[str, int, str]] = []
     changed = 0
+    sub_filled = 0
     rows: list[tuple[str, int, str, str, str]] = []
     used_review: set[str] = set()
     for qid in sorted(qs):
+        # 同题内按考点名取判分参数（rule 行物理顺序不可靠，不能按下标取）
+        pool = rules.get(qid) or []
+        seen: dict[str, int] = {}
         for i, p in enumerate(qs[qid]["points"], 1):
             if f"{qid}#{i}" in REVIEW:
                 used_review.add(f"{qid}#{i}")
-            new = pick(qid, i, p["target"])
+            key = p["target"].strip()
+            nth = seen.get(key, 0)
+            seen[key] = nth + 1
+            row = row_of(pool, p["target"], nth)
+            para = str((row or {}).get("rule_para") or "")
+            sub = sub_of([row] if row else [])
+            if sub and p.get("sub") != sub:
+                p["sub"] = sub
+                sub_filled += 1
+            new = pick(qid, i, p["target"], para, p["path_hint"])
             if new is None:
                 missing.append((qid, i, p["target"]))
                 continue
@@ -280,12 +403,13 @@ def main() -> int:
                 changed += 1
             if write:
                 p["path_hint"] = new
+
     if missing:
         print(f"未覆盖 {len(missing)} 条，先补映射：")
         for qid, i, t in missing:
             print(f"  {qid} #{i}  {t}")
         return 1
-    print(f"共 {sum(len(v['points']) for v in qs.values())} 条，变化 {changed} 条")
+    print(f"共 {sum(len(v['points']) for v in qs.values())} 条，变化 {changed} 条，补题面句 {sub_filled} 条")
     dead = sorted(set(REVIEW) - used_review)
     print(f"人工校验结论命中 {len(used_review)}/{len(REVIEW)} 条" + (f"，未命中 {dead}" if dead else ""))
     for qid, i, t, old, new in rows:
