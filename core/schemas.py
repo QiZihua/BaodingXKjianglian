@@ -112,6 +112,7 @@ class HintItem(BaseModel):
     target: str = Field(description="操作目标（得分点名称）")
     pnt: float = 0.0
     path_hint: str = Field(description="菜单路径，`→` 分隔")
+    sub: str = Field(default="", description="这句要求对应的题面原句（同名评分点靠它区分）")
 
 
 class QuestionDetail(BaseModel):

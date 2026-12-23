@@ -48,7 +48,8 @@ def _load_hints(path: Path) -> dict:
     """读取题库根目录的 ``hints.json``；缺文件 / 解析失败都降级为空，不阻断做题。
 
     结构：``{"version": 1, "questions": {<code>: {"points": [...]}}}``；
-    每条 point 取 ``target``（操作目标）/ ``pnt``（分值）/ ``path_hint``（菜单路径）。
+    每条 point 取 ``target``（操作目标）/ ``pnt``（分值）/ ``path_hint``（菜单路径）/
+    ``sub``（这句要求对应的题面原句，7.0.7 起用于区分同名评分点）。
     """
     global _HINTS
     out: dict = {}
@@ -80,6 +81,8 @@ def _load_hints(path: Path) -> dict:
                     "target": str(pt.get("target") or "").strip(),
                     "pnt": pnt,
                     "path_hint": path_hint,
+                    # 题面原句（可空）：同名评分点只有靠它才分得清"要做的是哪一件事"
+                    "sub": str(pt.get("sub") or "").strip(),
                 })
             if points:
                 out[str(code).strip()] = points

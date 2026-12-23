@@ -322,11 +322,13 @@ export type QuestionDetail = QuestionBrief & {
   target: string | null;
 };
 
-/** 一条操作路径提示（得分点名称 + 分值 + 菜单路径） */
+/** 一条操作路径提示（得分点名称 + 分值 + 菜单路径 + 题面原句） */
 export type HintItem = {
   target: string;
   pnt: number;
   path_hint: string;
+  /** 这句要求对应的题面原句（同名评分点靠它区分"做的是哪一件事"；可空） */
+  sub?: string;
 };
 
 /* ----------------------------- 端点 ----------------------------- */
