@@ -194,7 +194,19 @@ def student_weak(_db, name, host="", klass=None, include_demo=False,
     if day:
         sql += " AND " + _DAY + "=?"
         args.append(day)
-    rows = _db.q.execute(sql, args).fetchall()
+    # ★ 7.2.0：并上已归档明细。下课归档只清 reports，不碰 lesson_reports；
+    #   原来这里只查 reports → 归档后学生的"薄弱考点"永远空（7.1.0 课堂现象）。
+    #   归档表没有 host/demo 列，所以只按班级与日期筛。
+    lsql = ("SELECT qid, COALESCE(failed_ops,''), COALESCE(failed_items,'')"
+            " FROM lesson_reports WHERE student=?")
+    largs = [name]
+    if klass:
+        lsql += " AND klass=?"
+        largs.append(klass)
+    if day:
+        lsql += " AND " + _DAY + "=?"
+        largs.append(day)
+    rows = _db.q.execute(sql + " UNION ALL " + lsql, args + largs).fetchall()
     agg = {}
     for qid, fops, fitems in rows:
         for it in _db._items_of(fops, fitems):
@@ -351,9 +363,15 @@ def weak_ops(_db, limit=15, include_demo=False):
     """
     parts, args = _db._parts(include_demo)
     w = (" WHERE " + " AND ".join(parts)) if parts else ""
+    # ★ 7.2.0：归档表一起算。之前只查 reports，一次下课归档后"薄弱考点"
+    #   整片空白，老师以为学情丢了（实际数据都在 lesson_reports 里）。
+    lw, largs = _db._lr_parts(None, None)
+    lw_sql = (" WHERE " + " AND ".join(lw)) if lw else ""
     rows = _db.q.execute(
-        "SELECT COALESCE(failed_items,''), COALESCE(failed_ops,'') FROM reports" + w,
-        args).fetchall()
+        "SELECT COALESCE(failed_items,''), COALESCE(failed_ops,'') FROM reports" + w
+        + " UNION ALL SELECT COALESCE(failed_items,''), COALESCE(failed_ops,'')"
+          " FROM lesson_reports" + lw_sql,
+        list(args) + list(largs)).fetchall()
     cnt: dict[str, int] = {}
     names: dict[str, dict[str, int]] = {}
     for fitems, fops in rows:
@@ -396,5 +414,19 @@ def student_detail(_db, name, host="", klass=None, day=None):
     if day:
         sql += " AND " + _DAY + "=?"
         args.append(day)
-    sql += " ORDER BY ts DESC LIMIT 200"
-    return _db.q.execute(sql, args).fetchall()
+    # ★ 7.2.0：并上归档明细，否则双击学生看"逐条记录"时下过课就空了。
+    lsql = ("SELECT qid, subject, score, total, seconds, ts,"
+            " COALESCE(used_hint,0) FROM lesson_reports WHERE student=?")
+    largs = [name]
+    if klass:
+        lsql += " AND klass=?"
+        largs.append(klass)
+    if since:
+        lsql += " AND ts>=?"
+        largs.append(since)
+    if day:
+        lsql += " AND " + _DAY + "=?"
+        largs.append(day)
+    return _db.q.execute(
+        "SELECT * FROM (" + sql + " UNION ALL " + lsql + ")"
+        " ORDER BY ts DESC LIMIT 200", args + largs).fetchall()

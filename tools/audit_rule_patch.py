@@ -66,12 +66,22 @@ def main() -> int:
                 if float(r.get("rule_pnt") or 0) > 0 and (r.get("rule_cmnt") or "").strip()]
         rows.sort(key=lambda r: (int(r.get("_sub") or 0), int(r.get("rule_no") or 0)))
         pts = hints.get(code) or []
+        # 合并显示（merge_prev）的点不单独出行：并按 rid 把它并回上一条再逐位比
+        folded = {int(x) for p in pts for x in (p.get("merged_rids") or [])}
+        rows_all = rows
+        rows = [r for r in rows if int(r.get("rule_id") or 0) not in folded]
         if len(rows) != len(pts):
             bad_cnt.append((code, len(rows), len(pts)))
             continue
-        for i, (r, p) in enumerate(zip(rows, pts), 1):
-            want = ((r.get("rule_cmnt") or "").strip(), round(float(r.get("rule_pnt") or 0), 2),
-                    int(r.get("rule_id") or 0), str(r.get("prop_no") or "").strip())
+        for i, p in enumerate(pts, 1):
+            rids = [int(p.get("rid") or 0)] + [int(x) for x in (p.get("merged_rids") or [])]
+            mine = [r for r in rows_all if int(r.get("rule_id") or 0) in rids]
+            if not mine:
+                bad_item.append((code, i, "按 rid 找不到规则", rids))
+                continue
+            want = ((mine[0].get("rule_cmnt") or "").strip(),
+                    round(sum(float(r.get("rule_pnt") or 0) for r in mine), 2),
+                    int(mine[0].get("rule_id") or 0), str(mine[0].get("prop_no") or "").strip())
             got = ((p.get("target") or "").strip(), round(float(p.get("pnt") or 0), 2),
                    int(p.get("rid") or 0), str(p.get("prop") or "").strip())
             if want != got:

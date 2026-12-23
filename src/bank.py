@@ -50,7 +50,8 @@ def _load_hints(path: Path) -> dict:
     结构：``{"version": 1, "questions": {<code>: {"points": [...]}}}``；
     每条 point 取 ``target``（操作目标）/ ``pnt``（分值）/ ``path_hint``（菜单路径）/
     ``sub``（这句要求对应的题面原句，7.0.7 起用于区分同名评分点）/
-    ``rid`` + ``prop``（7.1.0 起该点对应的评分规则主键与算子号，全链路用它对齐）。
+    ``rid`` + ``prop``（7.1.0 起该点对应的评分规则主键与算子号，全链路用它对齐）/
+    ``merge_prev``（7.1.1 起：并入上一条显示，见下方注释）。
     """
     global _HINTS
     out: dict = {}
@@ -82,7 +83,7 @@ def _load_hints(path: Path) -> dict:
                     rid = int(pt.get("rid") or 0)
                 except (TypeError, ValueError):
                     rid = 0
-                points.append({
+                item = {
                     "target": str(pt.get("target") or "").strip(),
                     "pnt": pnt,
                     "path_hint": path_hint,
@@ -91,7 +92,26 @@ def _load_hints(path: Path) -> dict:
                     # 7.1.0：评分规则主键（负数 = rule_patch 补的规则）与算子号
                     "rid": rid,
                     "prop": str(pt.get("prop") or "").strip(),
-                })
+                }
+                # 7.1.1：``merge_prev`` = 这一点不是独立操作，只是上一条路径的后半段
+                # （0301002：「分为两栏」与「添加分隔线」都在同一个「分栏」对话框里）。
+                # 合并成一条显示：路径接上、分值相加；被并入的考点名/规则号留在
+                # merged_targets / merged_rids 里，错题→提示仍能按考点名找回来。
+                # ``merge_silent`` = 只并入分值、不追加路径：上一句已经把这一步
+                # 说完了（0303001「内外边框粗细」那句里已经写了颜色和宽度，
+                # 再把「内外边框颜色」那条接上去只会重复）。
+                if pt.get("merge_prev") and points:
+                    prev = points[-1]
+                    steps = [s.strip() for s in path_hint.split("→") if s.strip()]
+                    if not pt.get("merge_silent") and steps and not all(s in prev["path_hint"] for s in steps):
+                        prev["path_hint"] = prev["path_hint"] + " → " + path_hint
+                    prev["pnt"] = round(float(prev["pnt"]) + pnt, 2)
+                    if item["target"]:
+                        prev.setdefault("merged_targets", []).append(item["target"])
+                    if rid:
+                        prev.setdefault("merged_rids", []).append(rid)
+                    continue
+                points.append(item)
             if points:
                 out[str(code).strip()] = points
     except Exception:

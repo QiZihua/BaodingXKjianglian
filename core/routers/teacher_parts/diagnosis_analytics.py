@@ -88,7 +88,8 @@ def diagnosis_hint(body: dict | None = Body(default=None)) -> dict:
     for q in bk.all_questions():
         code = q["code"]
         for p in bk.hints_of(code):
-            if (p.get("target") or "").strip() != label:
+            names = [p.get("target") or ""] + [t for t in (p.get("merged_targets") or [])]
+            if label not in [n.strip() for n in names]:
                 continue
             key = (code, p.get("path_hint") or "")
             if key in seen:

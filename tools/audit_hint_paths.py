@@ -36,9 +36,18 @@ def main() -> int:
     issues: list[tuple[str, str, str, str]] = []
     total = 0
     for qid in sorted(qs):
-        for i, p in enumerate(qs[qid]["points"], 1):
+        pts = qs[qid]["points"]
+        i = 0
+        while i < len(pts):
+            p = pts[i]
             total += 1
             t = p.get("path_hint") or ""
+            # 合并态的下一条不单独显示，句子接在上一条末尾，一起体检
+            j = i + 1
+            while j < len(pts) and pts[j].get("merge_prev"):
+                t = (t + " → " + (pts[j].get("path_hint") or "")).strip(" →")
+                j += 1
+            i = j
             tag = []
             if any(w in t for w in GROUP_WORDS):
                 tag.append("术语")

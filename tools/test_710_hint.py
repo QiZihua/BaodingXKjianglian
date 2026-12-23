@@ -45,8 +45,10 @@ BANK_DIR = ROOT / "题库" / "2026保定信息技术全抽题库"
 HINTS = BANK_DIR / "hints.json"
 
 # 7.0.1 现场基线。题库后续增补只会更多，所以用 >=；掉到线下说明有人改坏了数据。
+# 7.1.1：删掉 5 条重复的「插入文本框（空文字）」提示点（见 rule_patch 的
+# _patch_dup_textbox），基线从 307 降到 302。
 MIN_QUESTIONS = 73
-MIN_POINTS = 307
+MIN_POINTS = 302
 
 
 def check(name: str, ok, detail: str = "") -> None:

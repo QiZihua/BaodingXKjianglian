@@ -321,6 +321,16 @@ TERM_FIX = [
 
 FONT_WORDS = ("黑体", "宋体", "楷体", "仿宋", "微软雅黑", "隶书", "幼圆", "华文")
 
+# ---------------------------------------------------------------- 句式规范化
+# 与术语不同，这一层改的是"怎么让人动手"，不改菜单名。课堂反馈：段落类操作
+# 判分要的是整段格式，让学生"把光标放在段里"容易只改到光标所在位置（或误解成
+# 点一下段落），统一改成"选中文字"——选不选中由题面那句话决定，选段也包含在内。
+PHRASE_FIX = [
+    ("选中该段文字", "选中文字"),
+    ("光标置于该段", "选中文字"),
+    ("选中段落", "选中文字"),
+]
+
 
 def para_tail(para: str) -> str:
     """rule_para 的最后一截通常就是取值：``1//1//黑体`` → 黑体。"""
@@ -330,6 +340,8 @@ def para_tail(para: str) -> str:
 
 def norm_terms(txt: str) -> str:
     for a, b in TERM_FIX:
+        txt = txt.replace(a, b)
+    for a, b in PHRASE_FIX:
         txt = txt.replace(a, b)
     # 「合并 → 合并单元格」在 Excel 里是"对齐方式下的合并后居中"，别写成 Word 的路径
     return txt
@@ -512,6 +524,83 @@ def repair(qs: dict, rules: dict[str, list[dict]]) -> list[tuple[str, int, int]]
 
 
 
+def apply_merges(qs: dict) -> list[tuple[str, int, str, str]]:
+    """给「同一口气做完的两步」打 merge_prev（内核合并成一条显示）。
+
+    两类（都是课堂上"一条路径被拆成两条"的形态）：
+      1. 分栏 + 分隔线：后一条只是「分栏」对话框里再勾一个复选框；
+      2. 动画类型 + 方向：方向就是刚设好那个动画的「效果选项」里的下拉。
+    方向的路径顺带收成「效果选项 → 选方向：X」——上一步已经站在动画选项卡里，
+    再写一遍「动画选项卡 → 动画」会重复。
+
+    第三类（``merge_silent``，只并分值不接路径）：
+      3. 边框粗细 + 边框颜色：两句都在「边框和底纹」同一个对话框里，前一句
+         （0303001#4）已经把颜色和宽度写全了，再接一遍只是重复。
+
+    这个函数是幂等的：每次先清空 merge_prev / merge_silent 再按谓词重打，
+    重跑不会叠加。
+    """
+    out: list[tuple[str, int, str, str]] = []
+    for qid in sorted(qs):
+        pts = qs[qid]["points"]
+        for p in pts:
+            p.pop("merge_prev", None)
+            p.pop("merge_silent", None)
+        for i, p in enumerate(pts):
+            if i == 0:
+                continue
+            prev = pts[i - 1]
+            path = p.get("path_hint") or ""
+            ppath = prev.get("path_hint") or ""
+            ptarget = p.get("target") or ""
+            ptgt = prev.get("target") or ""
+            # 页边距「上」「下」两句：都在同一个「自定义边距」对话框里，上一句
+            # 已经把「上 2 下 2」一起写了（030311010#3），后一句纯重复 → 静默并。
+            if "上边距" in ptgt and "下边距" in ptarget and "「下」" in ppath:
+                p["merge_prev"] = True
+                p["merge_silent"] = True
+                out.append((qid, i + 1, ptarget, "并入页边距（不接路径）"))
+                continue
+            # 图片「高度」「宽度」两句：都在「大小和位置」对话框里，上一句已经写了
+            # 高度+宽度（030311010#6）→ 静默并。
+            if "高度" in ptgt and "宽度" in ptarget and "宽度" in ppath:
+                p["merge_prev"] = True
+                p["merge_silent"] = True
+                out.append((qid, i + 1, ptarget, "并入图片大小（不接路径）"))
+                continue
+            # 边框粗细 + 边框颜色：两句都在「边框和底纹」同一个对话框里。
+            # 上一句已写了颜色（0303001#4）→ 直接静默并；上一句只写宽度
+            # （0303004#3）→ 先把颜色补进上一句，再静默并，避免重复"边框和底纹"。
+            if "边框粗细" in ptgt and "边框颜色" in ptarget \
+                    and "边框和底纹" in ppath and "边框和底纹" in path:
+                if "颜色" not in ppath:
+                    m = re.search(r"颜色[：:]\s*([^→；;]+)", path)
+                    val = m.group(1).strip() if m else ""
+                    if val:
+                        steps = [s.strip() for s in ppath.split("→") if s.strip()]
+                        at = next((k for k, s in enumerate(steps)
+                                   if s.startswith("应用于") or s == "确定"), len(steps))
+                        steps.insert(at, f"颜色：{val}")
+                        prev["path_hint"] = " → ".join(steps)
+                p["merge_prev"] = True
+                p["merge_silent"] = True
+                out.append((qid, i + 1, ptarget, "并入边框（不接路径）"))
+                continue
+            if "分隔线" in path and "分栏" in ppath:
+                p["merge_prev"] = True
+                out.append((qid, i + 1, ptarget, "并入分栏"))
+                continue
+            is_dir = ("方向" in ptarget) or ("效果选项" in path and "方向" in path)
+            is_anim = ("动画" in ptgt and "切换" not in ptgt) or ("动画 → 进入" in ppath)
+            if is_dir and is_anim:
+                m = re.search(r"方向[：:]\s*([^→；;]+)", path)
+                val = m.group(1).strip() if m else ""
+                p["path_hint"] = "效果选项 → 选方向" + (f"：{val}" if val else "")
+                p["merge_prev"] = True
+                out.append((qid, i + 1, ptarget, "并入动画"))
+    return out
+
+
 def main() -> int:
     write = "--write" in sys.argv
     data = json.loads(HINTS.read_text(encoding="utf-8"))
@@ -561,6 +650,9 @@ def main() -> int:
         for qid, i, t in missing:
             print(f"  {qid} #{i}  {t}")
         return 1
+    merged = apply_merges(qs)
+    if merged:
+        print(f"合并显示 {len(merged)} 条：" + "、".join(f"{q}#{i}" for q, i, _, _ in merged))
     print(f"共 {sum(len(v['points']) for v in qs.values())} 条，变化 {changed} 条，补题面句 {sub_filled} 条")
     dead = sorted(set(REVIEW) - used_review)
     print(f"人工校验结论命中 {len(used_review)}/{len(REVIEW)} 条" + (f"，未命中 {dead}" if dead else ""))

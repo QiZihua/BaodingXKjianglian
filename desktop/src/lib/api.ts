@@ -226,7 +226,7 @@ export async function request<T>(
         throw new ApiError("OFFLINE", "内核未连接：内核正在重启，请稍候几秒再试。");
       }
     } else {
-      throw new ApiError("OFFLINE", "内核未连接：请确认程序已启动（或先运行 core 服务）。");
+      throw new ApiError("OFFLINE", "内核未连接：请确认程序已启动；若顶栏显示内核在运行，说明这条请求被内核中途断开了，请用「导出诊断日志」反馈。");
     }
   }
 
@@ -239,7 +239,18 @@ export async function request<T>(
   if (body && body.ok === false) {
     throw new ApiError(body.error?.code ?? "UNKNOWN", body.error?.message ?? "请求失败");
   }
-  if (!res.ok) throw new ApiError(`HTTP_${res.status}`, `请求失败（HTTP ${res.status}）`);
+  // ★ 7.2.0：内核能回话但报了错，就把后端的 detail 原样透出来。
+  //   以前这里只说"请求失败（HTTP 500）"，老师看到的是"内核未启动"这类
+  //   网络层文案，把"名单导入炸 ImportError"误判成"内核没起来"，
+  //   白白多排查半天。现在 500 会明确写成「内核报错（HTTP 500）：…」。
+  if (!res.ok) {
+    const detail = typeof body?.detail === "string" ? body.detail
+      : (body?.error?.message ?? "");
+    throw new ApiError(
+      `HTTP_${res.status}`,
+      `内核报错（HTTP ${res.status}）${detail ? "：" + detail : ""}`,
+    );
+  }
   return body.data as T;
 }
 

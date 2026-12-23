@@ -66,6 +66,9 @@ SUITES = [
     # 7.0.1：操作提示（hints.json 覆盖 / bank.hints_of / 用过提示不弹彩蛋 /
     #        教师端 used_hint 可见）+ /api/assign 浮点 ts 不再 500
     ("7.0.1 操作提示与下发 ts", "tools/test_710_hint.py"),
+    # 7.2.0：7.1.0 真机课堂四条数据链故障（名单导入 ImportError / 学情归档后并源 /
+    #        一次下课两条课堂记录 / 500 被说成内核未启动）
+    ("7.2.0 数据链", "tools/test_720_datachain.py"),
 ]
 UI_SUITES = [
     ("上课弹窗 UI", "tmp-ui/test_forms.py"),

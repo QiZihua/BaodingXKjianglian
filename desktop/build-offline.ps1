@@ -1,12 +1,12 @@
-# build-offline.ps1 - 信考练习离线版 2.1.0 一键构建
+# build-offline.ps1 - 信考练习离线版 2.2.0 一键构建
 #
-# 独立版本线：不改仓库里的 package.json（双端已是 7.1.0），构建时注入
-#   XK_PRODUCT_VERSION / VITE_PRODUCT_VERSION = 2.1.0。
-# 内核 API 版本仍由 build.rs 的 XK_API_VERSION 取 package.json（当前 7.1.0），
+# 独立版本线：不改仓库里的 package.json（双端已是 7.2.0），构建时注入
+#   XK_PRODUCT_VERSION / VITE_PRODUCT_VERSION = 2.2.0。
+# 内核 API 版本仍由 build.rs 的 XK_API_VERSION 取 package.json（当前 7.2.0），
 # 不随产品版本变。
 #
 # Usage（在 ASCII 盘符下跑，见开发手册「零之二」）:
-#   powershell -ExecutionPolicy Bypass -File build-offline.ps1 -Root 'X:\' -OutDir 'X:\发布\离线版-2.1.0'
+#   powershell -ExecutionPolicy Bypass -File build-offline.ps1 -Root 'X:\' -OutDir 'X:\发布\离线版-2.2.0'
 #
 param(
   [string]$Root,
@@ -16,8 +16,8 @@ param(
 )
 $ErrorActionPreference = "Continue"
 if (-not $Root) { Write-Error "Missing -Root <project-root>"; exit 2 }
-if (-not $OutDir) { $OutDir = Join-Path $Root "发布\离线版-2.1.0" }
-$version = "2.1.0"
+if (-not $OutDir) { $OutDir = Join-Path $Root "发布\离线版-2.2.0" }
+$version = "2.2.0"
 $product = "信考练习离线版"
 
 if (-not $Python) {

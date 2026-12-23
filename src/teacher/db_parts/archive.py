@@ -46,10 +46,20 @@ def _archive_lessons_locked(_db, reps, ts, label, source_archive_id=None):
         goal = int(row[0]) if row and (row[0] or "").strip() else 0
     except Exception:
         goal = 0
+    # ★ 7.2.0：课堂起止时间按明细的真实 ts 推导，不再一律 ended=started=归档时刻。
+    #   7.1.0 课堂里老师没点「开始上课」就下课，于是每条课堂记录都显示 0 秒、
+    #   明细时间（13:55–14:40）反而早于课堂开始时间（14:41），学情时间轴全乱。
+    try:
+        tss = [int(r.get("ts") or 0) for r in reps if int(r.get("ts") or 0) > 0]
+    except Exception:                                        # noqa: BLE001
+        tss = []
+    started = min(tss) if tss else ts
+    if started > ts:            # 明细时间戳比归档还晚（时钟回拨），以归档为准
+        started = ts
     lid = _db.con.execute(
         "INSERT INTO lessons(klass,label,started_at,ended_at,goal,"
         "source_archive_id,created_at) VALUES(?,?,?,?,?,?,?)",
-        (klass, label or "", ts, ts, goal, source_archive_id, ts)).lastrowid
+        (klass, label or "", started, ts, goal, source_archive_id, ts)).lastrowid
     for r in reps:
         raw = str(r.get("student") or "").strip()
         if not raw:
@@ -178,11 +188,15 @@ def archive_all(_db, label="", folder=None, filename=None, extra=None,
         # ★ 5.0.0：先把本堂明细复制进长期表（lessons + lesson_reports），
         #   与 archives 写在同一个事务里 —— 任何一步失败整体回滚，
         #   绝不出现「归档写了但长期明细没写」的断链。
-        _db._archive_lessons_locked(reps, ts, label or "")
-        _db.con.execute(
+        # ★ 7.2.0：次序反过来 —— 先落 archives 拿到 id，再带着 source_archive_id
+        #   建 lesson。原来先建 lesson（source=None）再插 archives，于是下次启动
+        #   _migrate_v500 认为这条归档"还没迁过"，又建一条 lesson（source=1、0 条明细），
+        #   一次下课出现两条课堂记录，明细还挂在没出处的那一条上。
+        aid = _db.con.execute(
             "INSERT INTO archives(ts,label,reports,seen,calls,data) "
             "VALUES(?,?,?,?,?,?)",
-            (ts, label or "", len(reps), len(seens), len(call_rows), blob))
+            (ts, label or "", len(reps), len(seens), len(call_rows), blob)).lastrowid
+        _db._archive_lessons_locked(reps, ts, label or "", source_archive_id=aid)
         _db.con.commit()
     # 文件落地：写到老师选的文件夹，文件名带他起的名字。失败不阻断归档。
     saved = None

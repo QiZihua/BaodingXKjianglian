@@ -22,10 +22,10 @@ import { useToast } from "@/components/ui/feedback";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useToggleFlag } from "@/lib/useToggleFlag";
-import RosterDrawer from "@/components/teacher/RosterDrawer";
+/* ★ 7.2.0：不再 import RosterDrawer —— 名单入口已迁到「设置 → 学生名单」 */
 import Modal from "@/components/Modal";
 import { BellIcon } from "@/components/icons";
-import type { TeacherDeduction } from "@/lib/apiTeacher";
+import type { RosterOrphan, TeacherDeduction } from "@/lib/apiTeacher";
 import { teacherApi } from "@/lib/teacherApi";
 import type { TeacherCall, TeacherStudent } from "@/lib/apiTeacher";
 import { useLiveEvents } from "@/lib/live";
@@ -157,8 +157,12 @@ export default function StudentsPage({
     return "grid";
   });
   const [sort, setSort] = useState<SortKey>("seat");
-  /* 名单抽屉（5.5.0：原「名单」一级页签降级为工具条上的一个按钮） */
-  const [rosterOpen, setRosterOpen] = useState(false);
+  /* ★ 7.2.0：名单维护搬到「设置」，学生页只留「本堂未登记名单」——
+     本堂答过题但花名册里没有的人，课上得马上看得见并能一键收编，
+     否则他们坐在那儿做题、老师却以为"名单没生效"。 */
+  const [orphanOpen, setOrphanOpen] = useState(false);
+  const [orphans, setOrphans] = useState<RosterOrphan[]>([]);
+  const [orphanBusy, setOrphanBusy] = useState("");
   const [onlyOnline, setOnlyOnline] = useState(false);
   /** 4.3.3 只看本堂未达标（零作答 + 做得少），课中才有效 */
   const [onlyBelow, setOnlyBelow] = useState(false);
@@ -290,6 +294,49 @@ export default function StudentsPage({
   }, [deductions]);
 
   const toastApi = useToast();
+
+  /* ★ 7.2.0 本堂未登记：答案已上报、花名册里却没有的人。30 秒跟一次，
+     内核没连上就静默（顶栏已经有提示，不必重复打扰）。 */
+  useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      try {
+        const r = await teacherApi.rosterOrphans(klass || undefined);
+        if (stop) return;
+        setOrphans(
+          r.rows.filter((x) => (klass ? x.klass === klass : true) && (x.hasRoster || !klass)),
+        );
+      } catch {
+        /* ignore */
+      }
+    };
+    void tick();
+    const t = window.setInterval(tick, 30000);
+    return () => { stop = true; window.clearInterval(t); };
+  }, [klass]);
+
+  /** 把某个未登记的人补进他所在的班 */
+  const adoptOrphan = useCallback(
+    async (o: RosterOrphan) => {
+      setOrphanBusy(o.student);
+      try {
+        await teacherApi.rosterAdd({ klass: o.klass, student: o.student });
+        toastApi.push({ message: `已把「${o.student}」补进 ${o.klass} 班名单`, tone: "ok" });
+        setOrphans((prev) =>
+          prev.filter((x) => !(x.klass === o.klass && x.student === o.student)),
+        );
+      } catch (e) {
+        toastApi.push({
+          message: e instanceof ApiError ? e.message : "补进名单失败",
+          tone: "danger",
+        });
+      } finally {
+        setOrphanBusy("");
+      }
+    },
+    [toastApi],
+  );
+
   const submitDeduct = async (reason: string, delta: number) => {
     /* 互斥：忙碌中再点直接丢弃，杜绝连点重复扣分 */
     if (!deductTarget || deductBusy) return;
@@ -1061,14 +1108,20 @@ export default function StudentsPage({
           发礼包
         </button>
 
-        {/* 名单：打开右侧抽屉（原「名单」页签已并入这里） */}
+        {/* ★ 7.2.0：「名单」按钮已移走 —— 名单维护统一在 设置 → 数据与归档 → 学生名单。
+            学生页只留座位表与本堂未登记名单，上课时不会误点到学年才改一次的配置。 */}
         <button
           type="button"
-          onClick={() => setRosterOpen(true)}
-          title="导入花名册、改姓名与机位"
-          className="h-7 shrink-0 rounded-[8px] border border-line bg-card px-2.5 text-[12px] font-medium text-ink-sub transition-colors dur-fast hover:border-brand/40 hover:text-ink"
+          onClick={() => setOrphanOpen(true)}
+          title="本堂作答了、但花名册里没有的人；点开可一键补进名单"
+          className={cn(
+            "h-7 shrink-0 rounded-[8px] border px-2.5 text-[12px] font-medium transition-colors dur-fast",
+            orphans.length
+              ? "border-warn/40 bg-warn/5 text-warn hover:border-warn/60"
+              : "border-line bg-card text-ink-sub hover:border-brand/40 hover:text-ink",
+          )}
         >
-          名单
+          未登记{orphans.length ? ` ${orphans.length}` : ""}
         </button>
 
         {/* ★ 4.3.3 本堂达标线：默认跟随下发题数，老师可手改；
@@ -1252,8 +1305,49 @@ export default function StudentsPage({
           )}
         </div>
       ) : null}
-      {rosterOpen ? (
-        <RosterDrawer klass={klass} onClose={() => setRosterOpen(false)} />
+      {/* ★ 7.2.0 本堂未登记名单：花名册里没有、但本堂已经答过题的人 */}
+      {orphanOpen ? (
+        <Modal
+          title="本堂未登记名单"
+          subtitle="这些人在本堂提交过答案，但花名册里没有他们 —— 补进名单后座位表与学情才能对上号。"
+          width={560}
+          onClose={() => setOrphanOpen(false)}
+          footer={
+            <>
+              <span className="mr-auto text-[12px] text-ink-faint">
+                共 {orphans.length} 人
+              </span>
+              <Button variant="secondary" onClick={() => setOrphanOpen(false)}>关闭</Button>
+            </>
+          }
+        >
+          {orphans.length === 0 ? (
+            <div className="py-8 text-center text-[13px] text-ink-faint">
+              本堂没有未登记的人
+            </div>
+          ) : (
+            <div className="divide-y divide-line">
+              {orphans.map((o) => (
+                <div key={`${o.klass}/${o.student}`} className="flex items-center gap-3 py-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] font-medium">{o.student}</div>
+                    <div className="text-[12px] text-ink-faint">
+                      {o.klass} 班 · 提交 {o.count} 次
+                      {o.ts ? ` · ${new Date(o.ts * 1000).toLocaleTimeString("zh-CN")}` : ""}
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={!!orphanBusy}
+                    onClick={() => void adoptOrphan(o)}
+                  >
+                    {orphanBusy === o.student ? "补录中…" : "补进名单"}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </Modal>
       ) : null}
     </>
   );

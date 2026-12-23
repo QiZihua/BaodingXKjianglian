@@ -259,7 +259,10 @@ def roster_import(_db, rows, source="paste", batch=None):
     格式校验走 ``src/validate.py``（与学生端同一套规则），
     **不合格的行不静默丢弃**，逐条回给界面标红。
     """
-    from .. import validate
+    # ★ 7.2.0：这是 db_parts 包的子模块，validate 在 src/ 下，要三层点。
+    #   原来写成 `from .. import validate`（= src.teacher），导入名单必炸
+    #   ImportError → 路由 500 → 前端显示"内核未连接"，7.1.0 课堂就是这么坏的。
+    from ... import validate
     added = exists = 0
     invalid = []
     for raw_k, raw_n, raw_seat in rows:

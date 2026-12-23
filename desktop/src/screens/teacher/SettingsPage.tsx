@@ -26,6 +26,7 @@ import type { DiagInfo, TeacherNet, TeacherSettings } from "@/lib/apiTeacher";
 import UsagePanel from "./settings/UsagePanel";
 import ClassroomPrefPanel from "./settings/ClassroomPrefPanel";
 import DataMaintenancePanel from "./settings/DataMaintenancePanel";
+import RosterPage from "@/features/teacher/RosterPage";
 import type { PageKey } from "@/screens/TeacherMain";
 
 const TABS = [
@@ -409,6 +410,22 @@ function DataPanel({ info }: { info: TeacherSettings }) {
 
   return (
     <div className="space-y-2.5">
+      {/* ★ 7.2.0：名单从「学生」页搬到这里。
+          名单是配置不是课堂内容 —— 一个学年批量改一次，上课时老师不该在学生页
+          误点到它（7.1.0 课堂上名单空了、想重导又找不到稳定入口）。
+          学生页只留座位表 + 本堂未登记名单。 */}
+      <Card className="px-4 py-3">
+        <div className="mb-2.5 flex flex-wrap items-center gap-2">
+          <h3 className="text-[13px] font-semibold">学生名单</h3>
+          <span className="text-[12px] text-ink-faint">
+            一学年批量维护一次就够；导入、改姓名/机位、维护座位号都在这里
+          </span>
+        </div>
+        <div className="min-h-[520px]">
+          <RosterPage compact />
+        </div>
+      </Card>
+
       <Card className="px-4 py-3">
         <div className="mb-2.5 flex items-center gap-2">
           <h3 className="text-[13px] font-semibold">成绩与归档</h3>
