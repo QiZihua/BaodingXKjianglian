@@ -76,6 +76,25 @@ export type BackupItem = { name: string; size: number; ts: number };
 export type BackupsData = {
   dir: string; count: number; size: number;
   items: BackupItem[]; keepDefault: number;
+  /* ★ 7.2.2 数据防呆 */
+  autoKeepDaily?: number; autoKeepWeekly?: number;
+  mirrorDir?: string; mirrorCount?: number; mirrorSize?: number;
+};
+/** ★ 7.2.2 数据防呆：启动自检结果（当前库 vs 最近备份） */
+export type HealthBackup = {
+  name: string; ts: number; size: number; rows: number;
+  roster: number; lessonReports: number; ok: boolean; reason: string;
+};
+export type DataHealth = {
+  warn: boolean;
+  current: { roster: number; lessonReports: number; reports: number; rows: number; size: number };
+  backup: HealthBackup | null;
+  candidates: HealthBackup[];
+  dir: string;
+};
+export type RestoreBackupResult = {
+  ok: boolean; restored: string; safety: string; rows: number;
+  roster: number; lessonReports: number; reports: number;
 };
 
 /** 四类清理对象。kind 必须与后端 CLEAN_KINDS 一致。 */
@@ -117,9 +136,15 @@ export const dataMaintenanceApi = {
   classroom: () => request<ClassroomData>("/api/teacher/data/classroom"),
   orphans: () => request<OrphansData>("/api/teacher/data/orphans"),
   backups: () => request<BackupsData>("/api/teacher/data/backups"),
-  pruneBackups: (keep: number) =>
-    post<{ ok: boolean; deleted: number; freed: number; kept: number; keep: number }>(
-      "/api/teacher/data/backups/prune", { keep }),
+  pruneBackups: (keep: number, weekly = 0) =>
+    post<{ ok: boolean; deleted: number; freed: number; kept: number; keep: number;
+           refused?: boolean; reason?: string }>(
+      "/api/teacher/data/backups/prune", { keep, weekly }),
+  /** ★ 7.2.2 数据防呆：启动自检（只读）—— 当前库是否明显比备份空 */
+  health: () => request<DataHealth>("/api/teacher/data/health"),
+  /** ★ 7.2.2 从整库备份恢复；confirm 必须传 "RESTORE" */
+  restoreBackup: (name: string, confirm: string) =>
+    post<RestoreBackupResult>("/api/teacher/data/backups/restore", { name, confirm }),
   clean: (items: CleanItem[], reason: string) =>
     post<CleanResult>("/api/teacher/data/clean", { items, reason }),
 };

@@ -50,6 +50,7 @@ import RankPage from "@/screens/teacher/RankPage";
 import StudentMain from "@/screens/StudentMain";
 import StudentDrawer from "@/components/StudentDrawer";
 import { appLabel } from "@/lib/version";
+import { dataMaintenanceApi, type DataHealth } from "@/lib/dataMaintenanceApi";
 
 /* ★ 6.2 导航重排：从「上课 / 分析」改成「授课 / 数据」，并把合并页拆开。
  *
@@ -395,6 +396,25 @@ export default function TeacherMain() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  /* ★ 7.2.2 数据防呆：开机自检 —— 当前库是不是被换成了新库/空的（对比最近备份）。
+     只提示、不自动改：查明原因前由老师点「从这份备份恢复」（二次确认后才动库）。 */
+  const [health, setHealth] = useState<DataHealth | null>(null);
+  const [healthIgnored, setHealthIgnored] = useState(false);
+  const [restoreAsk, setRestoreAsk] = useState(false);
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  const loadHealth = useCallback(async () => {
+    try {
+      setHealth(await dataMaintenanceApi.health());
+    } catch {
+      /* 内核没起来时顶栏已有提示，自检静默 */
+    }
+  }, []);
+  useEffect(() => {
+    void loadHealth();
+    const t = window.setInterval(() => void loadHealth(), 10 * 60 * 1000);
+    return () => window.clearInterval(t);
+  }, [loadHealth]);
+
   /* ---------------- 抽屉（学生详情）---------------- */
   const [drawer, setDrawer] = useState<TeacherStudent | null>(null);
   /* ★ 5.0.0：从学情页下钻直接开「学情」tab，其它入口仍是「档案」。 */
@@ -489,6 +509,31 @@ export default function TeacherMain() {
   const flash = useCallback((msg: string) => {
     toastApi.push({ message: msg, tone: "info" });
   }, [toastApi]);
+
+  /* ★ 7.2.2 数据防呆：从自检给出的那份备份整库恢复（已过 ConfirmDialog 二次确认）。 */
+  const doRestoreFromBackup = useCallback(async () => {
+    const b = health?.backup;
+    if (!b || restoreBusy) return;
+    setRestoreBusy(true);
+    try {
+      const r = await dataMaintenanceApi.restoreBackup(b.name, "RESTORE");
+      setRestoreAsk(false);
+      setHealthIgnored(true);
+      toastApi.push({
+        message: `已从 ${new Date(b.ts * 1000).toLocaleString("zh-CN")} 的备份恢复：名单 ${r.roster} 人 · 长期明细 ${r.lessonReports} 条。恢复前的库也另存了一份在备份目录。`,
+        tone: "ok",
+      });
+      await loadHealth();
+      await loadRef.current(true);
+    } catch (e) {
+      toastApi.push({
+        message: e instanceof ApiError ? e.message : "从备份恢复失败，原库未动",
+        tone: "danger",
+      });
+    } finally {
+      setRestoreBusy(false);
+    }
+  }, [health, restoreBusy, toastApi, loadHealth]);
 
   /* ★ 4.3.4 学情页从热力图 / 后进生看板下钻到某个学生：开抽屉的个人学情 tab。
      抽屉要的是 TeacherStudent 形状，这里用班级 + 姓名构造最小可用的占位对象
@@ -1198,6 +1243,36 @@ export default function TeacherMain() {
           </div>
         </header>
 
+        {/* ★ 7.2.2 数据防呆：启动自检告警 —— 当前库比备份「空一大截」时亮红条。
+            只在老师确认后才会从备份恢复（下面 ConfirmDialog 二次确认），程序不自动动库。 */}
+        {health?.warn && health.backup && !healthIgnored ? (
+          <div
+            role="alert"
+            className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-danger/30 bg-danger-soft px-4 py-2 text-[13px] text-danger"
+          >
+            <b className="shrink-0">⚠ 数据异常：当前库比备份空很多</b>
+            <span className="min-w-0 flex-1 text-ink">
+              现在是 名单 {health.current.roster} 人 · 长期明细 {health.current.lessonReports} 条；
+              {new Date(health.backup.ts * 1000).toLocaleString("zh-CN")} 的备份里有
+              名单 {health.backup.roster} 人 · 长期明细 {health.backup.lessonReports} 条。
+              可能是库被换成了新库 —— 别急着上课，先看下面的「从这份备份恢复」。
+            </span>
+            <Button
+              size="sm"
+              variant="danger"
+              loading={restoreBusy}
+              disabled={restoreBusy || inClass}
+              title={inClass ? "正在上课时不能整库恢复，请先下课（或等本堂结束）" : `把 ${health.backup.name} 整库灌回当前库（先自动保存当前库一份）`}
+              onClick={() => setRestoreAsk(true)}
+            >
+              从这份备份恢复
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setHealthIgnored(true)}>
+              这次先不管
+            </Button>
+          </div>
+        ) : null}
+
         {/* 课堂主线：与学生端步骤条同构，但讲的是**一堂课的周期**。
             只占 38px，学生页一屏 56 张卡的布局不受影响。
             ★ 2026-12-11：设置页不看课堂进度，隐藏这一行（省 38px）。 */}
@@ -1652,6 +1727,29 @@ export default function TeacherMain() {
             </p>
           </div>
         </Modal>
+      ) : null}
+
+      {/* ★ 7.2.2 数据防呆：从备份整库恢复前的二次确认（不可逆：会替换当前库） */}
+      {restoreAsk && health?.backup ? (
+        <ConfirmDialog
+          title="从备份恢复整个数据库？"
+          body={
+            `将用 ${new Date(health.backup.ts * 1000).toLocaleString("zh-CN")} 的备份（${health.backup.name}）`
+            + `整库替换当前数据库：\n`
+            + `· 备份里：名单 ${health.backup.roster} 人 · 长期明细 ${health.backup.lessonReports} 条\n`
+            + `· 当前库：名单 ${health.current.roster} 人 · 长期明细 ${health.current.lessonReports} 条\n\n`
+            + "恢复前会先把当前库另存一份备份（可退回）。"
+            + "备份之后新增的成绩/名单修改会被备份里的版本覆盖 —— 请确认这份备份就是你要的那份。"
+          }
+          okText="从这份备份恢复"
+          cancelText="先不恢复"
+          danger
+          onCancel={() => setRestoreAsk(false)}
+          onOk={() => {
+            setRestoreAsk(false);
+            void doRestoreFromBackup();
+          }}
+        />
       ) : null}
 
       {/* 下课归档不可逆：按交互规范必须 Modal 拦截，按钮写具体动作 */}

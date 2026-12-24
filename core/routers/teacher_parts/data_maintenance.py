@@ -38,12 +38,39 @@ def data_backups():
 def data_backup_prune(body: dict):
     d = body or {}
     keep = d.get("keep") or 10
+    weekly = d.get("weekly") or 0
     try:
         keep = int(keep)
+        weekly = int(weekly)
     except (TypeError, ValueError):
         return _fail("BAD_KEEP", "保留份数要是数字")
     return {"ok": True, "data": teacher_db().data_backup_prune(
-        keep, str(d.get("operator") or "teacher"))}
+        keep, str(d.get("operator") or "teacher"), weekly=weekly)}
+
+
+@router.get("/data/health")
+def data_health():
+    """★ 7.2.2 数据防呆·启动自检：当前库是否明显比备份空（只读，不改数据）。"""
+    return {"ok": True, "data": teacher_db().data_health()}
+
+
+@router.post("/data/backups/restore")
+def data_backup_restore(body: dict):
+    """★ 7.2.2 从整库备份恢复。body: {name, confirm:"RESTORE"}"""
+    d = body or {}
+    result = teacher_db().data_backup_restore(
+        d.get("name") or "", d.get("confirm") or "",
+        str(d.get("operator") or "teacher"))
+    if not result.get("ok"):
+        code = str(result.get("error") or "RESTORE_FAILED")
+        msg = {"BAD_NAME": "备份文件名不合法",
+               "NEED_CONFIRM": "需要确认（confirm=RESTORE）",
+               "IN_CLASS": "正在上课，请先下课再恢复",
+               "NOT_FOUND": "备份文件不存在",
+               "BAD_BACKUP": str(result.get("reason") or "这份备份打不开")}.get(
+                   code, "恢复失败")
+        return _fail(code, msg)
+    return {"ok": True, "data": result}
 
 
 @router.post("/data/clean")

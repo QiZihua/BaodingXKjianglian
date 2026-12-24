@@ -67,6 +67,8 @@ export default function DataMaintenancePanel() {
   const [bkOpen, setBkOpen] = useState(false);
   const [bk, setBk] = useState<BackupsData | null>(null);
   const [keep, setKeep] = useState(KEEP_DEFAULT);
+  /* ★ 7.2.2 数据防呆：从整库备份恢复（正在恢复的备份名） */
+  const [restoring, setRestoring] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -190,18 +192,42 @@ export default function DataMaintenancePanel() {
     setBusy(true);
     try {
       const r = await dataMaintenanceApi.pruneBackups(keep);
-      toast.push({
-        message: r.deleted
-          ? `删掉 ${r.deleted} 份，腾出 ${fmtSize(r.freed)}`
-          : "没有可删的备份",
-        tone: "ok",
-      });
+      if (r.refused) {
+        /* ★ 7.2.2 防呆：最新一份备份校验不过 → 后端拒绝删除，照实告诉老师 */
+        toast.push({ message: `没删：${r.reason || "最新一份备份校验未通过"}`, tone: "warn" });
+      } else {
+        toast.push({
+          message: r.deleted
+            ? `删掉 ${r.deleted} 份，腾出 ${fmtSize(r.freed)}`
+            : "没有可删的备份",
+          tone: "ok",
+        });
+      }
       setBkOpen(false);
       await load();
     } catch (e) {
       toast.push({ message: (e as Error).message || "清理失败", tone: "danger" });
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** ★ 7.2.2 数据防呆：用某一份整库备份恢复（Popconfirm 二次确认后才会调到这里）。 */
+  const doRestoreBackup = async (name: string) => {
+    if (restoring) return;
+    setRestoring(name);
+    try {
+      const r = await dataMaintenanceApi.restoreBackup(name, "RESTORE");
+      toast.push({
+        message: `已从备份恢复：名单 ${r.roster} 人 · 长期明细 ${r.lessonReports} 条（恢复前的库已另存一份）`,
+        tone: "ok",
+      });
+      await openBackups();
+      await load();
+    } catch (e) {
+      toast.push({ message: (e as Error).message || "恢复失败，原库未动", tone: "danger" });
+    } finally {
+      setRestoring("");
     }
   };
 
@@ -560,13 +586,21 @@ export default function DataMaintenancePanel() {
       {bkOpen && (
         <>
           <div className="fixed inset-0 z-[var(--z-drawer-mask)] scrim-base"
-            onClick={() => !busy && setBkOpen(false)} />
+            onClick={() => { if (!busy && !restoring) setBkOpen(false); }} />
           <div className="fixed left-1/2 top-1/2 z-[var(--z-drawer)] w-[min(100vw-32px,600px)] -translate-x-1/2 -translate-y-1/2">
             <Card className="px-5 py-4">
-              <div className="text-[14px] font-semibold">清理旧备份</div>
+              <div className="text-[14px] font-semibold">清理旧备份 / 从备份恢复</div>
               <div className="mt-1 text-[12px] text-ink-faint">
                 保留最近几份，更早的删掉。只删备份，不碰成绩库。
+                {bk?.autoKeepDaily
+                  ? `自动备份每天一份，保留最近 ${bk.autoKeepDaily} 份 + 最近 ${bk.autoKeepWeekly ?? 8} 周每周保底 1 份。`
+                  : ""}
               </div>
+              {bk?.mirrorDir ? (
+                <div className="mt-1 break-all text-[12px] text-ink-faint">
+                  第二份备份：{bk.mirrorDir}（{bk.mirrorCount ?? 0} 份 · {fmtSize(bk.mirrorSize)}）
+                </div>
+              ) : null}
 
               <div className="mt-4 grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-[8px] bg-card-alt py-2">
@@ -612,21 +646,53 @@ export default function DataMaintenancePanel() {
               </div>
 
               <div className="mt-4 flex items-center justify-end gap-2">
-                <Button size="sm" variant="ghost" disabled={busy}
+                <Button size="sm" variant="ghost" disabled={busy || !!restoring}
                   onClick={() => setBkOpen(false)}>取消</Button>
                 <Popconfirm
                   title={`删掉 ${Math.max(0, (bk?.count ?? 0) - keep)} 份旧备份？`}
                   description="只保留最近的那几份，更早的直接删除。"
                   okText="删除旧备份"
                   danger
-                  disabled={busy || (bk?.count ?? 0) <= keep}
+                  disabled={busy || !!restoring || (bk?.count ?? 0) <= keep}
                   onConfirm={() => void prune()}
                 >
                   <Button size="sm" variant="danger"
-                    disabled={busy || (bk?.count ?? 0) <= keep}>
+                    disabled={busy || !!restoring || (bk?.count ?? 0) <= keep}>
                     删除旧备份
                   </Button>
                 </Popconfirm>
+              </div>
+
+              {/* ★ 7.2.2 数据防呆：从整库备份恢复（平时也能用；首页红条是它的快捷入口） */}
+              <div className="mt-4 border-t border-line pt-3">
+                <div className="mb-1 text-[12px] font-medium text-ink-sub">从备份恢复整个数据库</div>
+                <div className="mb-2 text-[12px] leading-relaxed text-ink-faint">
+                  整库替换当前数据（名单 / 成绩 / 宠物回到那份备份当时的样子）。
+                  恢复前会自动把当前库另存一份到备份目录，可退回；上课进行中不能恢复。
+                </div>
+                <div className="flex max-h-[200px] flex-col gap-1 overflow-y-auto">
+                  {(bk?.items || []).map((it) => (
+                    <div key={it.name}
+                      className="flex items-center gap-2 rounded-[8px] border border-line px-3 py-1.5">
+                      <span className="min-w-0 flex-1 truncate text-[12px]">
+                        {fmtDay(it.ts)} <span className="text-ink-faint">· {fmtSize(it.size)} · {it.name}</span>
+                      </span>
+                      <Popconfirm
+                        title={`用 ${fmtDay(it.ts)} 的这份备份恢复？`}
+                        description="整库替换当前数据。恢复前会自动保存当前库一份。"
+                        okText="恢复整库"
+                        danger
+                        disabled={!!restoring || busy}
+                        onConfirm={() => void doRestoreBackup(it.name)}
+                      >
+                        <Button size="sm" variant="secondary" disabled={!!restoring || busy}>
+                          {restoring === it.name ? "恢复中…" : "恢复"}
+                        </Button>
+                      </Popconfirm>
+                    </div>
+                  ))}
+                  {!(bk?.items || []).length && <Empty title="还没有备份" />}
+                </div>
               </div>
             </Card>
           </div>

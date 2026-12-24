@@ -25,7 +25,7 @@ import { useToggleFlag } from "@/lib/useToggleFlag";
 /* ★ 7.2.0：不再 import RosterDrawer —— 名单入口已迁到「设置 → 学生名单」 */
 import Modal from "@/components/Modal";
 import { BellIcon } from "@/components/icons";
-import type { RosterOrphan, TeacherDeduction } from "@/lib/apiTeacher";
+import type { RosterOrphan, RosterRow, TeacherDeduction } from "@/lib/apiTeacher";
 import { teacherApi } from "@/lib/teacherApi";
 import type { TeacherCall, TeacherStudent } from "@/lib/apiTeacher";
 import { useLiveEvents } from "@/lib/live";
@@ -113,6 +113,14 @@ function loadNumber(key: string, fallback: number): number {
   }
 }
 
+/** 机号排序键：纯数字按大小，没填的排最后（同 RosterPage.seatRank）。 */
+function seatRank(seat: string): number {
+  const s = String(seat || "").trim();
+  if (!s) return 99999;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 9999;
+}
+
 export default function StudentsPage({
   students,
   calls,
@@ -157,9 +165,14 @@ export default function StudentsPage({
     return "grid";
   });
   const [sort, setSort] = useState<SortKey>("seat");
-  /* ★ 7.2.0：名单维护搬到「设置」，学生页只留「本堂未登记名单」——
-     本堂答过题但花名册里没有的人，课上得马上看得见并能一键收编，
-     否则他们坐在那儿做题、老师却以为"名单没生效"。 */
+  /* ★ 7.2.2：学生页两个按钮各归各位 ——
+     · 「未登记」= 花名册里有、本堂还没在学生端登记的人（看谁没来上课；数据来自 /roster 的 registered）；
+     · 「名单外」= 本堂作答/在线了、但花名册里没有的人（7.2.0 错把这一批挂成了「未登记」）。
+     名单维护本身仍在 设置 → 学生名单。 */
+  const [missOpen, setMissOpen] = useState(false);
+  const [missRows, setMissRows] = useState<RosterRow[]>([]);
+  const [missTotal, setMissTotal] = useState(0);
+  const [missBusy, setMissBusy] = useState(false);
   const [orphanOpen, setOrphanOpen] = useState(false);
   const [orphans, setOrphans] = useState<RosterOrphan[]>([]);
   const [orphanBusy, setOrphanBusy] = useState("");
@@ -295,7 +308,29 @@ export default function StudentsPage({
 
   const toastApi = useToast();
 
-  /* ★ 7.2.0 本堂未登记：答案已上报、花名册里却没有的人。30 秒跟一次，
+  /* ★ 7.2.2 本堂未登记：花名册里有、本堂还没有在学生端登记的人（没来 / 没开学生端 /
+     没填班级姓名）。数据与 设置 → 学生名单 同源：/roster 里每人的 registered。
+     课中 30 秒跟一次；上课 / 下课（goal 0↔n）与切换班级时立刻重拉。
+     内核没连上就静默（顶栏已经有提示，不必重复打扰）。 */
+  const refreshMiss = useCallback(async (showBusy = false) => {
+    if (showBusy) setMissBusy(true);
+    try {
+      const r = await teacherApi.roster(klass || undefined);
+      setMissRows(r.rows.filter((x) => x.registered === false));
+      setMissTotal(r.rows.length);
+    } catch {
+      /* ignore */
+    } finally {
+      if (showBusy) setMissBusy(false);
+    }
+  }, [klass]);
+  useEffect(() => {
+    void refreshMiss();
+    const t = window.setInterval(() => void refreshMiss(), 30000);
+    return () => window.clearInterval(t);
+  }, [refreshMiss, goal]);
+
+  /* ★ 7.2.0 名单外：答案已上报、花名册里却没有的人。30 秒跟一次，
      内核没连上就静默（顶栏已经有提示，不必重复打扰）。 */
   useEffect(() => {
     let stop = false;
@@ -315,7 +350,20 @@ export default function StudentsPage({
     return () => { stop = true; window.clearInterval(t); };
   }, [klass]);
 
-  /** 把某个未登记的人补进他所在的班 */
+  /** 本堂未登记名单：按（全部班级时先班号）机号 → 姓名排 */
+  const missSorted = useMemo(() => {
+    const kk = (r: RosterRow) => (klass ? "" : (r.klass || "") + "\u0000");
+    return [...missRows].sort((a, b) =>
+      kk(a).localeCompare(kk(b), "zh", { numeric: true })
+      || seatRank(a.seat) - seatRank(b.seat)
+      || a.student.localeCompare(b.student, "zh")
+      || (a.seq || 0) - (b.seq || 0));
+  }, [missRows, klass]);
+  /** 课中才有「未登记」可言：没上课 / 已下课归档后不亮数字（否则全班都会算未登记） */
+  const inClass = goal > 0;
+  const missCount = inClass ? missRows.length : 0;
+
+  /** 把某个名单外的人补进他所在的班 */
   const adoptOrphan = useCallback(
     async (o: RosterOrphan) => {
       setOrphanBusy(o.student);
@@ -1109,11 +1157,29 @@ export default function StudentsPage({
         </button>
 
         {/* ★ 7.2.0：「名单」按钮已移走 —— 名单维护统一在 设置 → 数据与归档 → 学生名单。
-            学生页只留座位表与本堂未登记名单，上课时不会误点到学年才改一次的配置。 */}
+            学生页只留座位表 + 本堂未登记名单 + 名单外的人，上课时不会误点到学年才改一次的配置。 */}
+        {/* ★ 7.2.2：「未登记」改回本义 —— 花名册里有、本堂还没在学生端登记的人（看谁没来上课）。
+            课中才亮数字；没上课 / 已下课归档后只留按钮不报数（归档清空活动表后全班都会算"未登记"）。 */}
+        <button
+          type="button"
+          onClick={() => { setMissOpen(true); void refreshMiss(true); }}
+          title="花名册里有、本堂还没在学生端登记的人（没来 / 没开学生端 / 没填班级姓名）"
+          className={cn(
+            "h-7 shrink-0 rounded-[8px] border px-2.5 text-[12px] font-medium transition-colors dur-fast",
+            missCount
+              ? "border-warn/40 bg-warn/5 text-warn hover:border-warn/60"
+              : "border-line bg-card text-ink-sub hover:border-brand/40 hover:text-ink",
+          )}
+        >
+          未登记{missCount ? ` ${missCount}` : ""}
+        </button>
+
+        {/* ★ 7.2.2：原来错叫「未登记」的这批人正名回「名单外」——
+            本堂作答 / 在线了、但花名册里没有（可一键补进名单）。 */}
         <button
           type="button"
           onClick={() => setOrphanOpen(true)}
-          title="本堂作答了、但花名册里没有的人；点开可一键补进名单"
+          title="本堂作答或在线了、但花名册里没有的人；点开可一键补进名单"
           className={cn(
             "h-7 shrink-0 rounded-[8px] border px-2.5 text-[12px] font-medium transition-colors dur-fast",
             orphans.length
@@ -1121,7 +1187,7 @@ export default function StudentsPage({
               : "border-line bg-card text-ink-sub hover:border-brand/40 hover:text-ink",
           )}
         >
-          未登记{orphans.length ? ` ${orphans.length}` : ""}
+          名单外{orphans.length ? ` ${orphans.length}` : ""}
         </button>
 
         {/* ★ 4.3.3 本堂达标线：默认跟随下发题数，老师可手改；
@@ -1305,11 +1371,67 @@ export default function StudentsPage({
           )}
         </div>
       ) : null}
-      {/* ★ 7.2.0 本堂未登记名单：花名册里没有、但本堂已经答过题的人 */}
+      {/* ★ 7.2.2 本堂未登记名单：花名册里有、本堂还没在学生端登记的人（看谁没来上课） */}
+      {missOpen ? (
+        <Modal
+          title={klass ? `${klass} 班 · 本堂未登记名单` : "本堂未登记名单"}
+          subtitle={
+            !inClass
+              ? "现在没有进行中的课堂：未登记只在「开始上课 → 下课归档」之间统计，归档清表后会清零。"
+              : missRows.length === 0
+                ? `名单共 ${missTotal} 人，本堂课已全部登记。`
+                : `名单共 ${missTotal} 人，还有 ${missRows.length} 人本堂课没在学生端登记（没来 / 没开学生端 / 没填班级姓名）。`
+          }
+          width={560}
+          onClose={() => setMissOpen(false)}
+          footer={
+            <>
+              <span className="mr-auto text-[12px] text-ink-faint">
+                {inClass ? `未登记 ${missRows.length} 人 / 名单 ${missTotal} 人` : ""}
+              </span>
+              <Button size="sm" variant="secondary" loading={missBusy} onClick={() => void refreshMiss(true)}>
+                刷新
+              </Button>
+              <Button size="sm" variant="primary" onClick={() => setMissOpen(false)}>关闭</Button>
+            </>
+          }
+        >
+          {!inClass ? (
+            <div className="py-8 text-center text-[13px] text-ink-faint">
+              开始上课后，这里列出名单里还没登记的学生（谁没来上课）。
+            </div>
+          ) : missSorted.length === 0 ? (
+            <div className="py-8 text-center text-[13px] text-ink-faint">
+              {missTotal === 0
+                ? "这个班还没有名单，先到 设置 → 学生名单 导入。"
+                : "本堂课名单里的人都已登记。"}
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {missSorted.map((r) => (
+                <span
+                  key={r.id}
+                  className="inline-flex items-center gap-1 rounded-full border border-warn/30 bg-warn-soft/40 px-2.5 py-0.5 text-[12px] leading-5"
+                >
+                  {String(r.seat || "").trim() ? (
+                    <span className="tnum text-ink-faint">{String(r.seat).trim()} 号</span>
+                  ) : null}
+                  <span className="font-medium text-ink">{r.student}</span>
+                  {!klass ? <span className="text-[11px] text-ink-faint">{r.klass} 班</span> : null}
+                  {r.seq > 0 ? (
+                    <span className="text-[11px] text-ink-faint">同名{r.seq + 1}</span>
+                  ) : null}
+                </span>
+              ))}
+            </div>
+          )}
+        </Modal>
+      ) : null}
+      {/* ★ 7.2.2 名单外：花名册里没有、但本堂已经作答/在线的人（一键补进名单） */}
       {orphanOpen ? (
         <Modal
-          title="本堂未登记名单"
-          subtitle="这些人在本堂提交过答案，但花名册里没有他们 —— 补进名单后座位表与学情才能对上号。"
+          title="本堂名单外的人"
+          subtitle="这些人在本堂提交过答案或在线登记了，但花名册里没有他们 —— 补进名单后座位表与学情才能对上号。"
           width={560}
           onClose={() => setOrphanOpen(false)}
           footer={
@@ -1323,7 +1445,7 @@ export default function StudentsPage({
         >
           {orphans.length === 0 ? (
             <div className="py-8 text-center text-[13px] text-ink-faint">
-              本堂没有未登记的人
+              本堂没有名单外的人
             </div>
           ) : (
             <div className="divide-y divide-line">

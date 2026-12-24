@@ -254,19 +254,23 @@ class TeacherDB:
             _kpoint_seed.apply_builtin(self)
         except Exception:  # noqa: BLE001
             pass
-        # ★ 7.2.1：每天首次启动自动备份一次，滚动保留最近 7 份。
+        # ★ 7.2.1：每天首次启动自动备份一次。
         #   2026-12-23 事故最扎心的一条：名单整张表没了，本地只有一份 11-20 的
         #   旧备份 —— 备份这件事不能指望老师记得点，必须由程序自动做且自动轮转。
+        # ★ 7.2.2 数据防呆：保留从「7 份」放宽到「14 份 + 最近 8 个自然周每周 1 份」；
+        #   轮转前先验最新一份可用（见 data_backup_prune）；备份再拷一份到 文档\信考讲练备份。
         #   只在本机数据目录内操作，失败只记日志、不影响启动。
         try:
             from .db_parts import data_maintenance as _dm
             _today = time.strftime("%Y-%m-%d")
             if (self.get_flag("auto_backup_day") or "") != _today:
                 _dm.data_backup(self)
-                _dm.data_backup_prune(self, 7, "auto")
+                _dm.data_backup_prune(self, _dm.AUTO_KEEP_DAILY, "auto",
+                                      weekly=_dm.AUTO_KEEP_WEEKLY)
                 self.set_flag("auto_backup_day", _today)
                 logging.getLogger("xk.core").info(
-                    "每日自动备份完成（保留最近 7 份）")
+                    "每日自动备份完成（保留最近 %d 份 + 最近 %d 周周备份）",
+                    _dm.AUTO_KEEP_DAILY, _dm.AUTO_KEEP_WEEKLY)
         except Exception:  # noqa: BLE001
             logging.getLogger("xk.core").exception(
                 "每日自动备份失败（不影响使用，下次启动再试）")
@@ -967,6 +971,8 @@ _WRITE_FALLBACK = frozenset({
     "data_quarantine", "data_restore", "roster_add", "roster_update",
     # ★ 6.1：清理四类对象 + 裁备份，都是真删，冻结版必须显式登记
     "data_clean", "data_backup_prune",
+    # ★ 7.2.2：从整库备份恢复（整库回灌，冻结版必须显式登记才能拿到写守卫）
+    "data_backup_restore",
     "roster_delete", "roster_undo", "klass_book", "seat_set", "seat_clear",
     "seat_clear_all", "add_call", "close_help", "set_call_state", "take_calls",
     "rename_student", "pet_award_points", "pet_draw", "pet_draw_free", "pet_equip",

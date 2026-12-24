@@ -13,9 +13,11 @@
   恢复靠 data_restore 的 INSERT OR REPLACE，所以只要目标表有主键就一定能回来。
 """
 import json
+import shutil
 import sqlite3
 import time
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 from src.teacher import paths as tpaths
@@ -27,6 +29,8 @@ __all__ = (
     # 6.1 新增
     "data_overview", "data_classroom", "data_orphans",
     "data_backups", "data_backup_prune", "data_clean",
+    # ★ 7.2.2 数据防呆：启动自检 + 从整库备份恢复
+    "data_health", "data_backup_restore",
 )
 
 # 风险规则：where 必须是常量，不接受前端传入
@@ -164,7 +168,11 @@ def data_rows(_db, kind: str, limit=50, offset=0) -> dict:
 
 
 def data_backup(_db) -> dict:
-    """用 SQLite 在线备份生成带时间戳的副本，不锁死读写。"""
+    """用 SQLite 在线备份生成带时间戳的副本，不锁死读写。
+
+    ★ 7.2.2 数据防呆：备份除了写在库旁边的 data_maintenance/backups，
+      再往 文档\\信考讲练备份 拷一份（第二份备份，防"数据目录被换/被清"连锅端）。
+    """
     now = int(time.time())
     folder = _backup_dir(_db)
     folder.mkdir(parents=True, exist_ok=True)
@@ -174,10 +182,11 @@ def data_backup(_db) -> dict:
         _db.con.backup(dst)
     finally:
         dst.close()
-    _log(_db, "backup", {"path": str(target)}, "teacher")
+    mirror = _mirror_backup(target, _db)
+    _log(_db, "backup", {"path": str(target), "mirror": mirror}, "teacher")
     _db.con.commit()
     return {"ok": True, "path": str(target), "size": target.stat().st_size,
-            "createdAt": now}
+            "mirror": mirror, "createdAt": now}
 
 
 def _protect(_db, table, row):
@@ -361,6 +370,15 @@ CLEAN_KINDS = ("archive", "lesson", "orphan_person", "orphan_class")
 # 默认留 20 份：一份约 330 KB，20 份才 6.6 MB，却能把「上周清错了、这周才发现」
 # 这类真实情形罩住。10 份偏紧，省下的 3 MB 不值这个风险。
 BACKUP_KEEP_DEFAULT = 20
+# ★ 7.2.2 数据防呆：自动备份（每日启动）留最近 14 份 + 最近 8 个自然周每周保底 1 份。
+#   7.2.1 只留 7 份 —— 12-24 08:02 一次启动就把 11 份旧备份删了，12-22 那份差点没保住。
+#   教师机课多时一天一份，7 份只有一周；14 份 + 周保底才罩得住"放假两周回来"。
+AUTO_KEEP_DAILY = 14
+AUTO_KEEP_WEEKLY = 8
+# ★ 7.2.2 第二份备份（文档\信考讲练备份）留最近 16 份
+MIRROR_KEEP = 16
+# ★ 7.2.2 判定一份备份"有内容"的最小行数（名单+长期明细+活动成绩）：低于它视为空壳/新库
+BACKUP_MIN_ROWS = 20
 
 
 def _backup_dir(db=None) -> Path:
@@ -378,6 +396,65 @@ def _backup_dir(db=None) -> Path:
         except Exception:
             base = None
     return (base or tpaths.user_dir()) / "data_maintenance" / "backups"
+
+
+def _docs_backup_dir() -> Path:
+    """★ 7.2.2 第二份备份目录：Windows「文档」下的 信考讲练备份。"""
+    home = Path.home()
+    for name in ("Documents", "文档"):
+        d = home / name
+        if d.is_dir():
+            return d / "信考讲练备份"
+    return home / "Documents" / "信考讲练备份"
+
+
+def _mirror_list() -> list:
+    folder = _docs_backup_dir()
+    items = []
+    if not folder.is_dir():
+        return items
+    for p in folder.glob("teacher-backup-*.db"):
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        try:
+            ts = int(p.stem.rsplit("-", 1)[-1])
+        except Exception:  # noqa: BLE001
+            ts = int(st.st_mtime)
+        items.append({"name": p.name, "size": st.st_size, "ts": ts})
+    items.sort(key=lambda x: (x["ts"], x["name"]), reverse=True)
+    return items
+
+
+def _mirror_backup(target: Path, db=None) -> str:
+    """★ 7.2.2 数据防呆：把刚生成的整库备份再拷一份到 文档\\信考讲练备份。
+
+    只在"正在使用的是老师真实数据目录（%LOCALAPPDATA%\\XKTeacher）"时才拷 ——
+    测试/临时库不往老师的文档里写东西。失败不影响备份本身，返回空串。
+    """
+    try:
+        p = getattr(db, "path", None) if db is not None else None
+        if p:
+            base = Path(str(p)).resolve().parent
+            try:
+                real = Path(str(tpaths.user_dir())).resolve()
+            except Exception:  # noqa: BLE001
+                real = None
+            if real is not None and base != real:
+                return ""
+        folder = _docs_backup_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        dst = folder / target.name
+        shutil.copyfile(target, dst)
+        for it in _mirror_list()[MIRROR_KEEP:]:
+            try:
+                (folder / it["name"]).unlink()
+            except OSError:
+                pass
+        return str(dst)
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _backup_list(db=None) -> list:
@@ -399,24 +476,134 @@ def _backup_list(db=None) -> list:
     return items
 
 
+# 探针结果缓存：键 = (路径, 字节数, mtime_ns)。一份 50MB 备份 quick_check 约几百毫秒，
+# 首页自检/备份列表每次都实测会让界面发卡，缓存后只有新备份才重算。
+_PROBE_CACHE: dict = {}
+_PROBE_CACHE_MAX = 32
+
+
+def _probe_backup(path) -> dict:
+    """★ 7.2.2 只读探针：这份备份能不能打开、里面有多少"长期数据"。
+
+    rows = roster + lesson_reports + reports 的行数和 —— 拿它判断
+    "备份是不是空的 / 被换成了新库"（12-23 事故的两个前兆）。
+    """
+    p = Path(path)
+    try:
+        st = p.stat()
+    except OSError as e:
+        return {"ok": False, "reason": "读不到文件：%s" % e, "rows": 0, "roster": 0,
+                "lessonReports": 0, "reports": 0, "bytes": 0, "tables": 0}
+    key = (str(p), st.st_size, st.st_mtime_ns)
+    hit = _PROBE_CACHE.get(key)
+    if hit is not None:
+        return dict(hit)
+    out = {"ok": False, "reason": "", "rows": 0, "roster": 0,
+           "lessonReports": 0, "reports": 0, "bytes": st.st_size, "tables": 0}
+    try:
+        con = sqlite3.connect(p.resolve().as_uri() + "?mode=ro", uri=True, timeout=3.0)
+        try:
+            qc = con.execute("PRAGMA quick_check(1)").fetchone()
+            if not qc or str(qc[0]).lower() != "ok":
+                out["reason"] = "quick_check 未通过：%s" % (qc[0] if qc else "?")
+                return out
+            names = {r[0] for r in con.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            out["tables"] = len(names)
+            for t, k in (("roster", "roster"), ("lesson_reports", "lessonReports"),
+                         ("reports", "reports")):
+                if t in names:
+                    out[k] = int(con.execute(
+                        'SELECT COUNT(*) FROM "%s"' % t).fetchone()[0] or 0)
+            out["rows"] = out["roster"] + out["lessonReports"] + out["reports"]
+            out["ok"] = True
+        finally:
+            con.close()
+    except Exception as e:  # noqa: BLE001
+        out["reason"] = str(e)
+    if len(_PROBE_CACHE) >= _PROBE_CACHE_MAX:
+        _PROBE_CACHE.clear()
+    _PROBE_CACHE[key] = dict(out)
+    return out
+
+
 def data_backups(_db=None) -> dict:
     """备份目录盘查。这个目录以前界面上完全看不见 —— 实测能长到库的 100 倍。"""
     items = _backup_list(_db)
+    mirror = _mirror_list()
     return {"dir": str(_backup_dir(_db)), "count": len(items),
             "size": sum(i["size"] for i in items),
-            "items": items[:200], "keepDefault": BACKUP_KEEP_DEFAULT}
+            "items": items[:200], "keepDefault": BACKUP_KEEP_DEFAULT,
+            "autoKeepDaily": AUTO_KEEP_DAILY, "autoKeepWeekly": AUTO_KEEP_WEEKLY,
+            "mirrorDir": str(_docs_backup_dir()), "mirrorCount": len(mirror),
+            "mirrorSize": sum(i["size"] for i in mirror)}
 
 
-def data_backup_prune(_db, keep=20, operator="teacher") -> dict:
-    """只留最近 keep 份备份，其余删掉。返回删了几个、腾出多少。"""
+def _week_key(ts) -> tuple:
+    """自然周编号 (ISO 年, ISO 周) —— 周备份保底用。"""
+    try:
+        iso = datetime.fromtimestamp(int(ts)).isocalendar()
+        return (int(iso[0]), int(iso[1]))
+    except Exception:  # noqa: BLE001
+        return (0, 0)
+
+
+def _prune_plan(items: list, keep: int, weekly: int) -> set:
+    """返回要保留的备份文件名集合：最近 keep 份 + 最近 weekly 个自然周各一份。"""
+    keep_set = {it["name"] for it in items[:keep]}
+    if weekly > 0:
+        weeks = []
+        for it in items:
+            wk = _week_key(it["ts"])
+            if wk in weeks:
+                continue
+            weeks.append(wk)
+            keep_set.add(it["name"])
+            if len(weeks) >= weekly:
+                break
+    return keep_set
+
+
+def data_backup_prune(_db, keep=20, operator="teacher", weekly=0) -> dict:
+    """轮转旧备份：留最近 keep 份；weekly>0 时最近 weekly 个自然周各再保底一份。
+
+    ★ 7.2.2 数据防呆 —— 删之前先验最新一份：
+      · 最新一份打不开 / quick_check 不过 → 拒绝删任何东西；
+      · 最新一份的内容量比更早的备份少一半以上 → 判定"最新这份是空的/新库"，
+        同样拒绝删旧备份（旧备份正是救命的那一份）。
+    12-24 08:02 就是 7.2.1 的自动轮转把 11 份旧备份删掉的（12-22 那份差点没了）。
+    """
     keep = max(1, min(500, int(keep or BACKUP_KEEP_DEFAULT)))
+    weekly = max(0, min(60, int(weekly or 0)))
     items = _backup_list(_db)
     if len(items) <= keep:
-        return {"ok": True, "deleted": 0, "freed": 0,
-                "kept": len(items), "keep": keep}
+        return {"ok": True, "deleted": 0, "freed": 0, "kept": len(items),
+                "keep": keep, "weekly": weekly, "weeklyKept": 0,
+                "refused": False, "reason": ""}
     folder = _backup_dir(_db)
+    newest = items[0]
+    pr = _probe_backup(folder / newest["name"])
+    if not pr["ok"]:
+        return {"ok": True, "deleted": 0, "freed": 0, "kept": len(items),
+                "keep": keep, "weekly": weekly, "weeklyKept": 0, "refused": True,
+                "reason": "最新一份备份（%s）打不开：%s —— 为安全不删任何旧备份"
+                          % (newest["name"], pr["reason"] or "未知原因")}
+    older_rows = 0
+    for it in items[1:4]:
+        r = _probe_backup(folder / it["name"])
+        if r["ok"]:
+            older_rows = max(older_rows, r["rows"])
+    if older_rows >= BACKUP_MIN_ROWS and pr["rows"] * 2 < older_rows:
+        return {"ok": True, "deleted": 0, "freed": 0, "kept": len(items),
+                "keep": keep, "weekly": weekly, "weeklyKept": 0, "refused": True,
+                "reason": "最新一份备份只有 %d 条记录，而更早的备份有 %d 条 —— "
+                          "最新这份疑似空的/新库，为安全不删旧备份"
+                          % (pr["rows"], older_rows)}
+    keep_set = _prune_plan(items, keep, weekly)
     deleted = freed = 0
-    for it in items[keep:]:
+    for it in items:
+        if it["name"] in keep_set:
+            continue
         try:
             (folder / it["name"]).unlink()
             deleted += 1
@@ -425,11 +612,143 @@ def data_backup_prune(_db, keep=20, operator="teacher") -> dict:
             pass
     with _db._lock:
         _log(_db, "backup_prune",
-             {"keep": keep, "deleted": deleted, "freed": freed}, operator)
+             {"keep": keep, "weekly": weekly, "deleted": deleted, "freed": freed}, operator)
         _db.con.commit()
         _changed(_db, "backup_prune", deleted=deleted, freed=freed)
     return {"ok": True, "deleted": deleted, "freed": freed,
-            "kept": len(items) - deleted, "keep": keep}
+            "kept": len(items) - deleted, "keep": keep, "weekly": weekly,
+            "weeklyKept": max(0, len(keep_set) - min(keep, len(items))),
+            "refused": False, "reason": ""}
+
+
+def _current_counts(_db) -> dict:
+    """当前库的"长期数据量"：名单 + 长期明细 + 活动成绩。"""
+    cur = {"roster": 0, "lessonReports": 0, "reports": 0}
+    for t, k in (("roster", "roster"), ("lesson_reports", "lessonReports"),
+                 ("reports", "reports")):
+        try:
+            cur[k] = int(_db.q.execute(
+                'SELECT COUNT(*) FROM "%s"' % t).fetchone()[0] or 0)
+        except Exception:  # noqa: BLE001
+            pass
+    cur["rows"] = cur["roster"] + cur["lessonReports"] + cur["reports"]
+    return cur
+
+
+def data_health(_db) -> dict:
+    """★ 7.2.2 数据防呆·启动自检（只读，不改任何数据）。
+
+    拿当前库的"长期数据量"（名单 + 长期明细 + 活动成绩）与最近几份备份比：
+    当前库比某份**能打开、内容齐全**的备份少了一半以上 → warn=True，
+    并给出那份备份（前端据此在首页亮红条 +「从这份备份恢复」）。
+    12-23 库被换新后 roster / lesson_reports 全是 0，而 12-22 的备份有 4.9 万条 ——
+    有这条自检，当天开机第一屏就会红，不用等到老师发现学情空了。
+    """
+    cur = _current_counts(_db)
+    try:
+        cur["size"] = (Path(str(_db.path)).stat().st_size
+                       if getattr(_db, "path", None) else 0)
+    except OSError:
+        cur["size"] = 0
+    folder = _backup_dir(_db)
+    cands = []
+    for it in _backup_list(_db)[:5]:
+        pr = _probe_backup(folder / it["name"])
+        cands.append({"name": it["name"], "ts": it["ts"], "size": it["size"],
+                      "rows": pr["rows"], "roster": pr["roster"],
+                      "lessonReports": pr["lessonReports"],
+                      "ok": pr["ok"], "reason": pr["reason"]})
+    pick = None
+    for c in cands:   # 从新到旧，取第一份"内容至少是当前库两倍"的可用备份
+        if c["ok"] and c["rows"] >= BACKUP_MIN_ROWS and c["rows"] > cur["rows"] * 2:
+            pick = c
+            break
+    return {"warn": pick is not None, "current": cur, "backup": pick,
+            "candidates": cands, "dir": str(folder)}
+
+
+def data_backup_restore(_db, name, confirm="", operator="teacher") -> dict:
+    """★ 7.2.2 从整库备份恢复（把一份备份整库灌回当前库）。
+
+    安全步骤：校验文件名与备份可用 → 先给"现在的库"再备一份（反悔药）→
+    sqlite backup API 整库回灌 → 补列 + 重建 v_reports（老备份缺的新列/视图）→ 记审计。
+    confirm 必须等于 "RESTORE"（前端二次确认后传）。
+    """
+    nm = str(name or "").strip()
+    if (not nm or "/" in nm or "\\" in nm or ".." in nm
+            or not nm.startswith("teacher-backup-") or not nm.endswith(".db")):
+        return {"ok": False, "error": "BAD_NAME", "reason": "备份文件名不合法"}
+    if str(confirm or "").strip().upper() != "RESTORE":
+        return {"ok": False, "error": "NEED_CONFIRM", "reason": "需要确认"}
+    try:
+        if _db.session():
+            return {"ok": False, "error": "IN_CLASS",
+                    "reason": "正在上课，请先下课再恢复"}
+    except Exception:  # noqa: BLE001
+        pass
+    folder = _backup_dir(_db)
+    src_path = folder / nm
+    if not src_path.is_file():
+        return {"ok": False, "error": "NOT_FOUND", "reason": "备份文件不存在"}
+    pr = _probe_backup(src_path)
+    if not pr["ok"]:
+        return {"ok": False, "error": "BAD_BACKUP",
+                "reason": "这份备份打不开：%s" % (pr["reason"] or "未知原因")}
+    # 1) 先给当前库留一份（哪怕它已经不对，也要能退回去看）
+    safety = ""
+    try:
+        safety = str(data_backup(_db).get("path") or "")
+    except Exception:  # noqa: BLE001
+        safety = ""
+    # 2) 整库回灌
+    src = sqlite3.connect(src_path.resolve().as_uri() + "?mode=ro",
+                          uri=True, timeout=5.0)
+    try:
+        with _db._lock:
+            src.backup(_db.con)
+            _db.con.commit()
+    finally:
+        src.close()
+    # 3) 老备份可能缺新列 / 缺 v_reports 视图：照启动迁移的口径补齐
+    try:
+        for _sql in (
+            "ALTER TABLE lesson_reports ADD COLUMN used_hint INTEGER DEFAULT 0",
+            "ALTER TABLE lesson_reports ADD COLUMN qtitle TEXT DEFAULT ''",
+            "ALTER TABLE reports ADD COLUMN used_hint INTEGER DEFAULT 0",
+            "ALTER TABLE reports ADD COLUMN qtitle TEXT DEFAULT ''",
+            "ALTER TABLE reports ADD COLUMN rid TEXT DEFAULT ''",
+            "ALTER TABLE reports ADD COLUMN demo INTEGER DEFAULT 0",
+            "ALTER TABLE reports ADD COLUMN client_ts REAL DEFAULT 0",
+        ):
+            try:
+                _db.con.execute(_sql)
+            except Exception:  # noqa: BLE001
+                pass
+        from .base import INDEXES, VIEWS
+        try:
+            _db.con.executescript(INDEXES)
+        except Exception:  # noqa: BLE001
+            pass
+        _db.con.execute("DROP VIEW IF EXISTS v_reports")
+        _db.con.executescript(VIEWS)
+        _db.con.commit()
+    except Exception:  # noqa: BLE001
+        try:
+            _db.con.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+    # 4) 审计 + 通知界面重拉
+    after = _current_counts(_db)
+    try:
+        _log(_db, "restore_backup",
+             {"name": nm, "safety": safety, "rows": after["rows"]}, operator)
+        _db.con.commit()
+    except Exception:  # noqa: BLE001
+        pass
+    _changed(_db, "restore_backup", name=nm)
+    return {"ok": True, "restored": nm, "safety": safety,
+            "rows": after["rows"], "roster": after["roster"],
+            "lessonReports": after["lessonReports"], "reports": after["reports"]}
 
 
 def _pick(_db, table, where, params):

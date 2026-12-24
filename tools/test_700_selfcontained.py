@@ -51,7 +51,9 @@ def test_no_content_routes() -> None:
     # ★ 7.2.1：151 —— 7.0 删分发后是 148，之后加了 /roster/clear（一键清空名单）、
     #   /data/rows、/diagnosis/identity 三条业务路由。这个守卫是防"分发链路
     #   又悄悄长回来"，不是禁止正常业务增长，所以按真实业务路由数上调。
-    check("路由数已缩到 152 以内（删分发后 148 + 业务 3 条 = 151）", n <= 152, str(n))
+    # ★ 7.2.2：153 —— 7.2.2 加 /data/health（开机自检）、/data/backups/restore（从备份恢复）两条
+    #   数据防呆路由。同样是正常业务增长按真实路由数上调；分发链路一条都不许回来。
+    check("路由数已控制在 153 以内（删分发后 148 + 业务 5 条 = 153）", n <= 153, str(n))
     check("/api/records/wrong 在册", "/api/records/wrong" in paths)
     check("/api/bank/reload 仍在册", "/api/bank/reload" in paths)
 
